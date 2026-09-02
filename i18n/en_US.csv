@@ -1,0 +1,138 @@
+"API key is required.","API key is required."
+"Store is required.","Store is required."
+"-- Select Store --","-- Select Store --"
+"Store: %1","Store: %1"
+"Already connected. Select ""Disable integration"" first to connect a different key or Website.","Already connected. Select ""Disable integration"" first to connect a different key or Website."
+"Could not resolve store domain.","Could not resolve store domain."
+"Failed to save site script.","Failed to save site script."
+"Failed to write service worker file.","Failed to write service worker file."
+"Failed to save web push script.","Failed to save web push script."
+"Requires a public HTTPS domain and Web Push enabled in Yespo.","Requires a public HTTPS domain and Web Push enabled in Yespo."
+"API Key","API Key"
+"Enter your Yespo API key","Enter your Yespo API key"
+"Connect","Connect"
+"To connect your Yespo account, enter a Full Access API key. You can create one by the %1.","To connect your Yespo account, enter a Full Access API key. You can create one by the %1."
+"link","link"
+"Select the Magento website you want to connect.","Select the Magento website you want to connect."
+"Try Again","Try Again"
+"Site script installation failed.","Site script installation failed."
+"API key validation failed.","API key validation failed."
+"Attempt %1 of %2…","Attempt %1 of %2…"
+"Yespo CDP","Yespo CDP"
+"Connection","Connection"
+"API Connection","API Connection"
+"Advanced","Advanced"
+"Web Tracking","Web Tracking"
+"Yespo CDP integration has been disabled due to an invalid or expired API key. <a href=""%1"">Go to Yespo CDP Settings</a> to reconnect.","Yespo CDP integration has been disabled due to an invalid or expired API key. <a href=""%1"">Go to Yespo CDP Settings</a> to reconnect."
+"Yespo CDP integration has been paused after repeated connection failures to the Yespo API. <a href=""%1"">Go to Yespo CDP Settings</a> to check connectivity and reconnect.","Yespo CDP integration has been paused after repeated connection failures to the Yespo API. <a href=""%1"">Go to Yespo CDP Settings</a> to check connectivity and reconnect."
+"Web Push domain registration failed.","Web Push domain registration failed."
+"API key validation failed. Please check the key and try again.","API key validation failed. Please check the key and try again."
+"Unexpected error while saving the API key. Please try again later.","Unexpected error while saving the API key. Please try again later."
+"Disconnect failed. Please try again later.","Disconnect failed. Please try again later."
+"%1 must be a standard 5-field cron expression (minute hour day month weekday), got ""%2"".","%1 must be a standard 5-field cron expression (minute hour day month weekday), got ""%2""."
+"%1 has an invalid cron field ""%2"": %3","%1 has an invalid cron field ""%2"": %3"
+"Required - every API call this module makes (domain registration, Web Push,
+                        account lookup) authenticates with this key. Without it the integration cannot
+                        function. Select a Store and enter a key, then click Connect to validate it and
+                        register the store domain with Yespo in one step. Once connected, the Store and
+                        key cannot be changed - select Disable integration first to connect a different
+                        one. Stored encrypted and never rendered back to the browser.","Required - every API call this module makes (domain registration, Web Push,
+                        account lookup) authenticates with this key. Without it the integration cannot
+                        function. Select a Store and enter a key, then click Connect to validate it and
+                        register the store domain with Yespo in one step. Once connected, the Store and
+                        key cannot be changed - select Disable integration first to connect a different
+                        one. Stored encrypted and never rendered back to the browser."
+"Enable Debug Logging","Enable Debug Logging"
+"Logs every outbound API request (store scope + a masked key fingerprint, no
+                        secrets) to var/log/yespo_cdp.log. Off by default to keep the log quiet in
+                        production; turn on temporarily when diagnosing a connection issue. While on, API
+                        error logs also include Yespo's full response body, which can echo back submitted
+                        values (e.g. an email address in a validation error) - this file has no admin-role
+                        restriction, so turn this off again once you're done troubleshooting.","Logs every outbound API request (store scope + a masked key fingerprint, no
+                        secrets) to var/log/yespo_cdp.log. Off by default to keep the log quiet in
+                        production; turn on temporarily when diagnosing a connection issue. While on, API
+                        error logs also include Yespo's full response body, which can echo back submitted
+                        values (e.g. an email address in a validation error) - this file has no admin-role
+                        restriction, so turn this off again once you're done troubleshooting."
+"Rate Limit: Contacts/Orders/Subscriptions (req/sec)","Rate Limit: Contacts/Orders/Subscriptions (req/sec)"
+"Maximum requests per second to the contact, order and subscription
+                        endpoints. Yespo documents a shared default pool of 200 req/sec for any
+                        endpoint not listed individually - lower this only if Yespo confirms a
+                        stricter limit for your account.","Maximum requests per second to the contact, order and subscription
+                        endpoints. Yespo documents a shared default pool of 200 req/sec for any
+                        endpoint not listed individually - lower this only if Yespo confirms a
+                        stricter limit for your account."
+"Rate Limit: Generate Event API (req/sec)","Rate Limit: Generate Event API (req/sec)"
+"Maximum requests per second to /api/v3/event. Yespo documents this
+                        endpoint's own limit as 350 req/sec.","Maximum requests per second to /api/v3/event. Yespo documents this
+                        endpoint's own limit as 350 req/sec."
+"Rate Limit: Web Tracking API (req/sec)","Rate Limit: Web Tracking API (req/sec)"
+"Maximum requests per second to tracker.yespo.io (StatusCart/
+                        PurchasedItems/CustomerData tracking events). Yespo does not document a
+                        limit for this endpoint; 50 req/sec is a conservative default - raise it
+                        only if Yespo support confirms a higher ceiling for your account.","Maximum requests per second to tracker.yespo.io (StatusCart/
+                        PurchasedItems/CustomerData tracking events). Yespo does not document a
+                        limit for this endpoint; 50 req/sec is a conservative default - raise it
+                        only if Yespo support confirms a higher ceiling for your account."
+"Options Cache Lifetime (s)","Options Cache Lifetime (s)"
+"How long the Address Books/Groups/Custom Fields dropdown options
+                        (fetched from the Yespo API for this config page) are cached before being
+                        refetched.","How long the Address Books/Groups/Custom Fields dropdown options
+                        (fetched from the Yespo API for this config page) are cached before being
+                        refetched."
+"Cron Schedule","Cron Schedule"
+"Standard cron expression (minute hour day month weekday). Leave empty to use the
+                    module default. Jobs run in their own ""yespo_cdp"" cron group, isolated from
+                    Magento's default cron group.","Standard cron expression (minute hour day month weekday). Leave empty to use the
+                    module default. Jobs run in their own ""yespo_cdp"" cron group, isolated from
+                    Magento's default cron group."
+"Sync Domain/Web Push Status","Sync Domain/Web Push Status"
+"Default: */30 * * * * (every 30 minutes). Re-checks domain and Web Push
+                        registration against Yespo and corrects the status shown on the Integration
+                        Settings page (e.g. after a manual unlink in the Yespo panel).","Default: */30 * * * * (every 30 minutes). Re-checks domain and Web Push
+                        registration against Yespo and corrects the status shown on the Integration
+                        Settings page (e.g. after a manual unlink in the Yespo panel)."
+"PWA Manifest (Web Push on iOS/iPadOS)","PWA Manifest (Web Push on iOS/iPadOS)"
+"Required by Yespo to enable Web Push on iOS/iPadOS. Serves a Web App Manifest at
+                    /manifest.json.","Required by Yespo to enable Web Push on iOS/iPadOS. Serves a Web App Manifest at
+                    /manifest.json."
+"Enable PWA Manifest","Enable PWA Manifest"
+"App Name","App Name"
+"Leave empty to use the Store Name (Stores > Configuration > General >
+                        General > Store Information).","Leave empty to use the Store Name (Stores > Configuration > General >
+                        General > Store Information)."
+"Short Name","Short Name"
+"Shown under the home screen icon on iOS. Leave empty to use the first 12
+                        characters of App Name.","Shown under the home screen icon on iOS. Leave empty to use the first 12
+                        characters of App Name."
+"App Icon","App Icon"
+"PNG, at least 512x512. Required for the home screen icon on iOS/iPadOS - the
+                        manifest omits the icons list entirely until one is uploaded here.","PNG, at least 512x512. Required for the home screen icon on iOS/iPadOS - the
+                        manifest omits the icons list entirely until one is uploaded here."
+"Theme Color","Theme Color"
+"Hex color, e.g. #ffffff. Colors the iOS status bar/app switcher for the
+                        installed PWA.","Hex color, e.g. #ffffff. Colors the iOS status bar/app switcher for the
+                        installed PWA."
+"Background Color","Background Color"
+"Hex color, e.g. #ffffff. Shown as the splash screen background while the PWA
+                        launches.","Hex color, e.g. #ffffff. Shown as the splash screen background while the PWA
+                        launches."
+"Please flush the cache (System > Cache Management > Flush Magento Cache, or at least Full Page Cache) so previously cached storefront pages reflect this change.","Please flush the cache (System > Cache Management > Flush Magento Cache, or at least Full Page Cache) so previously cached storefront pages reflect this change."
+"Please flush the cache (System > Cache Management > Flush Magento Cache, or at least Full Page Cache) so previously cached storefront pages stop showing the old Yespo script.","Please flush the cache (System > Cache Management > Flush Magento Cache, or at least Full Page Cache) so previously cached storefront pages stop showing the old Yespo script."
+"Account connection","Account connection"
+"Connection paused after repeated failures reaching Yespo. Please try again once connectivity is restored.","Connection paused after repeated failures reaching Yespo. Please try again once connectivity is restored."
+"Connection successfully established %1","Connection successfully established %1"
+"Contact Support","Contact Support"
+"Disable integration","Disable integration"
+"Try again","Try again"
+"Unable to install the site script. Please contact support","Unable to install the site script. Please contact support"
+"Unable to install the Web push script. Please contact support","Unable to install the Web push script. Please contact support"
+"Web push setup","Web push setup"
+"Web tracking is successfully configured.","Web tracking is successfully configured."
+"Web tracking setup","Web tracking setup"
+"Invalid API key. Deactivate the module and try again using a valid API key with Full access permissions. The configuration will restart, but any data already transferred will not be lost.","Invalid API key. Deactivate the module and try again using a valid API key with Full access permissions. The configuration will restart, but any data already transferred will not be lost."
+"Web Push is successfully configured. Manage notifications in your Yespo account.","Web Push is successfully configured. Manage notifications in your Yespo account."
+"Don't forget: activate it in your Yespo account (Settings > Web Push > Activate) and flush the cache so storefront pages pick up the change.","Don't forget: activate it in your Yespo account (Settings > Web Push > Activate) and flush the cache so storefront pages pick up the change."
+"Invalid API key. Try again using a valid API key with Full access permissions.","Invalid API key. Try again using a valid API key with Full access permissions."
+"This permanently deletes all Yespo CDP data this module has written: the API key and every other config value, the domain/Web Push registration, the self-healing status cron schedule, the service worker file, the uploaded PWA icon, and the local log file. Business data already sent to Yespo is not affected. This cannot be undone. Continue?","This permanently deletes all Yespo CDP data this module has written: the API key and every other config value, the domain/Web Push registration, the self-healing status cron schedule, the service worker file, the uploaded PWA icon, and the local log file. Business data already sent to Yespo is not affected. This cannot be undone. Continue?"
+"System Options","System Options"

@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:module:Magento_Cron:etc/crontab.xsd">
+    <group id="yespo_cdp">
+        <job name="yespo_cdp_sync_domain_status"
+             instance="Yespo\Cdp\Cron\SyncDomainStatus"
+             method="execute">
+            <schedule>*/30 * * * *</schedule>
+            <config_path>yespo_cdp_options/cron/sync_domain_status_schedule</config_path>
+        </job>
+    </group>
+</config>

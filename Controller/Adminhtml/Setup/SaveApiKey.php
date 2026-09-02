@@ -1,0 +1,217 @@
+<?php
+/**
+ * Copyright © Yespo CDP. All rights reserved.
+ */
+
+declare(strict_types=1);
+
+namespace Yespo\Cdp\Controller\Adminhtml\Setup;
+
+use Yespo\Cdp\Exception\ApiException;
+use Yespo\Cdp\Model\Api\ApiClient;
+use Yespo\Cdp\Model\Config;
+use Yespo\Cdp\Model\Logging\EventCode;
+use Yespo\Cdp\Model\Logging\MonitoringLogger;
+use Magento\Backend\App\Action;
+use Magento\Backend\App\Action\Context;
+use Magento\Framework\App\Action\HttpPostActionInterface;
+use Magento\Framework\App\Cache\TypeListInterface;
+use Magento\Framework\App\Config\ReinitableConfigInterface;
+use Magento\Framework\App\Config\ScopeConfigInterface;
+use Magento\Framework\App\Config\Storage\WriterInterface;
+use Magento\Framework\Controller\Result\Json;
+use Magento\Framework\Controller\Result\JsonFactory;
+use Magento\Framework\Encryption\EncryptorInterface;
+use Magento\Store\Model\StoreManagerInterface;
+
+/**
+ * Class SaveApiKey
+ * @package Yespo\Cdp\Controller\Adminhtml\Setup
+ */
+class SaveApiKey extends Action implements HttpPostActionInterface
+{
+    public const ADMIN_RESOURCE = 'Yespo_Cdp::config_general';
+
+    /**
+     * SaveApiKey constructor.
+     * @param Context $context
+     * @param JsonFactory $resultJsonFactory
+     * @param ApiClient $apiClient
+     * @param Config $config
+     * @param WriterInterface $configWriter
+     * @param TypeListInterface $cacheTypeList
+     * @param ReinitableConfigInterface $reinitableConfig
+     * @param EncryptorInterface $encryptor
+     * @param MonitoringLogger $monitoringLogger
+     * @param StoreManagerInterface $storeManager
+     */
+    public function __construct(
+        Context $context,
+        private readonly JsonFactory $resultJsonFactory,
+        private readonly ApiClient $apiClient,
+        private readonly Config $config,
+        private readonly WriterInterface $configWriter,
+        private readonly TypeListInterface $cacheTypeList,
+        private readonly ReinitableConfigInterface $reinitableConfig,
+        private readonly EncryptorInterface $encryptor,
+        private readonly MonitoringLogger $monitoringLogger,
+        private readonly StoreManagerInterface $storeManager
+    ) {
+        parent::__construct($context);
+    }
+
+    /**
+     * @return Json
+     */
+    public function execute(): Json
+    {
+        $result = $this->resultJsonFactory->create();
+        $apiKey = trim((string) $this->getRequest()->getParam('api_key'));
+
+        if ($apiKey === '') {
+            $this->monitoringLogger->logError(
+                EventCode::ADD_API_KEY_FAILED,
+                'API key is required.',
+                $this->monitoringLogger->buildData()
+            );
+            return $result->setData(['success' => false, 'error' => (string) __('API key is required.')]);
+        }
+
+        if ($this->config->getConnectedWebsiteId() !== null) {
+            $this->monitoringLogger->logError(
+                EventCode::ADD_API_KEY_FAILED,
+                'Already connected; a new key requires Disconnect first.',
+                $this->monitoringLogger->buildData()
+            );
+            return $result->setData([
+                'success' => false,
+                'error'   => (string) __(
+                    'Already connected. Select "Disable integration" first to connect a different key or Website.'
+                ),
+            ]);
+        }
+
+        $websiteId = $this->resolveWebsiteId();
+        if ($websiteId === null) {
+            $this->monitoringLogger->logError(
+                EventCode::ADD_API_KEY_FAILED,
+                'Store is required.',
+                $this->monitoringLogger->buildData()
+            );
+            return $result->setData(['success' => false, 'error' => (string) __('Store is required.')]);
+        }
+
+        try {
+            $this->configWriter->save(
+                'yespo_cdp/integration/api_key',
+                $this->encryptor->encrypt($apiKey),
+                ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
+                0
+            );
+            $this->reinitableConfig->reinit();
+            $this->cacheTypeList->cleanType('config');
+
+            $info = $this->apiClient->getAccountInfo();
+
+            $orgId   = (string) ($info['orgId'] ?? '');
+            $orgName = (string) ($info['organisationName'] ?? '');
+
+            $this->configWriter->save('yespo_cdp/integration/org_id', $orgId, ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
+            $this->configWriter->save('yespo_cdp/integration/organisation_name', $orgName, ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
+            $this->configWriter->save('yespo_cdp/integration/enabled', '1', ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
+            $this->configWriter->save(
+                'yespo_cdp/integration/connected_website_id',
+                (string) $websiteId,
+                ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
+                0
+            );
+            $this->configWriter->delete('yespo_cdp/integration/disabled_reason', ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
+            $this->configWriter->delete('yespo_cdp_options/advanced/connection_failure_count', ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
+            $this->cacheTypeList->cleanType('config');
+
+            $this->monitoringLogger->logInfo(
+                EventCode::ADD_API_KEY_SUCCESS,
+                $this->monitoringLogger->buildData(['websiteId' => $websiteId])
+            );
+
+            return $result->setData(['success' => true, 'orgName' => $orgName, 'orgId' => $orgId]);
+        } catch (ApiException $e) {
+            $this->rollbackTentativeConnection();
+            $this->monitoringLogger->logError(
+                EventCode::ADD_API_KEY_FAILED,
+                $e->getMessage(),
+                $this->monitoringLogger->buildData(['statusCode' => $e->getCode()])
+            );
+
+            if ($e->getCode() === 401) {
+                return $result->setData([
+                    'success'   => false,
+                    'error'     => (string) __(
+                        'Invalid API key. Try again using a valid API key with Full access permissions.'
+                    ),
+                    'retryable' => false,
+                ]);
+            }
+
+            return $result->setData([
+                'success'   => false,
+                'error'     => (string) __('API key validation failed. Please check the key and try again.'),
+                'retryable' => $e->isRetryable(),
+            ]);
+        } catch (\Throwable $e) {
+            $this->rollbackTentativeConnection();
+            $this->monitoringLogger->logError(
+                EventCode::ADD_API_KEY_FAILED,
+                $e->getMessage(),
+                $this->monitoringLogger->buildData()
+            );
+            return $result->setData([
+                'success' => false,
+                'error'   => (string) __('Unexpected error while saving the API key. Please try again later.'),
+            ]);
+        }
+    }
+
+    /**
+     * @return void
+     */
+    private function rollbackTentativeConnection(): void
+    {
+        $scope = ScopeConfigInterface::SCOPE_TYPE_DEFAULT;
+        $this->configWriter->delete('yespo_cdp/integration/api_key', $scope, 0);
+        $this->configWriter->delete('yespo_cdp/integration/org_id', $scope, 0);
+        $this->configWriter->delete('yespo_cdp/integration/organisation_name', $scope, 0);
+        $this->configWriter->delete('yespo_cdp/integration/enabled', $scope, 0);
+        $this->configWriter->delete('yespo_cdp/integration/connected_website_id', $scope, 0);
+        $this->reinitableConfig->reinit();
+        $this->cacheTypeList->cleanType('config');
+    }
+
+    /**
+     * @return int|null
+     */
+    private function resolveWebsiteId(): ?int
+    {
+        try {
+            $websites = $this->storeManager->getWebsites();
+        } catch (\Throwable) {
+            return null;
+        }
+
+        if (count($websites) <= 1) {
+            $website = reset($websites);
+            return $website !== false ? (int) $website->getId() : null;
+        }
+
+        $requested = (int) $this->getRequest()->getParam('website_id');
+        return isset($websites[$requested]) ? $requested : null;
+    }
+
+    /**
+     * @return bool
+     */
+    protected function _isAllowed(): bool
+    {
+        return $this->_authorization->isAllowed(self::ADMIN_RESOURCE);
+    }
+}

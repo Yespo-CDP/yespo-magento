@@ -1,0 +1,175 @@
+<?xml version="1.0"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:module:Magento_Config:etc/system_file.xsd">
+    <system>
+        <tab id="yespo_cdp" translate="label" sortOrder="200">
+            <label>Yespo CDP</label>
+        </tab>
+
+        <section id="yespo_cdp" translate="label" sortOrder="100"
+                 showInDefault="1" showInWebsite="1" showInStore="0">
+            <label>Data synchronization</label>
+            <tab>yespo_cdp</tab>
+            <resource>Yespo_Cdp::config_general</resource>
+
+            <group id="integration" translate="label" sortOrder="10"
+                   showInDefault="1" showInWebsite="1" showInStore="0">
+                <label>Yespo CDP for Magento - Email Marketing &amp; Automation</label>
+
+                <field id="api_key" translate="label" type="obscure" sortOrder="20"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>API Key</label>
+                    <frontend_model>Yespo\Cdp\Block\Adminhtml\Form\Field\ConnectionWidget</frontend_model>
+                </field>
+            </group>
+        </section>
+
+        <section id="yespo_cdp_web" translate="label" sortOrder="400"
+                 showInDefault="1" showInWebsite="1" showInStore="1">
+            <label>Web Tracking</label>
+            <tab>yespo_cdp</tab>
+            <resource>Yespo_Cdp::yespo_cdp_web</resource>
+
+            <group id="pwa" translate="label comment" sortOrder="20"
+                   showInDefault="1" showInWebsite="1" showInStore="1">
+                <label>PWA Manifest (Web Push on iOS/iPadOS)</label>
+                <comment>Required by Yespo to enable Web Push on iOS/iPadOS. Serves a Web App Manifest at
+                    /manifest.json.</comment>
+
+                <field id="enabled" translate="label" type="select" sortOrder="10"
+                       showInDefault="1" showInWebsite="1" showInStore="1">
+                    <label>Enable PWA Manifest</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                </field>
+
+                <field id="app_name" translate="label comment" type="text" sortOrder="20"
+                       showInDefault="1" showInWebsite="1" showInStore="1">
+                    <label>App Name</label>
+                    <comment>Leave empty to use the Store Name (Stores &gt; Configuration &gt; General &gt;
+                        General &gt; Store Information).</comment>
+                    <depends>
+                        <field id="enabled">1</field>
+                    </depends>
+                </field>
+
+                <field id="short_name" translate="label comment" type="text" sortOrder="30"
+                       showInDefault="1" showInWebsite="1" showInStore="1">
+                    <label>Short Name</label>
+                    <comment>Shown under the home screen icon on iOS. Leave empty to use the first 12
+                        characters of App Name.</comment>
+                    <depends>
+                        <field id="enabled">1</field>
+                    </depends>
+                </field>
+
+                <field id="icon" translate="label comment" type="image" sortOrder="40"
+                       showInDefault="1" showInWebsite="1" showInStore="1">
+                    <label>App Icon</label>
+                    <comment>PNG, at least 512x512. Required for the home screen icon on iOS/iPadOS - the
+                        manifest omits the icons list entirely until one is uploaded here.</comment>
+                    <backend_model>Magento\Config\Model\Config\Backend\Image</backend_model>
+                    <upload_dir config="system/filesystem/media" scope_info="1">yespo_cdp/pwa</upload_dir>
+                    <base_url type="media" scope_info="1">yespo_cdp/pwa</base_url>
+                    <depends>
+                        <field id="enabled">1</field>
+                    </depends>
+                </field>
+
+                <field id="theme_color" translate="label comment" type="text" sortOrder="50"
+                       showInDefault="1" showInWebsite="1" showInStore="1">
+                    <label>Theme Color</label>
+                    <comment>Hex color, e.g. #ffffff. Colors the iOS status bar/app switcher for the
+                        installed PWA.</comment>
+                    <depends>
+                        <field id="enabled">1</field>
+                    </depends>
+                </field>
+
+                <field id="background_color" translate="label comment" type="text" sortOrder="60"
+                       showInDefault="1" showInWebsite="1" showInStore="1">
+                    <label>Background Color</label>
+                    <comment>Hex color, e.g. #ffffff. Shown as the splash screen background while the PWA
+                        launches.</comment>
+                    <depends>
+                        <field id="enabled">1</field>
+                    </depends>
+                </field>
+            </group>
+        </section>
+
+        <section id="yespo_cdp_options" translate="label" sortOrder="450"
+                 showInDefault="1" showInWebsite="1" showInStore="1">
+            <label>System Options</label>
+            <tab>yespo_cdp</tab>
+            <resource>Yespo_Cdp::yespo_cdp_options</resource>
+
+            <!-- Advanced -->
+            <group id="advanced" translate="label" sortOrder="50"
+                   showInDefault="1" showInWebsite="0" showInStore="0">
+                <label>Advanced</label>
+
+                <field id="debug_enabled" translate="label comment" type="select" sortOrder="5"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Enable Debug Logging</label>
+                    <comment>Logs every outbound API request (store scope + a masked key fingerprint, no
+                        secrets) to var/log/yespo_cdp.log. Off by default to keep the log quiet in
+                        production; turn on temporarily when diagnosing a connection issue. While on, API
+                        error logs also include Yespo's full response body, which can echo back submitted
+                        values (e.g. an email address in a validation error) - this file has no admin-role
+                        restriction, so turn this off again once you're done troubleshooting.</comment>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                </field>
+
+                <field id="rate_limit_default" translate="label comment" type="text" sortOrder="80"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Rate Limit: Contacts/Orders/Subscriptions (req/sec)</label>
+                    <comment>Maximum requests per second to the contact, order and subscription
+                        endpoints. Yespo documents a shared default pool of 200 req/sec for any
+                        endpoint not listed individually - lower this only if Yespo confirms a
+                        stricter limit for your account.</comment>
+                </field>
+
+                <field id="rate_limit_event_v3" translate="label comment" type="text" sortOrder="90"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Rate Limit: Generate Event API (req/sec)</label>
+                    <comment>Maximum requests per second to /api/v3/event. Yespo documents this
+                        endpoint's own limit as 350 req/sec.</comment>
+                </field>
+
+                <field id="rate_limit_tracker" translate="label comment" type="text" sortOrder="100"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Rate Limit: Web Tracking API (req/sec)</label>
+                    <comment>Maximum requests per second to tracker.yespo.io (StatusCart/
+                        PurchasedItems/CustomerData tracking events). Yespo does not document a
+                        limit for this endpoint; 50 req/sec is a conservative default - raise it
+                        only if Yespo support confirms a higher ceiling for your account.</comment>
+                </field>
+
+                <field id="options_cache_lifetime" translate="label comment" type="text" sortOrder="170"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Options Cache Lifetime (s)</label>
+                    <comment>How long the Address Books/Groups/Custom Fields dropdown options
+                        (fetched from the Yespo API for this config page) are cached before being
+                        refetched.</comment>
+                </field>
+            </group>
+
+            <group id="cron" translate="label comment" sortOrder="60"
+                   showInDefault="1" showInWebsite="0" showInStore="0">
+                <label>Cron Schedule</label>
+                <comment>Standard cron expression (minute hour day month weekday). Leave empty to use the
+                    module default. Jobs run in their own "yespo_cdp" cron group, isolated from
+                    Magento's default cron group.</comment>
+
+                <field id="sync_domain_status_schedule" translate="label comment" type="text" sortOrder="70"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Sync Domain/Web Push Status</label>
+                    <backend_model>Yespo\Cdp\Model\Config\Backend\CronExpression</backend_model>
+                    <comment>Default: */30 * * * * (every 30 minutes). Re-checks domain and Web Push
+                        registration against Yespo and corrects the status shown on the Integration
+                        Settings page (e.g. after a manual unlink in the Yespo panel).</comment>
+                </field>
+            </group>
+        </section>
+    </system>
+</config>

@@ -1,0 +1,109 @@
+"API key is required.","API ключ обов'язковий."
+"Store is required.","Магазин обов'язковий."
+"-- Select Store --","-- Виберіть магазин --"
+"Store: %1","Магазин: %1"
+"Already connected. Select ""Disable integration"" first to connect a different key or Website.","Вже підключено. Спочатку натисніть Disable integration, щоб підключити інший ключ або магазин."
+"Could not resolve store domain.","Не вдалося визначити домен магазину."
+"Failed to save site script.","Не вдалося зберегти скрипт сайту."
+"Failed to write service worker file.","Не вдалося записати файл service worker."
+"Failed to save web push script.","Не вдалося зберегти скрипт web push."
+"Requires a public HTTPS domain and Web Push enabled in Yespo.","Потрібен публічний HTTPS домен і увімкнений Web Push у Yespo."
+"API Key","API ключ"
+"Enter your Yespo API key","Введіть ваш API ключ Yespo"
+"Connect","Підключити"
+"To connect your Yespo account, enter a Full Access API key. You can create one by the %1.","Щоб підключити ваш обліковий запис Yespo, введіть API ключ з повним доступом (Full Access). Створити його можна за %1."
+"link","посиланням"
+"Select the Magento website you want to connect.","Оберіть сайт (Website) Magento, який потрібно підключити."
+"Try Again","Спробувати ще раз"
+"Site script installation failed.","Не вдалося встановити скрипт сайту."
+"API key validation failed.","Перевірка API ключа не вдалася."
+"Attempt %1 of %2…","Спроба %1 з %2…"
+"Yespo CDP","Yespo CDP"
+"Connection","Підключення"
+"API Connection","API підключення"
+"Advanced","Розширені"
+"Web Tracking","Веб-трекінг"
+"Yespo CDP integration has been disabled due to an invalid or expired API key. <a href=""%1"">Go to Yespo CDP Settings</a> to reconnect.","Інтеграцію Yespo CDP вимкнено через недійсний або прострочений API ключ. <a href=""%1"">Перейдіть до налаштувань Yespo CDP</a> щоб повторно підключитися."
+"Yespo CDP integration has been paused after repeated connection failures to the Yespo API. <a href=""%1"">Go to Yespo CDP Settings</a> to check connectivity and reconnect.","Інтеграцію Yespo CDP призупинено через повторні збої з'єднання з Yespo API. <a href=""%1"">Перейдіть до налаштувань Yespo CDP</a>, щоб перевірити з'єднання та перепідключитися."
+"Web Push domain registration failed.","Не вдалося зареєструвати домен Web Push."
+"API key validation failed. Please check the key and try again.","Перевірка API ключа не вдалася. Перевірте ключ і спробуйте ще раз."
+"Unexpected error while saving the API key. Please try again later.","Неочікувана помилка під час збереження API ключа. Спробуйте пізніше."
+"Disconnect failed. Please try again later.","Не вдалося відключити. Спробуйте пізніше."
+"%1 must be a standard 5-field cron expression (minute hour day month weekday), got ""%2"".","%1 повинен бути стандартним cron-виразом з 5 полів (хвилина година день місяць день_тижня), отримано ""%2""."
+"%1 has an invalid cron field ""%2"": %3","%1 містить недійсне поле cron ""%2"": %3"
+"Required - every API call this module makes (domain registration, Web Push,
+                        account lookup) authenticates with this key. Without it the integration cannot
+                        function. Select a Store and enter a key, then click Connect to validate it and
+                        register the store domain with Yespo in one step. Once connected, the Store and
+                        key cannot be changed - select Disable integration first to connect a different
+                        one. Stored encrypted and never rendered back to the browser.","Обов'язково - кожен API-запит цього модуля (реєстрація домену, Web Push, пошук облікового запису) автентифікується цим ключем. Без нього інтеграція не функціонуватиме. Виберіть магазин, введіть ключ і натисніть Підключити, щоб одразу перевірити його та зареєструвати домен магазину в Yespo. Після підключення магазин і ключ змінити не можна - спочатку натисніть Disable integration, щоб підключити інший. Зберігається в зашифрованому вигляді і ніколи не повертається до браузера."
+"Enable Debug Logging","Увімкнути детальне логування"
+"Logs every outbound API request (store scope + a masked key fingerprint, no
+                        secrets) to var/log/yespo_cdp.log. Off by default to keep the log quiet in
+                        production; turn on temporarily when diagnosing a connection issue. While on, API
+                        error logs also include Yespo's full response body, which can echo back submitted
+                        values (e.g. an email address in a validation error) - this file has no admin-role
+                        restriction, so turn this off again once you're done troubleshooting.","Записує кожен вихідний API-запит (область магазину + замаскований відбиток ключа, без секретів) у var/log/yespo_cdp.log. За замовчуванням вимкнено, щоб не захаращувати журнал у продакшні; вмикайте тимчасово під час діагностики проблем зі з'єднанням. Коли увімкнено, журнали помилок API також містять повне тіло відповіді Yespo, яке може повертати надіслані значення (наприклад, email у повідомленні про помилку валідації) - цей файл не має обмежень за роллю адміністратора, тож вимкніть цю опцію знову після завершення діагностики."
+"Rate Limit: Contacts/Orders/Subscriptions (req/sec)","Ліміт швидкості: Контакти/Замовлення/Підписки (запитів/с)"
+"Maximum requests per second to the contact, order and subscription
+                        endpoints. Yespo documents a shared default pool of 200 req/sec for any
+                        endpoint not listed individually - lower this only if Yespo confirms a
+                        stricter limit for your account.","Максимальна кількість запитів за секунду до ендпоінтів контактів, замовлень і підписок. Yespo документує спільний пул за замовчуванням у 200 запитів/с для будь-якого ендпоінта, не перерахованого окремо - знижуйте це значення лише якщо Yespo підтвердив суворіший ліміт для вашого облікового запису."
+"Rate Limit: Generate Event API (req/sec)","Ліміт швидкості: API генерації подій (запитів/с)"
+"Maximum requests per second to /api/v3/event. Yespo documents this
+                        endpoint's own limit as 350 req/sec.","Максимальна кількість запитів за секунду до /api/v3/event. Yespo документує власний ліміт цього ендпоінта як 350 запитів/с."
+"Rate Limit: Web Tracking API (req/sec)","Ліміт швидкості: API веб-трекінгу (запитів/с)"
+"Maximum requests per second to tracker.yespo.io (StatusCart/
+                        PurchasedItems/CustomerData tracking events). Yespo does not document a
+                        limit for this endpoint; 50 req/sec is a conservative default - raise it
+                        only if Yespo support confirms a higher ceiling for your account.","Максимальна кількість запитів за секунду до tracker.yespo.io (події трекінгу StatusCart/PurchasedItems/CustomerData). Yespo не документує ліміт для цього ендпоінта; 50 запитів/с - консервативне значення за замовчуванням - підвищуйте його лише якщо служба підтримки Yespo підтвердила вищу межу для вашого облікового запису."
+"Options Cache Lifetime (s)","Час життя кешу опцій (с)"
+"How long the Address Books/Groups/Custom Fields dropdown options
+                        (fetched from the Yespo API for this config page) are cached before being
+                        refetched.","Як довго опції випадаючих списків Адресних книг/Груп/Користувацьких полів (отримані з API Yespo для цієї сторінки налаштувань) кешуються перед повторним завантаженням."
+"Cron Schedule","Розклад Cron"
+"Standard cron expression (minute hour day month weekday). Leave empty to use the
+                    module default. Jobs run in their own ""yespo_cdp"" cron group, isolated from
+                    Magento's default cron group.","Стандартний cron-вираз (хвилина година день місяць день_тижня). Залиште порожнім, щоб використовувати значення модуля за замовчуванням. Завдання виконуються у власній cron-групі ""yespo_cdp"", ізольованій від стандартної cron-групи Magento."
+"Sync Domain/Web Push Status","Синхронізація статусу домену/Web Push"
+"Default: */30 * * * * (every 30 minutes). Re-checks domain and Web Push
+                        registration against Yespo and corrects the status shown on the Integration
+                        Settings page (e.g. after a manual unlink in the Yespo panel).","За замовчуванням: */30 * * * * (кожні 30 хвилин). Повторно звіряє реєстрацію домену та Web Push з Yespo і виправляє статус, що показується на сторінці налаштувань інтеграції (наприклад, після ручного відв'язування в кабінеті Yespo)."
+"PWA Manifest (Web Push on iOS/iPadOS)","PWA Manifest (Web Push на iOS/iPadOS)"
+"Required by Yespo to enable Web Push on iOS/iPadOS. Serves a Web App Manifest at
+                    /manifest.json.","Потрібно Yespo для увімкнення Web Push на iOS/iPadOS. Надає Web App Manifest за адресою /manifest.json."
+"Enable PWA Manifest","Увімкнути PWA Manifest"
+"App Name","Назва застосунку"
+"Leave empty to use the Store Name (Stores > Configuration > General >
+                        General > Store Information).","Залиште порожнім, щоб використати Назву магазину (Stores > Configuration > General > General > Store Information)."
+"Short Name","Коротка назва"
+"Shown under the home screen icon on iOS. Leave empty to use the first 12
+                        characters of App Name.","Показується під іконкою на головному екрані iOS. Залиште порожнім, щоб використати перші 12 символів Назви застосунку."
+"App Icon","Іконка застосунку"
+"PNG, at least 512x512. Required for the home screen icon on iOS/iPadOS - the
+                        manifest omits the icons list entirely until one is uploaded here.","PNG, не менше ніж 512x512. Потрібна для іконки на головному екрані iOS/iPadOS - маніфест не міститиме списку іконок, поки сюди не буде завантажено файл."
+"Theme Color","Колір теми"
+"Hex color, e.g. #ffffff. Colors the iOS status bar/app switcher for the
+                        installed PWA.","HEX-колір, напр. #ffffff. Забарвлює рядок стану iOS/перемикач застосунків для встановленого PWA."
+"Background Color","Колір фону"
+"Hex color, e.g. #ffffff. Shown as the splash screen background while the PWA
+                        launches.","HEX-колір, напр. #ffffff. Показується як фон заставки під час запуску PWA."
+"Please flush the cache (System > Cache Management > Flush Magento Cache, or at least Full Page Cache) so previously cached storefront pages reflect this change.","Будь ласка, скиньте кеш (System > Cache Management > Flush Magento Cache, або принаймні Full Page Cache), щоб раніше закешовані сторінки магазину відображали цю зміну."
+"Please flush the cache (System > Cache Management > Flush Magento Cache, or at least Full Page Cache) so previously cached storefront pages stop showing the old Yespo script.","Будь ласка, скиньте кеш (System > Cache Management > Flush Magento Cache, або принаймні Full Page Cache), щоб раніше закешовані сторінки магазину припинили показувати старий скрипт Yespo."
+"Account connection","Підключення акаунту"
+"Connection paused after repeated failures reaching Yespo. Please try again once connectivity is restored.","З'єднання призупинено через повторні збої зв'язку з Yespo. Спробуйте ще раз, коли з'єднання відновиться."
+"Connection successfully established %1","З'єднання успішно встановлено %1"
+"Contact Support","Звернутися в підтримку"
+"Disable integration","Вимкнути інтеграцію"
+"Try again","Спробувати ще раз"
+"Unable to install the site script. Please contact support","Не вдалося встановити скрипт сайту. Зверніться в підтримку"
+"Unable to install the Web push script. Please contact support","Не вдалося встановити скрипт web push. Зверніться в підтримку"
+"Web push setup","Налаштування Web push"
+"Web tracking is successfully configured.","Веб-трекінг успішно налаштовано."
+"Web tracking setup","Налаштування веб-трекінгу"
+"Invalid API key. Deactivate the module and try again using a valid API key with Full access permissions. The configuration will restart, but any data already transferred will not be lost.","Недійсний API ключ. Вимкніть модуль і спробуйте ще раз з дійсним API ключем із повним доступом (Full access permissions). Налаштування почнеться заново, але вже передані дані не буде втрачено."
+"Web Push is successfully configured. Manage notifications in your Yespo account.","Web Push успішно налаштовано. Керуйте сповіщеннями у вашому акаунті Yespo."
+"Don't forget: activate it in your Yespo account (Settings > Web Push > Activate) and flush the cache so storefront pages pick up the change.","Не забудьте: активуйте його у вашому акаунті Yespo (Settings > Web Push > Activate) та скиньте кеш, щоб сторінки магазину підхопили зміну."
+"Invalid API key. Try again using a valid API key with Full access permissions.","Недійсний API ключ. Спробуйте ще раз з дійсним API ключем із повним доступом (Full access permissions)."
+"This permanently deletes all Yespo CDP data this module has written: the API key and every other config value, the domain/Web Push registration, the self-healing status cron schedule, the service worker file, the uploaded PWA icon, and the local log file. Business data already sent to Yespo is not affected. This cannot be undone. Continue?","Це незворотно видалить усі дані Yespo CDP, які записав цей модуль: API-ключ і всі інші налаштування, реєстрацію домену/Web Push, cron-розклад самовідновлення, файл service worker, завантажену PWA-іконку та локальний лог-файл. Бізнес-дані, вже передані в Yespo, не постраждають. Скасувати неможливо. Продовжити?"
+"System Options","Системні налаштування"

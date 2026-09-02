@@ -1,0 +1,29 @@
+<?xml version="1.0"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:framework:ObjectManager/etc/config.xsd">
+    <preference for="Yespo\Cdp\Api\ApiClientInterface"
+                type="Yespo\Cdp\Model\Api\ApiClient"/>
+    <preference for="Yespo\Cdp\Model\Api\CurlClientInterface"
+                type="Yespo\Cdp\Model\Api\CurlClient"/>
+
+    <type name="Magento\Config\Model\Config\TypePool">
+        <arguments>
+            <argument name="sensitive" xsi:type="array">
+                <item name="yespo_cdp/integration/api_key" xsi:type="string">1</item>
+            </argument>
+        </arguments>
+    </type>
+    <type name="Yespo\Cdp\Logger\Handler">
+        <arguments>
+            <argument name="fileName" xsi:type="string">/var/log/yespo_cdp.log</argument>
+        </arguments>
+    </type>
+    <type name="Yespo\Cdp\Logger\Logger">
+        <arguments>
+            <argument name="name" xsi:type="string">YespoCdp</argument>
+            <argument name="handlers" xsi:type="array">
+                <item name="default" xsi:type="object">Yespo\Cdp\Logger\Handler</item>
+            </argument>
+        </arguments>
+    </type>
+</config>

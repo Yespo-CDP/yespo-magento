@@ -1,0 +1,12 @@
+<?xml version="1.0"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:framework:ObjectManager/etc/config.xsd">
+    <type name="Magento\Framework\Notification\MessageList">
+        <arguments>
+            <argument name="messages" xsi:type="array">
+                <item name="yespo_cdp_api_key_invalid" xsi:type="string">Yespo\Cdp\Model\Notification\ApiKeyInvalidNotification</item>
+                <item name="yespo_cdp_connection_failure" xsi:type="string">Yespo\Cdp\Model\Notification\ConnectionFailureNotification</item>
+            </argument>
+        </arguments>
+    </type>
+</config>

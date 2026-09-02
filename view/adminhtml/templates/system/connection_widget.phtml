@@ -1,0 +1,261 @@
+<?php
+/**
+ * Copyright © Yespo CDP. All rights reserved.
+ * @var \Yespo\Cdp\Block\Adminhtml\Form\Field\ConnectionWidget $block
+ * @var \Magento\Framework\Escaper $escaper
+ */
+$isConnected = $block->isConnected();
+$isEnabled   = $block->isIntegrationEnabled();
+?>
+<!--
+    This section has no standard config fields left to submit (the API key field is
+    fully replaced by this widget's own AJAX Connect/Disconnect flow), so the generic
+    "Save Config" toolbar button would submit nothing and is hidden here.
+-->
+<style>#save { display: none; }</style>
+<div class="esputnik-setup" id="yespo-setup-container"
+     data-save-url="<?= $escaper->escapeHtmlAttr($block->getSaveApiKeyUrl()) ?>"
+     data-domain-url="<?= $escaper->escapeHtmlAttr($block->getConnectDomainUrl()) ?>"
+     data-webpush-url="<?= $escaper->escapeHtmlAttr($block->getConnectWebPushUrl()) ?>"
+     data-disconnect-url="<?= $escaper->escapeHtmlAttr($block->getDisconnectUrl()) ?>"
+     data-connected="<?= $isConnected ? '1' : '0' ?>">
+
+    <?php if ($isConnected): ?>
+    <div class="yespo-rows">
+        <div class="yespo-row" id="step-account-standalone">
+            <?php if ($isEnabled): ?>
+                <span class="yespo-row__icon yespo-row__icon--success">&#10003;</span>
+                <div class="yespo-row__body">
+                    <div class="yespo-row__title"><?= $escaper->escapeHtml(__('Account connection')) ?></div>
+                    <div class="yespo-row__subtitle">
+                        <?= $escaper->escapeHtml(
+                            __('Connection successfully established %1', $block->getOrganisationName())
+                        ) ?>
+                    </div>
+                    <div class="yespo-row__hint">
+                        <?= $escaper->escapeHtml(__('Store: %1', $block->getConnectedWebsiteName())) ?>
+                    </div>
+                </div>
+                <div class="yespo-row__actions">
+                    <button id="esputnik-disconnect-btn" class="action-secondary action-delete" type="button">
+                        <?= $escaper->escapeHtml(__('Disable integration')) ?>
+                    </button>
+                </div>
+            <?php else: ?>
+                <span class="yespo-row__icon yespo-row__icon--error step-indicator">!</span>
+                <div class="yespo-row__body">
+                    <div class="yespo-row__title"><?= $escaper->escapeHtml(__('Account connection')) ?></div>
+                    <div class="yespo-row__subtitle step-error">
+                        <?php if ($block->isInvalidKeyError()): ?>
+                            <?= $escaper->escapeHtml(
+                                __('Invalid API key. Deactivate the module and try again using a valid API key with Full access permissions. The configuration will restart, but any data already transferred will not be lost.')
+                            ) ?>
+                        <?php else: ?>
+                            <?= $escaper->escapeHtml(
+                                __('Synchronize contacts and orders for subsequent analysis and efficient data utilization using Yespo marketing automation tools')
+                            ) ?>
+                        <?php endif; ?>
+                    </div>
+                </div>
+                <div class="yespo-row__actions">
+                    <button id="esputnik-disconnect-btn" class="action-secondary action-delete" type="button">
+                        <?= $escaper->escapeHtml(__('Disable integration')) ?>
+                    </button>
+                </div>
+            <?php endif; ?>
+        </div>
+
+        <div class="yespo-row" id="step-domain-standalone">
+            <?php if ($block->isDomainRegistered()): ?>
+                <span class="yespo-row__icon yespo-row__icon--success step-indicator">&#10003;</span>
+                <div class="yespo-row__body">
+                    <div class="yespo-row__title"><?= $escaper->escapeHtml(__('Web tracking setup')) ?></div>
+                    <div class="yespo-row__subtitle">
+                        <?= $escaper->escapeHtml(__('Web tracking is successfully configured.')) ?>
+                    </div>
+                </div>
+            <?php elseif (!$isEnabled && $block->isInvalidKeyError()): ?>
+                <!-- 401 shown where it happened, no Try again/Contact Support. -->
+                <span class="yespo-row__icon yespo-row__icon--error step-indicator">!</span>
+                <div class="yespo-row__body">
+                    <div class="yespo-row__title"><?= $escaper->escapeHtml(__('Web tracking setup')) ?></div>
+                    <div class="yespo-row__subtitle step-error">
+                        <?= $escaper->escapeHtml(
+                            __('Invalid API key. Deactivate the module and try again using a valid API key with Full access permissions. The configuration will restart, but any data already transferred will not be lost.')
+                        ) ?>
+                    </div>
+                </div>
+            <?php else: ?>
+                <span class="yespo-row__icon yespo-row__icon--error step-indicator">!</span>
+                <div class="yespo-row__body">
+                    <div class="yespo-row__title"><?= $escaper->escapeHtml(__('Web tracking setup')) ?></div>
+                    <div class="yespo-row__subtitle step-error">
+                        <?= $escaper->escapeHtml(__('Unable to install the site script. Please contact support')) ?>
+                    </div>
+                </div>
+                <div class="yespo-row__actions">
+                    <a href="https://yespo.io/contact-us" target="_blank" rel="noopener"
+                       class="action-secondary step-contact-support">
+                        <?= $escaper->escapeHtml(__('Contact Support')) ?>
+                    </a>
+                    <button id="esputnik-connect-domain-btn" class="action-primary" type="button">
+                        <?= $escaper->escapeHtml(__('Try again')) ?>
+                    </button>
+                </div>
+            <?php endif; ?>
+        </div>
+
+        <div class="yespo-row" id="step-webpush-standalone">
+            <?php if ($block->isWebPushRegistered()): ?>
+                <span class="yespo-row__icon yespo-row__icon--success step-indicator">&#10003;</span>
+                <div class="yespo-row__body">
+                    <div class="yespo-row__title"><?= $escaper->escapeHtml(__('Web push setup')) ?></div>
+                    <div class="yespo-row__subtitle">
+                        <?= $escaper->escapeHtml(
+                            __('Web Push is successfully configured. Manage notifications in your Yespo account.')
+                        ) ?>
+                    </div>
+                    <div class="yespo-row__hint">
+
+                    </div>
+                </div>
+            <?php elseif (!$isEnabled && $block->isInvalidKeyError()): ?>
+                <!-- 401 shown where it happened, no Try again/Contact Support. -->
+                <span class="yespo-row__icon yespo-row__icon--error step-indicator">!</span>
+                <div class="yespo-row__body">
+                    <div class="yespo-row__title"><?= $escaper->escapeHtml(__('Web push setup')) ?></div>
+                    <div class="yespo-row__subtitle step-error">
+                        <?= $escaper->escapeHtml(
+                            __('Invalid API key. Deactivate the module and try again using a valid API key with Full access permissions. The configuration will restart, but any data already transferred will not be lost.')
+                        ) ?>
+                    </div>
+                </div>
+            <?php else: ?>
+                <span class="yespo-row__icon yespo-row__icon--error step-indicator">!</span>
+                <div class="yespo-row__body">
+                    <div class="yespo-row__title"><?= $escaper->escapeHtml(__('Web push setup')) ?></div>
+                    <div class="yespo-row__subtitle step-error">
+                        <?= $escaper->escapeHtml(__('Unable to install the Web push script. Please contact support')) ?>
+                    </div>
+                    <div class="yespo-row__hint">
+
+                    </div>
+                </div>
+                <div class="yespo-row__actions">
+                    <a href="https://yespo.io/contact-us" target="_blank" rel="noopener"
+                       class="action-secondary step-contact-support">
+                        <?= $escaper->escapeHtml(__('Contact Support')) ?>
+                    </a>
+                    <button id="esputnik-connect-webpush-btn" class="action-primary" type="button">
+                        <?= $escaper->escapeHtml(__('Try again')) ?>
+                    </button>
+                </div>
+            <?php endif; ?>
+        </div>
+    </div>
+    <?php endif; ?>
+
+    <?php if (!$isConnected): ?>
+    <?php $isWebsiteRequired = $block->isWebsiteSelectRequired(); ?>
+    <div class="esputnik-setup-form">
+        <div class="esputnik-setup-form__row">
+            <?php if ($isWebsiteRequired): ?>
+                <select id="esputnik-website-id" class="admin__control-select" data-required="1">
+                    <option value=""><?= $escaper->escapeHtml(__('-- Select Store --')) ?></option>
+                    <?php foreach ($block->getWebsiteOptions() as $option): ?>
+                        <option value="<?= $escaper->escapeHtmlAttr($option['value']) ?>">
+                            <?= $escaper->escapeHtml($option['label']) ?>
+                        </option>
+                    <?php endforeach; ?>
+                </select>
+            <?php else: ?>
+                <input type="hidden" id="esputnik-website-id"
+                       value="<?= $escaper->escapeHtmlAttr((string) $block->getSoleWebsiteId()) ?>"/>
+            <?php endif; ?>
+            <input type="password"
+                   id="esputnik-api-key"
+                   class="admin__control-text"
+                   placeholder="<?= $escaper->escapeHtmlAttr(__('Enter your Yespo API key')) ?>"/>
+            <button id="esputnik-connect-btn" class="action-primary" type="button">
+                <?= $escaper->escapeHtml(__('Connect')) ?>
+            </button>
+        </div>
+
+        <p id="esputnik-setup-help" class="esputnik-setup-form__help">
+            <?= $escaper->escapeHtml(
+                __(
+                    'To connect your Yespo account, enter a Full Access API key. You can create one by the %1.',
+                    '<a href="https://my.yespo.io/settings-ui/#/api-keys-list" target="_blank" rel="noopener">'
+                        . __('link') . '</a>'
+                ),
+                ['a']
+            ) ?>
+            <?php if ($isWebsiteRequired): ?>
+                <br/>
+                <?= $escaper->escapeHtml(__('Select the Magento website you want to connect.')) ?>
+            <?php endif; ?>
+        </p>
+
+        <div id="esputnik-steps" class="yespo-rows yespo-hidden">
+            <div class="yespo-row" id="step-api-key">
+                <span class="yespo-row__icon step-indicator"></span>
+                <div class="yespo-row__body">
+                    <div class="yespo-row__title"><?= $escaper->escapeHtml(__('Account connection')) ?></div>
+                    <div class="yespo-row__subtitle step-error yespo-hidden"></div>
+                </div>
+                <div class="yespo-row__actions">
+                    <!-- Revealed live by setup.js the moment the key validates. -->
+                    <button id="esputnik-disconnect-btn" class="action-secondary action-delete yespo-hidden" type="button">
+                        <?= $escaper->escapeHtml(__('Disable integration')) ?>
+                    </button>
+                </div>
+            </div>
+            <div class="yespo-row" id="step-domain">
+                <span class="yespo-row__icon step-indicator"></span>
+                <div class="yespo-row__body">
+                    <div class="yespo-row__title"><?= $escaper->escapeHtml(__('Web tracking setup')) ?></div>
+                    <div class="yespo-row__subtitle step-error yespo-hidden"></div>
+                </div>
+                <div class="yespo-row__actions">
+                    <a href="https://yespo.io/contact-us" target="_blank" rel="noopener"
+                       class="action-secondary step-contact-support yespo-hidden">
+                        <?= $escaper->escapeHtml(__('Contact Support')) ?>
+                    </a>
+                    <button id="esputnik-retry-domain-btn" class="action-primary step-retry yespo-hidden" type="button">
+                        <?= $escaper->escapeHtml(__('Try again')) ?>
+                    </button>
+                </div>
+            </div>
+            <div class="yespo-row" id="step-webpush">
+                <span class="yespo-row__icon step-indicator"></span>
+                <div class="yespo-row__body">
+                    <div class="yespo-row__title"><?= $escaper->escapeHtml(__('Web push setup')) ?></div>
+                    <div class="yespo-row__subtitle step-error yespo-hidden"></div>
+                </div>
+                <div class="yespo-row__actions">
+                    <a href="https://yespo.io/contact-us" target="_blank" rel="noopener"
+                       class="action-secondary step-contact-support yespo-hidden">
+                        <?= $escaper->escapeHtml(__('Contact Support')) ?>
+                    </a>
+                    <button id="esputnik-retry-webpush-btn" class="action-primary step-retry yespo-hidden" type="button">
+                        <?= $escaper->escapeHtml(__('Try again')) ?>
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <!-- Shown once Web tracking/Web Push actually registers something. -->
+        <div id="esputnik-cache-flush-notice" class="message message-warning warning yespo-hidden">
+            <?= $escaper->escapeHtml(__('Please flush the cache (System > Cache Management > Flush Magento Cache, or at least Full Page Cache) so previously cached storefront pages reflect this change.')) ?>
+        </div>
+    </div>
+    <?php endif; ?>
+</div>
+
+<script type="text/x-magento-init">
+{
+    "#yespo-setup-container": {
+        "Yespo_Cdp/js/setup": {}
+    }
+}
+</script>

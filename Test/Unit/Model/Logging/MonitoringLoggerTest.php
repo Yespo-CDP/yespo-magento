@@ -1,0 +1,224 @@
+<?php
+/**
+ * Copyright © Yespo CDP. All rights reserved.
+ * This module is developed for Magento® by Yespo.
+ * Magento® is a trademark of Adobe Inc.
+ */
+
+declare(strict_types=1);
+
+namespace Yespo\Cdp\Test\Unit\Model\Logging;
+
+use Yespo\Cdp\Exception\ApiException;
+use Yespo\Cdp\Logger\Logger;
+use Yespo\Cdp\Model\Api\HttpClient;
+use Yespo\Cdp\Model\Config;
+use Yespo\Cdp\Model\Logging\MonitoringLogger;
+use Magento\Framework\Serialize\Serializer\Json as JsonSerializer;
+use Magento\Store\Model\Store;
+use Magento\Store\Model\StoreManagerInterface;
+use PHPUnit\Framework\MockObject\MockObject;
+use PHPUnit\Framework\TestCase;
+
+/**
+ * Class MonitoringLoggerTest
+ * @package Yespo\Cdp\Test\Unit\Model\Logging
+ */
+class MonitoringLoggerTest extends TestCase
+{
+    private HttpClient&MockObject $httpClient;
+    private Config&MockObject $config;
+    private Logger&MockObject $logger;
+    private StoreManagerInterface&MockObject $storeManager;
+    private MonitoringLogger $monitoringLogger;
+
+    protected function setUp(): void
+    {
+        $this->httpClient   = $this->createMock(HttpClient::class);
+        $this->config       = $this->createMock(Config::class);
+        $this->logger       = $this->createMock(Logger::class);
+        $this->storeManager = $this->createMock(StoreManagerInterface::class);
+
+        $store = $this->getMockBuilder(Store::class)
+            ->disableOriginalConstructor()
+            ->onlyMethods(['getBaseUrl'])
+            ->getMock();
+        $store->method('getBaseUrl')->willReturn('https://example.com/');
+        $this->storeManager->method('getStore')->willReturn($store);
+
+        $this->monitoringLogger = new MonitoringLogger(
+            $this->httpClient,
+            $this->config,
+            $this->logger,
+            $this->storeManager,
+            new JsonSerializer()
+        );
+    }
+
+    public function testLogInfoSendsInfoLevel(): void
+    {
+        $this->config->method('getOrgId')->willReturn('12345');
+        $this->config->method('getLogUrl')->willReturn('https://events.yespo.io/logs/v1/plugin');
+
+        $this->httpClient->expects($this->once())->method('post')->with(
+            'https://events.yespo.io/logs/v1/plugin',
+            $this->callback(fn(array $p) =>
+                $p['log_level'] === 'INFO'
+                && $p['message'] === 'ADD_API_KEY_SUCCESS'
+                && $p['typeCMS'] === 'Magento'
+                && $p['errorMessage'] === ''
+                && $p['orgId'] === 12345),
+            false
+        );
+
+        $this->monitoringLogger->logInfo('ADD_API_KEY_SUCCESS');
+    }
+
+    public function testLogErrorSendsErrorLevelWithMessage(): void
+    {
+        $this->config->method('getOrgId')->willReturn('99');
+        $this->config->method('getLogUrl')->willReturn('https://events.yespo.io/logs/v1/plugin');
+
+        $this->httpClient->expects($this->once())->method('post')->with(
+            $this->anything(),
+            $this->callback(fn(array $p) =>
+                $p['log_level'] === 'ERROR'
+                && $p['message'] === 'ADD_DOMAIN_FAILED'
+                && $p['errorMessage'] === 'Invalid domain'),
+            false
+        );
+
+        $this->monitoringLogger->logError('ADD_DOMAIN_FAILED', 'Invalid domain');
+    }
+
+    public function testLogInfoWithDataPassesDataField(): void
+    {
+        $this->config->method('getOrgId')->willReturn('1');
+        $this->config->method('getLogUrl')->willReturn('https://events.yespo.io/logs/v1/plugin');
+
+        $this->httpClient->expects($this->once())->method('post')->with(
+            $this->anything(),
+            $this->callback(fn(array $p) => $p['data'] === '{"domain":"example.com"}'),
+            false
+        );
+
+        $this->monitoringLogger->logInfo('ADD_DOMAIN_SUCCESS', '{"domain":"example.com"}');
+    }
+
+    public function testBuildDataIncludesDomain(): void
+    {
+        $data = json_decode($this->monitoringLogger->buildData(), true);
+        $this->assertIsArray($data);
+        $this->assertSame('example.com', $data['domain'] ?? null);
+    }
+
+    public function testBuildDataMergesContext(): void
+    {
+        $data = json_decode($this->monitoringLogger->buildData(['batchRange' => '1-100', 'statusCode' => 500]), true);
+        $this->assertIsArray($data);
+        $this->assertSame('example.com', $data['domain'] ?? null);
+        $this->assertSame('1-100', $data['batchRange'] ?? null);
+        $this->assertSame(500, $data['statusCode'] ?? null);
+    }
+
+    public function testBuildDataDomainFallsBackToEmptyOnException(): void
+    {
+        $storeManager = $this->createMock(StoreManagerInterface::class);
+        $storeManager->method('getStore')->willThrowException(new \RuntimeException('no store'));
+
+        $logger = new MonitoringLogger($this->httpClient, $this->config, $this->logger, $storeManager, new JsonSerializer());
+        $data   = json_decode($logger->buildData(), true);
+        $this->assertIsArray($data);
+        $this->assertSame('', $data['domain'] ?? null);
+    }
+
+    public function testSendExceptionIsSwallowedAndLogged(): void
+    {
+        $this->config->method('getOrgId')->willReturn('1');
+        $this->config->method('getLogUrl')->willReturn('https://events.yespo.io/logs/v1/plugin');
+        $this->httpClient->method('post')->willThrowException(new ApiException('network error', true));
+
+        $this->logger->expects($this->once())->method('error')
+            ->with($this->stringContains('MonitoringLogger failed'));
+
+        $this->monitoringLogger->logInfo('ANY_EVENT');
+    }
+
+    public function testLogInfoDoesNotMirrorToLocalLoggerWhenDebugDisabled(): void
+    {
+        $this->config->method('getOrgId')->willReturn('1');
+        $this->config->method('getLogUrl')->willReturn('https://events.yespo.io/logs/v1/plugin');
+        $this->config->method('isDebugEnabled')->willReturn(false);
+
+        $this->logger->expects($this->never())->method('info');
+        $this->logger->expects($this->never())->method('error');
+
+        $this->monitoringLogger->logInfo('ADD_API_KEY_SUCCESS');
+    }
+
+    public function testLogInfoMirrorsToLocalLoggerAtInfoLevelWhenDebugEnabled(): void
+    {
+        $this->config->method('getOrgId')->willReturn('1');
+        $this->config->method('getLogUrl')->willReturn('https://events.yespo.io/logs/v1/plugin');
+        $this->config->method('isDebugEnabled')->willReturn(true);
+
+        $this->logger->expects($this->once())->method('info')
+            ->with($this->stringContains('ADD_API_KEY_SUCCESS'));
+        $this->logger->expects($this->never())->method('error');
+
+        $this->monitoringLogger->logInfo('ADD_API_KEY_SUCCESS');
+    }
+
+    public function testLogErrorMirrorsToLocalLoggerRegardlessOfDebugFlag(): void
+    {
+        $this->config->method('getOrgId')->willReturn('1');
+        $this->config->method('getLogUrl')->willReturn('https://events.yespo.io/logs/v1/plugin');
+        $this->config->method('isDebugEnabled')->willReturn(false);
+
+        $this->logger->expects($this->once())->method('error')
+            ->with($this->logicalAnd(
+                $this->stringContains('ADD_DOMAIN_FAILED'),
+                $this->stringContains('Invalid domain')
+            ));
+
+        $this->monitoringLogger->logError('ADD_DOMAIN_FAILED', 'Invalid domain');
+    }
+
+    public function testLocalLogOmitsDataWhenDebugDisabled(): void
+    {
+        $this->config->method('getOrgId')->willReturn('1');
+        $this->config->method('getLogUrl')->willReturn('https://events.yespo.io/logs/v1/plugin');
+        $this->config->method('isDebugEnabled')->willReturn(false);
+
+        $this->logger->expects($this->once())->method('error')
+            ->with($this->logicalNot($this->stringContains('example.com')));
+
+        $this->monitoringLogger->logError('ADD_DOMAIN_FAILED', 'boom', '{"domain":"example.com"}');
+    }
+
+    public function testLocalLogIncludesDataWhenDebugEnabled(): void
+    {
+        $this->config->method('getOrgId')->willReturn('1');
+        $this->config->method('getLogUrl')->willReturn('https://events.yespo.io/logs/v1/plugin');
+        $this->config->method('isDebugEnabled')->willReturn(true);
+
+        $this->logger->expects($this->once())->method('info')
+            ->with($this->stringContains('example.com'));
+
+        $this->monitoringLogger->logInfo('ADD_DOMAIN_SUCCESS', '{"domain":"example.com"}');
+    }
+
+    public function testOrgIdCastToInt(): void
+    {
+        $this->config->method('getOrgId')->willReturn('23948');
+        $this->config->method('getLogUrl')->willReturn('https://events.yespo.io');
+
+        $this->httpClient->expects($this->once())->method('post')->with(
+            $this->anything(),
+            $this->callback(fn(array $p) => $p['orgId'] === 23948),
+            false
+        );
+
+        $this->monitoringLogger->logInfo('TEST');
+    }
+}

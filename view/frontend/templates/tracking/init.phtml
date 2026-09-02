@@ -1,0 +1,22 @@
+<?php
+/**
+ * Copyright © Yespo CDP. All rights reserved.
+ * @var \Yespo\Cdp\Block\Frontend\Tracking $block
+ */
+$siteScript = $block->getSiteScript();
+if ($siteScript === '') {
+    return;
+}
+?>
+<?= /* @noEscape */ $siteScript ?>
+<script type="text/x-magento-init">
+{
+    "*": {
+        "Yespo_Cdp/js/vendor-script-gate": {
+            "restrictionEnabled": <?= $block->isCookieRestrictionModeEnabled() ? 'true' : 'false' ?>,
+            "websiteId": <?= (int) $block->getWebsiteId() ?>,
+            "debugEnabled": <?= $block->isDebugEnabled() ? 'true' : 'false' ?>
+        }
+    }
+}
+</script>

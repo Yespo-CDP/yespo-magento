@@ -1,0 +1,152 @@
+<?php
+/**
+ * Copyright © Yespo CDP. All rights reserved.
+ */
+
+declare(strict_types=1);
+
+namespace Yespo\Cdp\Model\Api;
+
+use Yespo\Cdp\Api\ApiClientInterface;
+use Yespo\Cdp\Exception\ApiException;
+
+/**
+ * Class ApiClient
+ * @package Yespo\Cdp\Model\Api
+ */
+class ApiClient implements ApiClientInterface
+{
+    /**
+     * ApiClient constructor.
+     * @param HttpClient $httpClient
+     */
+    public function __construct(
+        private readonly HttpClient $httpClient
+    ) {
+    }
+
+    /**
+     * @return array<string, mixed>
+     * @throws ApiException
+     */
+    public function getAccountInfo(): array
+    {
+        return (array) $this->httpClient->get('/api/v1/account/info');
+    }
+
+    /**
+     * @param string $domain
+     * @return array<string, mixed>
+     * @throws ApiException
+     */
+    public function registerSiteDomain(string $domain): array
+    {
+        return $this->httpClient->post('/api/v1/site/domains', ['domain' => $domain]);
+    }
+
+    /**
+     * @return string
+     * @throws ApiException
+     */
+    public function getSiteScript(): string
+    {
+        $result = $this->httpClient->get('/api/v1/site/script', [], true);
+        return is_string($result) ? $result : '';
+    }
+
+    /**
+     * @param array<string, mixed> $data
+     * @return array<string, mixed>
+     * @throws ApiException
+     */
+    public function enableWebPushDomain(array $data): array
+    {
+        try {
+            return $this->httpClient->post('/api/v1/site/webpush/domain', $data);
+        } catch (ApiException $e) {
+            if (stripos($this->httpClient->getLastResponseBody(), 'already in use') !== false) {
+                return [
+                    'success' => [[
+                        'domain'  => (string) ($data['domain'] ?? ''),
+                        'message' => $this->httpClient->getLastResponseBody(),
+                        'status'  => 'already_registered',
+                    ]],
+                ];
+            }
+            throw $e;
+        }
+    }
+
+    /**
+     * @param string $domain
+     * @return array<string, mixed>
+     * @throws ApiException
+     */
+    public function getWebPushScript(string $domain): array
+    {
+        return (array) $this->httpClient->get('/api/v1/site/webpush/script', ['domain' => $domain]);
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     * @throws ApiException
+     */
+    public function getDomains(): array
+    {
+        $result = $this->httpClient->get('/api/v1/site/domains');
+        if (!is_array($result) || $result === []) {
+            return [];
+        }
+        return isset($result['domain']) ? [$result] : array_values($result);
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     * @throws ApiException
+     */
+    public function getWebPushDomains(): array
+    {
+        $result  = (array) $this->httpClient->get('/api/v1/site/webpush/domains');
+        $domains = $result['domains'] ?? [];
+        if (!is_array($domains) || $domains === []) {
+            return [];
+        }
+        return isset($domains['domain']) ? [$domains] : array_values($domains);
+    }
+
+    /**
+     * @param string $domain
+     * @return void
+     * @throws ApiException
+     */
+    public function deleteWebPushDomain(string $domain): void
+    {
+        $this->httpClient->delete('/api/v1/site/webpush/domains', ['domain' => $domain]);
+    }
+
+    /**
+     * @return string
+     */
+    public function getLastResponseBody(): string
+    {
+        return $this->httpClient->getLastResponseBody();
+    }
+
+    /**
+     * @return array<string, mixed>|string
+     */
+    public function getLastResponseBodyDecoded(): array|string
+    {
+        $body    = $this->httpClient->getLastResponseBody();
+        $decoded = json_decode($body, true);
+        return is_array($decoded) ? $decoded : $body;
+    }
+
+    /**
+     * @return string
+     */
+    public function getLastStatusText(): string
+    {
+        return $this->httpClient->getLastStatusText();
+    }
+}
