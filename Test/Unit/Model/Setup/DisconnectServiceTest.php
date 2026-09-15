@@ -14,30 +14,26 @@ use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
 use Yespo\Cdp\Model\ServiceWorker\Writer as ServiceWorkerWriter;
 use Yespo\Cdp\Model\Setup\DisconnectService;
-use Yespo\Cdp\Model\WebsiteResolver;
 use Magento\Framework\App\Cache\TypeListInterface;
 use Magento\Framework\App\Filesystem\DirectoryList;
 use Magento\Framework\App\ResourceConnection;
 use Magento\Framework\DB\Adapter\AdapterInterface;
+use Magento\Framework\DB\Select;
 use Magento\Framework\Exception\FileSystemException;
 use Magento\Framework\Filesystem;
 use Magento\Framework\Filesystem\Directory\WriteInterface;
+use Magento\Framework\MessageQueue\PoisonPill\PoisonPillPutInterface;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
-/**
- * Class DisconnectServiceTest
- * @package Yespo\Cdp\Test\Unit\Model\Setup
- */
 class DisconnectServiceTest extends TestCase
 {
     private ServiceWorkerWriter&MockObject $serviceWorkerWriter;
-    private ApiClientInterface&MockObject $apiClient;
     private Config&MockObject $config;
-    private WebsiteResolver&MockObject $websiteResolver;
     private TypeListInterface&MockObject $cacheTypeList;
     private Filesystem&MockObject $filesystem;
     private ResourceConnection&MockObject $resourceConnection;
+    private PoisonPillPutInterface&MockObject $poisonPillPut;
     private Logger&MockObject $logger;
     private MonitoringLogger&MockObject $monitoringLogger;
     private AdapterInterface&MockObject $connection;
@@ -48,12 +44,11 @@ class DisconnectServiceTest extends TestCase
     protected function setUp(): void
     {
         $this->serviceWorkerWriter = $this->createMock(ServiceWorkerWriter::class);
-        $this->apiClient           = $this->createMock(ApiClientInterface::class);
         $this->config               = $this->createMock(Config::class);
-        $this->websiteResolver      = $this->createMock(WebsiteResolver::class);
         $this->cacheTypeList       = $this->createMock(TypeListInterface::class);
         $this->filesystem          = $this->createMock(Filesystem::class);
         $this->resourceConnection  = $this->createMock(ResourceConnection::class);
+        $this->poisonPillPut       = $this->createMock(PoisonPillPutInterface::class);
         $this->logger              = $this->createMock(Logger::class);
         $this->monitoringLogger    = $this->createMock(MonitoringLogger::class);
         $this->connection          = $this->createMock(AdapterInterface::class);
@@ -61,7 +56,6 @@ class DisconnectServiceTest extends TestCase
         $this->logDir              = $this->createMock(WriteInterface::class);
 
         $this->config->method('getConnectedWebsiteId')->willReturn(5);
-        $this->websiteResolver->method('getDomain')->with(5)->willReturn('example.com');
         $this->monitoringLogger->method('buildData')->willReturnCallback(
             static fn (array $context = []): string => (string) json_encode($context)
         );
@@ -71,6 +65,9 @@ class DisconnectServiceTest extends TestCase
         $this->connection->method('quoteInto')->willReturnCallback(
             static fn (string $text, $value): string => str_replace('?', "'" . $value . "'", $text)
         );
+        // verifyClean() defaults: nothing left behind.
+        $this->connection->method('fetchOne')->willReturn('0');
+        $this->serviceWorkerWriter->method('exists')->willReturn(false);
 
         $this->filesystem->method('getDirectoryWrite')->willReturnMap([
             [DirectoryList::MEDIA, \Magento\Framework\Filesystem\DriverPool::FILE, $this->mediaDir],
@@ -79,12 +76,11 @@ class DisconnectServiceTest extends TestCase
 
         $this->service = new DisconnectService(
             $this->serviceWorkerWriter,
-            $this->apiClient,
             $this->config,
-            $this->websiteResolver,
             $this->cacheTypeList,
             $this->filesystem,
             $this->resourceConnection,
+            $this->poisonPillPut,
             $this->logger,
             $this->monitoringLogger
         );
@@ -107,6 +103,7 @@ class DisconnectServiceTest extends TestCase
         $this->assertStringContainsString("path LIKE 'yespo\\_cdp/%'", $configCall[0][1]);
         $this->assertStringContainsString("path LIKE 'yespo\\_cdp\\_web/%'", $configCall[0][1]);
         $this->assertStringContainsString("path LIKE 'yespo\\_cdp\\_options/%'", $configCall[0][1]);
+        $this->assertStringContainsString("path LIKE 'yespo\\_cdp\\_contacts/%'", $configCall[0][1]);
     }
 
     public function testResetDeletesCronScheduleRows(): void
@@ -122,9 +119,225 @@ class DisconnectServiceTest extends TestCase
         $this->service->reset();
 
         $this->assertContains(
-            ['cron_schedule', ['job_code = ?' => 'yespo_cdp_sync_domain_status']],
+            ['cron_schedule', "job_code LIKE 'yespo_cdp_%'"],
             $calls
         );
+    }
+
+    public function testResetPurgesContactRetryQueueWhenTableExists(): void
+    {
+        $this->connection->method('isTableExists')->willReturnMap([
+            ['yespo_cdp_contact_retry', null, true],
+        ]);
+
+        $deletedTables = [];
+        $this->connection->method('delete')->willReturnCallback(
+            function (string $table, $where = '') use (&$deletedTables): int {
+                if ($where === '') {
+                    $deletedTables[] = $table;
+                }
+                return 0;
+            }
+        );
+
+        $this->service->reset();
+
+        $this->assertContains('yespo_cdp_contact_retry', $deletedTables);
+    }
+
+    public function testResetSkipsContactRetryQueuePurgeWhenTableAbsent(): void
+    {
+        $this->connection->method('isTableExists')->willReturnMap([
+            ['yespo_cdp_contact_retry', null, false],
+        ]);
+
+        $deletedTables = [];
+        $this->connection->method('delete')->willReturnCallback(
+            function (string $table, $where = '') use (&$deletedTables): int {
+                if ($where === '') {
+                    $deletedTables[] = $table;
+                }
+                return 0;
+            }
+        );
+
+        $this->service->reset();
+
+        $this->assertNotContains('yespo_cdp_contact_retry', $deletedTables);
+    }
+
+    public function testResetPurgesContactBulkSessionsWhenTableExists(): void
+    {
+        $this->connection->method('isTableExists')->willReturnMap([
+            ['yespo_cdp_contact_bulk_session', null, true],
+        ]);
+
+        $deletedTables = [];
+        $this->connection->method('delete')->willReturnCallback(
+            function (string $table, $where = '') use (&$deletedTables): int {
+                if ($where === '') {
+                    $deletedTables[] = $table;
+                }
+                return 0;
+            }
+        );
+
+        $this->service->reset();
+
+        $this->assertContains('yespo_cdp_contact_bulk_session', $deletedTables);
+    }
+
+    public function testResetSkipsContactBulkSessionsPurgeWhenTableAbsent(): void
+    {
+        $this->connection->method('isTableExists')->willReturnMap([
+            ['yespo_cdp_contact_bulk_session', null, false],
+        ]);
+
+        $deletedTables = [];
+        $this->connection->method('delete')->willReturnCallback(
+            function (string $table, $where = '') use (&$deletedTables): int {
+                if ($where === '') {
+                    $deletedTables[] = $table;
+                }
+                return 0;
+            }
+        );
+
+        $this->service->reset();
+
+        $this->assertNotContains('yespo_cdp_contact_bulk_session', $deletedTables);
+    }
+
+    public function testResetPurgesPendingResyncWhenTableExists(): void
+    {
+        $this->connection->method('isTableExists')->willReturnMap([
+            ['yespo_cdp_pending_resync', null, true],
+        ]);
+
+        $deletedTables = [];
+        $this->connection->method('delete')->willReturnCallback(
+            function (string $table, $where = '') use (&$deletedTables): int {
+                if ($where === '') {
+                    $deletedTables[] = $table;
+                }
+                return 0;
+            }
+        );
+
+        $this->service->reset();
+
+        $this->assertContains('yespo_cdp_pending_resync', $deletedTables);
+    }
+
+    public function testResetSkipsPendingResyncPurgeWhenTableAbsent(): void
+    {
+        $this->connection->method('isTableExists')->willReturnMap([
+            ['yespo_cdp_pending_resync', null, false],
+        ]);
+
+        $deletedTables = [];
+        $this->connection->method('delete')->willReturnCallback(
+            function (string $table, $where = '') use (&$deletedTables): int {
+                if ($where === '') {
+                    $deletedTables[] = $table;
+                }
+                return 0;
+            }
+        );
+
+        $this->service->reset();
+
+        $this->assertNotContains('yespo_cdp_pending_resync', $deletedTables);
+    }
+
+    public function testResetPurgesPendingDeleteWhenTableExists(): void
+    {
+        $this->connection->method('isTableExists')->willReturnMap([
+            ['yespo_cdp_pending_delete', null, true],
+        ]);
+
+        $deletedTables = [];
+        $this->connection->method('delete')->willReturnCallback(
+            function (string $table, $where = '') use (&$deletedTables): int {
+                if ($where === '') {
+                    $deletedTables[] = $table;
+                }
+                return 0;
+            }
+        );
+
+        $this->service->reset();
+
+        $this->assertContains('yespo_cdp_pending_delete', $deletedTables);
+    }
+
+    public function testResetSkipsPendingDeletePurgeWhenTableAbsent(): void
+    {
+        $this->connection->method('isTableExists')->willReturnMap([
+            ['yespo_cdp_pending_delete', null, false],
+        ]);
+
+        $deletedTables = [];
+        $this->connection->method('delete')->willReturnCallback(
+            function (string $table, $where = '') use (&$deletedTables): int {
+                if ($where === '') {
+                    $deletedTables[] = $table;
+                }
+                return 0;
+            }
+        );
+
+        $this->service->reset();
+
+        $this->assertNotContains('yespo_cdp_pending_delete', $deletedTables);
+    }
+
+    public function testResetPurgesOwnTopicsFromQueueMessageTablesWhenTheyExist(): void
+    {
+        $this->connection->method('isTableExists')->willReturn(true);
+
+        $select = $this->createMock(Select::class);
+        $select->method('from')->willReturnSelf();
+        $select->method('where')->willReturnSelf();
+        $this->connection->method('select')->willReturn($select);
+        $this->connection->method('fetchCol')->with($select)->willReturn([1790, 1776, 1788]);
+
+        $deleteCalls = [];
+        $this->connection->method('delete')->willReturnCallback(
+            function (string $table, $where = '') use (&$deleteCalls): int {
+                $deleteCalls[] = [$table, $where];
+                return 0;
+            }
+        );
+
+        $this->service->reset();
+
+        $this->assertContains(['queue_message_status', ['queue_id IN (?)' => [1790, 1776, 1788]]], $deleteCalls);
+        $this->assertContains(
+            [
+                'queue_message',
+                ['topic_name IN (?)' => ['yespo.contact.sync', 'yespo.contact.delete', 'yespo.contact.bulk_batch']],
+            ],
+            $deleteCalls
+        );
+    }
+
+    public function testResetSkipsQueueMessagePurgeWhenTableAbsent(): void
+    {
+        $this->connection->method('isTableExists')->willReturn(false);
+
+        $deletedTables = [];
+        $this->connection->method('delete')->willReturnCallback(
+            function (string $table, $where = '') use (&$deletedTables): int {
+                $deletedTables[] = $table;
+                return 0;
+            }
+        );
+
+        $this->service->reset();
+
+        $this->assertNotContains('queue_message', $deletedTables);
+        $this->assertNotContains('queue_message_status', $deletedTables);
     }
 
     public function testResetDeletesServiceWorkerFile(): void
@@ -203,77 +416,92 @@ class DisconnectServiceTest extends TestCase
         $this->assertContains('full_page', $calls);
     }
 
-    public function testResetDeletesWebPushDomainRemotely(): void
+    public function testDisconnectDoesNotDependOnRemoteApi(): void
     {
-        $this->apiClient->expects($this->once())->method('deleteWebPushDomain')->with('example.com');
+        // Yespo's Web Push domain delete cascades into dropping domains/subscribers on their
+        // side, so plugin disconnect must never touch the remote account.
+        $constructor = (new \ReflectionClass(DisconnectService::class))->getConstructor();
 
-        $loggedEvents = [];
-        $this->monitoringLogger->method('logInfo')->willReturnCallback(
-            function (string $event) use (&$loggedEvents): void {
-                $loggedEvents[] = $event;
+        $types = [];
+        foreach ($constructor?->getParameters() ?? [] as $param) {
+            $type = $param->getType();
+            if ($type instanceof \ReflectionNamedType) {
+                $types[] = $type->getName();
             }
+        }
+
+        $this->assertNotContains(ApiClientInterface::class, $types);
+
+        $this->service->reset();
+    }
+
+    public function testResetReturnsEmptyListWhenNothingIsLeftBehind(): void
+    {
+        $this->assertSame([], $this->service->reset());
+    }
+
+    public function testResetBumpsThePoisonPillToRecycleConsumers(): void
+    {
+        $this->poisonPillPut->expects($this->once())->method('put')->willReturn('1');
+
+        $this->service->reset();
+    }
+
+    public function testResetStillCompletesWhenPoisonPillBumpFails(): void
+    {
+        $this->poisonPillPut->method('put')->willThrowException(new \RuntimeException('db down'));
+        $this->logger->expects($this->atLeastOnce())->method('error')
+            ->with($this->stringContains('poison pill'));
+
+        $this->assertSame([], $this->service->reset());
+    }
+
+    public function testResetReportsRemainingConfigRows(): void
+    {
+        $this->connection = $this->createMock(AdapterInterface::class);
+        $this->connection->method('quoteInto')->willReturnCallback(
+            static fn (string $text, $value): string => str_replace('?', "'" . $value . "'", $text)
         );
-
-        $this->service->reset();
-
-        $this->assertContains(EventCode::DELETE_WEB_PUSH_DOMAIN_SUCCESS, $loggedEvents);
-    }
-
-    public function testResetLogsErrorWhenRemoteDeleteFails(): void
-    {
-        $this->apiClient->method('deleteWebPushDomain')
-            ->willThrowException(new \RuntimeException('API down'));
-        $this->monitoringLogger->expects($this->atLeastOnce())->method('logError')
-            ->with(EventCode::DELETE_WEB_PUSH_DOMAIN_FAILED, $this->anything(), $this->anything());
-
-        $this->service->reset();
-
-        $this->assertTrue(true);
-    }
-
-    public function testResetSkipsRemoteDeleteWhenNotConnected(): void
-    {
-        $config = $this->createMock(Config::class);
-        $config->method('getConnectedWebsiteId')->willReturn(null);
+        $this->connection->method('isTableExists')->willReturn(false);
+        $this->connection->method('fetchOne')->willReturn('3');
+        $this->resourceConnection = $this->createMock(ResourceConnection::class);
+        $this->resourceConnection->method('getConnection')->willReturn($this->connection);
+        $this->resourceConnection->method('getTableName')->willReturnArgument(0);
 
         $service = new DisconnectService(
             $this->serviceWorkerWriter,
-            $this->apiClient,
-            $config,
-            $this->websiteResolver,
-            $this->cacheTypeList,
-            $this->filesystem,
-            $this->resourceConnection,
-            $this->logger,
-            $this->monitoringLogger
-        );
-
-        $this->apiClient->expects($this->never())->method('deleteWebPushDomain');
-        $this->monitoringLogger->expects($this->atLeastOnce())->method('logError')
-            ->with(EventCode::RESOLVE_DOMAIN_FAILED, $this->anything(), $this->anything());
-        $service->reset();
-    }
-
-    public function testResetSkipsRemoteDeleteWhenResolvedDomainIsEmpty(): void
-    {
-        $websiteResolver = $this->createMock(WebsiteResolver::class);
-        $websiteResolver->method('getDomain')->willReturn('');
-
-        $service = new DisconnectService(
-            $this->serviceWorkerWriter,
-            $this->apiClient,
             $this->config,
-            $websiteResolver,
             $this->cacheTypeList,
             $this->filesystem,
             $this->resourceConnection,
+            $this->poisonPillPut,
             $this->logger,
             $this->monitoringLogger
         );
 
-        $this->apiClient->expects($this->never())->method('deleteWebPushDomain');
-        $this->monitoringLogger->expects($this->atLeastOnce())->method('logError')
-            ->with(EventCode::RESOLVE_DOMAIN_FAILED, $this->anything(), $this->anything());
-        $service->reset();
+        $remaining = $service->reset();
+
+        $this->assertCount(1, $remaining);
+        $this->assertStringContainsString('core_config_data', $remaining[0]);
+    }
+
+    public function testResetReportsRemainingServiceWorkerFile(): void
+    {
+        $writer = $this->createMock(ServiceWorkerWriter::class);
+        $writer->method('exists')->with(5)->willReturn(true);
+        $writer->method('fileName')->with(5)->willReturn('push-yespo-sw-5.js');
+
+        $service = new DisconnectService(
+            $writer,
+            $this->config,
+            $this->cacheTypeList,
+            $this->filesystem,
+            $this->resourceConnection,
+            $this->poisonPillPut,
+            $this->logger,
+            $this->monitoringLogger
+        );
+
+        $this->assertSame(['push-yespo-sw-5.js'], $service->reset());
     }
 }

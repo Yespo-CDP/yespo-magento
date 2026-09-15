@@ -1,0 +1,48 @@
+<?xml version="1.0"?>
+<schema xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:framework:Setup/Declaration/Schema/etc/schema.xsd">
+    <table name="yespo_cdp_contact_retry" resource="default" engine="innodb"
+           comment="Yespo CDP internal retry queue for real-time contact sync/delete. No admin UI; rows are deleted on success or once attempts are exhausted.">
+        <column xsi:type="int" name="retry_id" unsigned="true" nullable="false" identity="true" comment="Retry ID"/>
+        <column xsi:type="varchar" name="topic" nullable="false" length="64" comment="Queue topic to republish to"/>
+        <column xsi:type="text" name="payload" nullable="false" comment="Encrypted, serialized original message body"/>
+        <column xsi:type="smallint" name="attempt_count" unsigned="true" nullable="false" default="0" comment="Attempts made so far"/>
+        <column xsi:type="datetime" name="next_attempt_at" nullable="false" comment="Earliest time the retry cron may republish this row"/>
+        <column xsi:type="timestamp" name="created_at" nullable="false" default="CURRENT_TIMESTAMP" comment="Created At"/>
+        <constraint xsi:type="primary" referenceId="PRIMARY">
+            <column name="retry_id"/>
+        </constraint>
+        <index referenceId="YESPO_CDP_CONTACT_RETRY_NEXT_ATTEMPT_AT" indexType="btree">
+            <column name="next_attempt_at"/>
+        </index>
+    </table>
+    <table name="yespo_cdp_pending_resync" resource="default" engine="innodb"
+           comment="Yespo CDP customers whose data changed while Data sync was paused mid-import. No admin UI; drained back into the real-time sync queue and cleared once Data sync resumes.">
+        <column xsi:type="int" name="customer_id" unsigned="true" nullable="false" comment="Magento customer entity_id"/>
+        <column xsi:type="timestamp" name="created_at" nullable="false" default="CURRENT_TIMESTAMP" comment="First recorded at"/>
+        <constraint xsi:type="primary" referenceId="PRIMARY">
+            <column name="customer_id"/>
+        </constraint>
+    </table>
+    <table name="yespo_cdp_pending_delete" resource="default" engine="innodb"
+           comment="Yespo CDP customers deleted while Data sync was disabled. No admin UI; drained back into the real-time delete queue and cleared once Data sync is re-enabled.">
+        <column xsi:type="int" name="customer_id" unsigned="true" nullable="false" comment="Magento customer entity_id (already deleted by the time this is read)"/>
+        <column xsi:type="boolean" name="erase" nullable="false" default="true" comment="GDPR erase vs soft delete, captured from Contact Delete Mode at delete time"/>
+        <column xsi:type="int" name="store_id" unsigned="true" nullable="false" default="0" comment="Store ID captured at delete time (the customer row -- and its website/store -- is already gone by replay time, so this cannot be recovered later). Not consumed yet, single-Website scope."/>
+        <column xsi:type="timestamp" name="created_at" nullable="false" default="CURRENT_TIMESTAMP" comment="First recorded at"/>
+        <constraint xsi:type="primary" referenceId="PRIMARY">
+            <column name="customer_id"/>
+        </constraint>
+    </table>
+    <table name="yespo_cdp_contact_bulk_session" resource="default" engine="innodb"
+           comment="Yespo CDP internal tracking of in-flight historical-import bulk sessions. No admin UI; rows are deleted once the session's /importstatus resolves.">
+        <column xsi:type="int" name="session_row_id" unsigned="true" nullable="false" identity="true" comment="Session Row ID"/>
+        <column xsi:type="varchar" name="async_session_id" nullable="false" length="64" comment="Yespo asyncSessionId from the bulk contacts response"/>
+        <column xsi:type="int" name="batch_number" unsigned="true" nullable="false" comment="Historical-import batch number this session is for"/>
+        <column xsi:type="int" name="batch_count" unsigned="true" nullable="false" comment="Number of contacts sent in this batch"/>
+        <column xsi:type="timestamp" name="created_at" nullable="false" default="CURRENT_TIMESTAMP" comment="Created At"/>
+        <constraint xsi:type="primary" referenceId="PRIMARY">
+            <column name="session_row_id"/>
+        </constraint>
+    </table>
+</schema>

@@ -22,10 +22,6 @@ use Magento\Framework\Controller\ResultFactory;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
-/**
- * Class ServiceWorkerTest
- * @package Yespo\Cdp\Test\Unit\Controller\Frontend
- */
 class ServiceWorkerTest extends TestCase
 {
 

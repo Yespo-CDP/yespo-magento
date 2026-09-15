@@ -20,10 +20,6 @@ use Magento\Store\Model\StoreManagerInterface;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
-/**
- * Class MonitoringLoggerTest
- * @package Yespo\Cdp\Test\Unit\Model\Logging
- */
 class MonitoringLoggerTest extends TestCase
 {
     private HttpClient&MockObject $httpClient;

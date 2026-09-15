@@ -1,0 +1,16 @@
+<?xml version="1.0"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:framework-message-queue:etc/consumer.xsd">
+    <consumer name="yespo.contact.sync"
+              queue="yespo.contact.sync"
+              maxMessages="1000"
+              handler="Yespo\Cdp\Model\Queue\Consumer\ContactConsumer::processSyncMessage"/>
+    <consumer name="yespo.contact.delete"
+              queue="yespo.contact.delete"
+              maxMessages="1000"
+              handler="Yespo\Cdp\Model\Queue\Consumer\ContactConsumer::processDeleteMessage"/>
+    <consumer name="yespo.contact.bulk_batch"
+              queue="yespo.contact.bulk_batch"
+              maxMessages="1000"
+              handler="Yespo\Cdp\Model\Queue\Consumer\ContactBulkBatchConsumer::processBatch"/>
+</config>

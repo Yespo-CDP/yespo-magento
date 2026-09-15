@@ -7,11 +7,6 @@
 $isConnected = $block->isConnected();
 $isEnabled   = $block->isIntegrationEnabled();
 ?>
-<!--
-    This section has no standard config fields left to submit (the API key field is
-    fully replaced by this widget's own AJAX Connect/Disconnect flow), so the generic
-    "Save Config" toolbar button would submit nothing and is hidden here.
--->
 <style>#save { display: none; }</style>
 <div class="esputnik-setup" id="yespo-setup-container"
      data-save-url="<?= $escaper->escapeHtmlAttr($block->getSaveApiKeyUrl()) ?>"
@@ -75,7 +70,6 @@ $isEnabled   = $block->isIntegrationEnabled();
                     </div>
                 </div>
             <?php elseif (!$isEnabled && $block->isInvalidKeyError()): ?>
-                <!-- 401 shown where it happened, no Try again/Contact Support. -->
                 <span class="yespo-row__icon yespo-row__icon--error step-indicator">!</span>
                 <div class="yespo-row__body">
                     <div class="yespo-row__title"><?= $escaper->escapeHtml(__('Web tracking setup')) ?></div>
@@ -120,7 +114,6 @@ $isEnabled   = $block->isIntegrationEnabled();
                     </div>
                 </div>
             <?php elseif (!$isEnabled && $block->isInvalidKeyError()): ?>
-                <!-- 401 shown where it happened, no Try again/Contact Support. -->
                 <span class="yespo-row__icon yespo-row__icon--error step-indicator">!</span>
                 <div class="yespo-row__body">
                     <div class="yespo-row__title"><?= $escaper->escapeHtml(__('Web push setup')) ?></div>
@@ -181,6 +174,8 @@ $isEnabled   = $block->isIntegrationEnabled();
             </button>
         </div>
 
+        <div id="esputnik-form-error" class="esputnik-setup-form__error yespo-hidden"></div>
+
         <p id="esputnik-setup-help" class="esputnik-setup-form__help">
             <?= $escaper->escapeHtml(
                 __(
@@ -204,13 +199,12 @@ $isEnabled   = $block->isIntegrationEnabled();
                     <div class="yespo-row__subtitle step-error yespo-hidden"></div>
                 </div>
                 <div class="yespo-row__actions">
-                    <!-- Revealed live by setup.js the moment the key validates. -->
                     <button id="esputnik-disconnect-btn" class="action-secondary action-delete yespo-hidden" type="button">
                         <?= $escaper->escapeHtml(__('Disable integration')) ?>
                     </button>
                 </div>
             </div>
-            <div class="yespo-row" id="step-domain">
+            <div class="yespo-row yespo-hidden" id="step-domain">
                 <span class="yespo-row__icon step-indicator"></span>
                 <div class="yespo-row__body">
                     <div class="yespo-row__title"><?= $escaper->escapeHtml(__('Web tracking setup')) ?></div>
@@ -226,7 +220,7 @@ $isEnabled   = $block->isIntegrationEnabled();
                     </button>
                 </div>
             </div>
-            <div class="yespo-row" id="step-webpush">
+            <div class="yespo-row yespo-hidden" id="step-webpush">
                 <span class="yespo-row__icon step-indicator"></span>
                 <div class="yespo-row__body">
                     <div class="yespo-row__title"><?= $escaper->escapeHtml(__('Web push setup')) ?></div>
@@ -244,18 +238,118 @@ $isEnabled   = $block->isIntegrationEnabled();
             </div>
         </div>
 
-        <!-- Shown once Web tracking/Web Push actually registers something. -->
         <div id="esputnik-cache-flush-notice" class="message message-warning warning yespo-hidden">
             <?= $escaper->escapeHtml(__('Please flush the cache (System > Cache Management > Flush Magento Cache, or at least Full Page Cache) so previously cached storefront pages reflect this change.')) ?>
         </div>
     </div>
     <?php endif; ?>
+
+    <?php
+    $dataSync = $block->getDataSyncSnapshot();
+
+    $dsEnabled     = (bool) $dataSync['dataSyncEnabled'];
+    $dsSectionIcon = $block->getDataSyncIconRender($dsEnabled ? $dataSync['sectionState'] : '');
+    $dsRowIcon     = $block->getDataSyncIconRender($dsEnabled ? $dataSync['contactsRowState'] : '');
+    $dsShowError   = $block->isDataSyncSectionError();
+    $dsShowSuccess = $block->isDataSyncSectionSuccess();
+    $dsInvalidKey  = $block->isDataSyncInvalidKeyError();
+    ?>
+    <div class="yespo-data-sync<?= $isConnected ? '' : ' yespo-hidden' ?>" id="yespo-data-sync"
+         data-enable-url="<?= $escaper->escapeHtmlAttr($block->getEnableDataSyncUrl()) ?>"
+         data-disable-url="<?= $escaper->escapeHtmlAttr($block->getDisableDataSyncUrl()) ?>"
+         data-status-url="<?= $escaper->escapeHtmlAttr($block->getDataSyncStatusUrl()) ?>"
+         data-retry-url="<?= $escaper->escapeHtmlAttr($block->getRetryDataSyncUrl()) ?>"
+         data-initial="<?= $escaper->escapeHtmlAttr((string) json_encode($dataSync)) ?>"
+         data-import-complete="<?= $dataSync['importComplete'] ? '1' : '0' ?>">
+
+        <div class="yespo-row" id="data-sync-section">
+            <span class="yespo-row__icon <?= $escaper->escapeHtmlAttr($dsSectionIcon['class']) ?>"
+                  id="data-sync-icon"><?= /* @noEscape */ $dsSectionIcon['symbol'] ?></span>
+            <div class="yespo-row__body">
+                <div class="yespo-row__title">
+                    <?= $escaper->escapeHtml(__('Data sync')) ?>
+                    <span class="yespo-flag <?= $dsEnabled ? 'yespo-flag--enabled' : 'yespo-flag--disabled' ?>"
+                          id="data-sync-flag">
+                        <?= $dsEnabled ? $escaper->escapeHtml(__('Enabled')) : $escaper->escapeHtml(__('Disabled')) ?>
+                    </span>
+                </div>
+                <div class="yespo-row__subtitle" id="data-sync-help">
+                    <?= $escaper->escapeHtml(
+                        __(
+                            'You can configure additional contact and order field mappings in Advanced Settings. '
+                            . 'When you are ready, click Enable to transfer historical contacts and orders and '
+                            . 'start ongoing data synchronization. Transferring historical data will take some time.'
+                        )
+                    ) ?>
+                </div>
+                <div class="yespo-row__subtitle step-error<?= $dsShowError ? '' : ' yespo-hidden' ?>"
+                     id="data-sync-error"><?= $dsShowError ? $escaper->escapeHtml($block->getDataSyncErrorText()) : '' ?></div>
+                <div class="yespo-row__subtitle<?= $dsShowSuccess ? '' : ' yespo-hidden' ?>"
+                     id="data-sync-success"><?= $dsShowSuccess
+                        ? $escaper->escapeHtml(__('Data is successfully synchronized.'))
+                        : '' ?></div>
+            </div>
+            <div class="yespo-row__actions">
+                <a href="https://yespo.io/contact-us" target="_blank" rel="noopener"
+                   id="data-sync-contact-support"
+                   class="action-secondary step-contact-support<?= $dsShowError ? '' : ' yespo-hidden' ?>">
+                    <?= $escaper->escapeHtml(__('Contact support')) ?>
+                </a>
+                <button id="data-sync-retry-btn"
+                        class="action-primary<?= ($dsShowError && !$dsInvalidKey) ? '' : ' yespo-hidden' ?>"
+                        type="button">
+                    <?= $escaper->escapeHtml(__('Try again')) ?>
+                </button>
+                <button id="data-sync-toggle-btn" class="action-primary" type="button">
+                    <?= $dsEnabled ? $escaper->escapeHtml(__('Disable')) : $escaper->escapeHtml(__('Enable')) ?>
+                </button>
+            </div>
+        </div>
+
+        <table class="yespo-data-sync__stats<?= $dsEnabled ? '' : ' yespo-hidden' ?>" id="data-sync-stats">
+            <thead>
+                <tr>
+                    <th></th>
+                    <th><?= $escaper->escapeHtml(__('Total')) ?></th>
+                    <th><?= $escaper->escapeHtml(__('Synchronized')) ?></th>
+                    <th><?= $escaper->escapeHtml(__('Successful')) ?></th>
+                    <th><?= $escaper->escapeHtml(__('Failed')) ?></th>
+                </tr>
+            </thead>
+            <tbody>
+                <tr id="contacts-row">
+                    <td class="yespo-data-sync__stats-name">
+                        <span class="yespo-row__icon <?= $escaper->escapeHtmlAttr($dsRowIcon['class']) ?>"
+                              id="contacts-row-icon"><?= /* @noEscape */ $dsRowIcon['symbol'] ?></span>
+                        <?= $escaper->escapeHtml(__('Contacts')) ?>
+                    </td>
+                    <td id="contacts-total"><?= (int) $dataSync['total'] ?></td>
+                    <td id="contacts-synchronized"><?= (int) $dataSync['synchronized'] ?></td>
+                    <td id="contacts-success"><?= (int) $dataSync['successCount'] ?></td>
+                    <td id="contacts-failed"><?= (int) $dataSync['failed'] ?></td>
+                </tr>
+                <tr id="orders-row">
+                    <td class="yespo-data-sync__stats-name">
+                        <span class="yespo-row__icon yespo-hidden" id="orders-row-icon"></span>
+                        <?= $escaper->escapeHtml(__('Orders')) ?>
+                    </td>
+                    <td id="orders-total">&mdash;</td>
+                    <td id="orders-synchronized">&mdash;</td>
+                    <td id="orders-success">&mdash;</td>
+                    <td id="orders-failed">&mdash;</td>
+                </tr>
+            </tbody>
+        </table>
+    </div>
 </div>
 
 <script type="text/x-magento-init">
 {
     "#yespo-setup-container": {
         "Yespo_Cdp/js/setup": {}
+    },
+    "#yespo-data-sync": {
+        "Yespo_Cdp/js/data-sync": {}
     }
 }
 </script>

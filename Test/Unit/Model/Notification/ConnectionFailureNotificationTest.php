@@ -16,10 +16,6 @@ use Magento\Framework\UrlInterface;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
-/**
- * Class ConnectionFailureNotificationTest
- * @package Yespo\Cdp\Test\Unit\Model\Notification
- */
 class ConnectionFailureNotificationTest extends TestCase
 {
     private Config&MockObject $config;

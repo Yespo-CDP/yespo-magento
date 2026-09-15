@@ -9,6 +9,7 @@ namespace Yespo\Cdp\Test\Unit\Block\Adminhtml\Form\Field;
 
 use Yespo\Cdp\Block\Adminhtml\Form\Field\ConnectionWidget;
 use Yespo\Cdp\Model\Config;
+use Yespo\Cdp\Model\Contact\DataSyncState;
 use Yespo\Cdp\Model\WebsiteResolver;
 use Magento\Backend\Block\Template\Context;
 use Magento\Framework\App\ObjectManager;
@@ -18,15 +19,12 @@ use Magento\Store\Model\StoreManagerInterface;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
-/**
- * Class ConnectionWidgetTest
- * @package Yespo\Cdp\Test\Unit\Block\Adminhtml\Form\Field
- */
 class ConnectionWidgetTest extends TestCase
 {
     private Config&MockObject $config;
     private WebsiteResolver&MockObject $websiteResolver;
     private StoreManagerInterface&MockObject $storeManager;
+    private DataSyncState&MockObject $dataSyncState;
     private ConnectionWidget $block;
 
     protected function setUp(): void
@@ -45,12 +43,14 @@ class ConnectionWidgetTest extends TestCase
         $this->config          = $this->createMock(Config::class);
         $this->websiteResolver = $this->createMock(WebsiteResolver::class);
         $this->storeManager    = $this->createMock(StoreManagerInterface::class);
+        $this->dataSyncState   = $this->createMock(DataSyncState::class);
 
         $this->block = new ConnectionWidget(
             $context,
             $this->config,
             $this->websiteResolver,
-            $this->storeManager
+            $this->storeManager,
+            $this->dataSyncState
         );
     }
 
@@ -170,5 +170,13 @@ class ConnectionWidgetTest extends TestCase
         $this->websiteResolver->expects($this->never())->method('getWebsiteName');
 
         $this->assertSame('', $this->block->getConnectedWebsiteName());
+    }
+
+    public function testGetDataSyncSnapshotDelegatesToDataSyncState(): void
+    {
+        $snapshot = ['dataSyncEnabled' => true, 'sectionState' => 'success'];
+        $this->dataSyncState->method('getSnapshot')->willReturn($snapshot);
+
+        $this->assertSame($snapshot, $this->block->getDataSyncSnapshot());
     }
 }

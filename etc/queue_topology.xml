@@ -1,0 +1,15 @@
+<?xml version="1.0"?>
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:framework-message-queue:etc/topology.xsd">
+    <exchange name="magento">
+        <binding id="yespoCdpContactSyncBinding"
+                 topic="yespo.contact.sync"
+                 destination="yespo.contact.sync"/>
+        <binding id="yespoCdpContactDeleteBinding"
+                 topic="yespo.contact.delete"
+                 destination="yespo.contact.delete"/>
+        <binding id="yespoCdpContactBulkBatchBinding"
+                 topic="yespo.contact.bulk_batch"
+                 destination="yespo.contact.bulk_batch"/>
+    </exchange>
+</config>

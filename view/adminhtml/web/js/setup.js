@@ -114,6 +114,51 @@ define([
             $el.find('#esputnik-cache-flush-notice').removeClass('yespo-hidden');
         }
 
+        var $formError = $el.find('#esputnik-form-error');
+
+        /**
+         * @param {string} msg
+         * @return {void}
+         */
+        function showFormError(msg) {
+            $formError.removeClass('is-busy yespo-hidden').text(msg);
+        }
+
+        /**
+         * @param {string} msg
+         * @return {void}
+         */
+        function showFormBusy(msg) {
+            $formError.addClass('is-busy').removeClass('yespo-hidden').text(msg);
+        }
+
+        /**
+         * @return {void}
+         */
+        function clearFormError() {
+            $formError.addClass('yespo-hidden').removeClass('is-busy').empty();
+        }
+
+        /**
+         * @param {string} id
+         * @param {string} state
+         * @param {(string|jQuery|undefined)} msg
+         * @return {void}
+         */
+        function apiKeySetState(id, state, msg) {
+            if (state === 'error' || state === 'invalid-key' || state === 'skipped') {
+                showFormError((msg && msg.jquery) ? msg.text() : (msg || $t('API key validation failed.')));
+                $connectBtn.prop('disabled', false);
+                return;
+            }
+            if (state === 'loading') {
+                showFormBusy($t('Validating your API key…'));
+            } else {
+                clearFormError();
+            }
+            setState(id, state, msg);
+        }
+
         function wait(ms) {
             return new Promise(function (resolve) {
                 setTimeout(resolve, ms);
@@ -145,13 +190,11 @@ define([
             maxRetries:   RETRY.max,
             retryDelayMs: RETRY.delayMs,
             setState:     setState,
-            wait:         wait,
-            counterMsg:   function (a, m) {
-                return $t('Attempt %1 of %2…').replace('%1', a).replace('%2', m);
-            }
+            wait:         wait
         };
 
         var apiKeyRunner = createRunner($.extend({}, runnerCfg, {
+            setState: apiKeySetState,
             steps: [{
                 id: 'step-api-key',
                 attempt: attempt(
@@ -200,7 +243,6 @@ define([
          */
         function start() {
             $connectBtn.prop('disabled', true);
-            $el.find('#esputnik-steps').show();
 
             var apiKeyStep = apiKeyDone ? Promise.resolve({ completed: true }) : apiKeyRunner.runFrom(0);
 
@@ -211,9 +253,14 @@ define([
                     return;
                 }
 
+                clearFormError();
                 $el.find('#esputnik-disconnect-btn').removeClass('yespo-hidden');
                 $el.find('.esputnik-setup-form__row').hide();
                 $el.find('#esputnik-setup-help').hide();
+                $('#yespo-data-sync').removeClass('yespo-hidden');
+
+                $el.find('#esputnik-steps').show();
+                $el.find('#step-domain, #step-webpush').removeClass('yespo-hidden');
 
                 var domainStep  = domainDone ? Promise.resolve({ completed: true }) : onboardDomainRunner.runFrom(0);
                 var webpushStep = webpushDone ? Promise.resolve({ completed: true }) : onboardWebpushRunner.runFrom(0);
@@ -275,7 +322,10 @@ define([
             steps: [{
                 id: 'step-webpush-standalone',
                 attempt: attempt(urls.webpush, function () { return {}; },
-                    false, $t('Unable to install the Web push script. Please contact support'))
+                    false, $t('Unable to install the Web push script. Please contact support'),
+                    function () {
+                        return $t('Web Push is successfully configured. Manage notifications in your Yespo account.');
+                    })
             }]
         }));
 
@@ -284,7 +334,8 @@ define([
             $webpushBtn.prop('disabled', true);
             webpushRunner.runFrom(0).then(function (outcome) {
                 if (outcome.completed) {
-                    window.location.reload();
+                    $webpushBtn.hide();
+                    showCacheFlushNotice();
                 } else if (invalidKeyMessage !== null) {
                     $webpushBtn.hide();
                     wait(1500).then(function () { window.location.reload(); });
@@ -298,7 +349,8 @@ define([
             steps: [{
                 id: 'step-domain-standalone',
                 attempt: attempt(urls.domain, function () { return {}; },
-                    false, $t('Unable to install the site script. Please contact support'))
+                    false, $t('Unable to install the site script. Please contact support'),
+                    function () { return $t('Web tracking is successfully configured.'); })
             }]
         }));
 
@@ -307,7 +359,8 @@ define([
             $domainBtn.prop('disabled', true);
             domainRunner.runFrom(0).then(function (outcome) {
                 if (outcome.completed) {
-                    window.location.reload();
+                    $domainBtn.hide();
+                    showCacheFlushNotice();
                 } else if (invalidKeyMessage !== null) {
                     $domainBtn.hide();
                     wait(1500).then(function () { window.location.reload(); });
@@ -320,14 +373,14 @@ define([
         $connectBtn.on('click', function () {
             var key = apiKey();
 
+            clearFormError();
+
             if (isWebsiteRequired() && !websiteId()) {
-                $el.find('#esputnik-steps').show();
-                setState('step-api-key', 'error', $t('Store is required.'));
+                showFormError($t('Store is required.'));
                 return;
             }
             if (!key) {
-                $el.find('#esputnik-steps').show();
-                setState('step-api-key', 'error', $t('API key is required.'));
+                showFormError($t('API key is required.'));
                 return;
             }
             if (key !== sentApiKey) {

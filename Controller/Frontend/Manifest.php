@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Yespo\Cdp\Controller\Frontend;
 
 use Yespo\Cdp\Logger\Logger;
+use Yespo\Cdp\Logger\ThrowableFormatter;
 use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Pwa\ManifestBuilder;
 use Yespo\Cdp\Model\WebsiteScopeValidator;
@@ -58,7 +59,7 @@ class Manifest implements HttpGetActionInterface
         try {
             $manifest = $this->manifestBuilder->build();
         } catch (\Throwable $e) {
-            $this->logger->error('[Yespo] Failed to build PWA manifest: ' . $e->getMessage());
+            $this->logger->error('[Yespo] Failed to build PWA manifest: ' . ThrowableFormatter::describe($e));
             $result->setHttpResponseCode(500);
             $result->setContents('');
             return $result;

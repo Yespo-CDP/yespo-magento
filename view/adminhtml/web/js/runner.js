@@ -10,7 +10,6 @@ define([], function () {
         var retryDelayMs = cfg.retryDelayMs;
         var setState     = cfg.setState;
         var wait         = cfg.wait;
-        var counterMsg   = cfg.counterMsg;
 
         /**
          * @typedef {Object} Step
@@ -20,14 +19,12 @@ define([], function () {
          */
 
         /**
-         * Runs one step with auto-retry.
-         *
          * @param {Step} step
          * @return {Promise<{ok: boolean, skipped: boolean}>}
          */
         async function runStep(step) {
             for (var attempt = 1; attempt <= maxRetries; attempt++) {
-                setState(step.id, 'loading', attempt > 1 ? counterMsg(attempt, maxRetries) : null);
+                setState(step.id, 'loading', null);
 
                 var res = await step.attempt();
                 if (res && res.ok) {
@@ -52,8 +49,6 @@ define([], function () {
         }
 
         /**
-         * Runs steps from startIndex; a failed required step stops the flow, optional ones don't.
-         *
          * @param {number} startIndex
          * @return {Promise<{completed: boolean, blockedIndex: (number|null)}>}
          */

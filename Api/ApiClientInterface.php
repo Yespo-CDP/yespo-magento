@@ -10,7 +10,7 @@ namespace Yespo\Cdp\Api;
 use Yespo\Cdp\Exception\ApiException;
 
 /**
- * Low-level REST API client.
+ * interface ApiClientInterface
  */
 interface ApiClientInterface
 {
@@ -60,11 +60,45 @@ interface ApiClientInterface
     public function getWebPushDomains(): array;
 
     /**
-     * @param string $domain
-     * @return void
+     * @param array<string, mixed> $data
+     * @return array<string, mixed>
      * @throws ApiException
      */
-    public function deleteWebPushDomain(string $domain): void;
+    public function addOrUpdateContact(array $data): array;
+
+    /**
+     * @param array<string, mixed> $payload
+     * @return array<string, mixed>
+     * @throws ApiException
+     */
+    public function contactsBulkUpdate(array $payload): array;
+
+    /**
+     * @param string $sessionId
+     * @return array<string, mixed>
+     * @throws ApiException
+     */
+    public function getImportSessionStatus(string $sessionId): array;
+
+    /**
+     * @param string $externalCustomerId
+     * @param bool $erase
+     * @return array<string, mixed>
+     * @throws ApiException
+     */
+    public function deleteContactByExternalId(string $externalCustomerId, bool $erase = true): array;
+
+    /**
+     * @return list<array<string, mixed>>
+     * @throws ApiException
+     */
+    public function getAdditionalFields(): array;
+
+    /**
+     * @return list<array<string, mixed>>
+     * @throws ApiException
+     */
+    public function getGroups(): array;
 
     /**
      * @return string

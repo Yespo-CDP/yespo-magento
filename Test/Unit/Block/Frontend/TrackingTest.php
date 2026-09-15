@@ -20,10 +20,6 @@ use Magento\Store\Model\Website;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
-/**
- * Class TrackingTest
- * @package Yespo\Cdp\Test\Unit\Block\Frontend
- */
 class TrackingTest extends TestCase
 {
     private Config&MockObject $config;

@@ -1,0 +1,50 @@
+{
+    "yespo_cdp_contact_retry": {
+        "column": {
+            "retry_id": true,
+            "topic": true,
+            "payload": true,
+            "attempt_count": true,
+            "next_attempt_at": true,
+            "created_at": true
+        },
+        "index": {
+            "YESPO_CDP_CONTACT_RETRY_NEXT_ATTEMPT_AT": true
+        },
+        "constraint": {
+            "PRIMARY": true
+        }
+    },
+    "yespo_cdp_contact_bulk_session": {
+        "column": {
+            "session_row_id": true,
+            "async_session_id": true,
+            "batch_number": true,
+            "batch_count": true,
+            "created_at": true
+        },
+        "constraint": {
+            "PRIMARY": true
+        }
+    },
+    "yespo_cdp_pending_resync": {
+        "column": {
+            "customer_id": true,
+            "created_at": true
+        },
+        "constraint": {
+            "PRIMARY": true
+        }
+    },
+    "yespo_cdp_pending_delete": {
+        "column": {
+            "customer_id": true,
+            "erase": true,
+            "created_at": true,
+            "store_id": true
+        },
+        "constraint": {
+            "PRIMARY": true
+        }
+    }
+}

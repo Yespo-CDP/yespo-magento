@@ -21,10 +21,6 @@ use Magento\Framework\App\Config\Storage\WriterInterface;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
-/**
- * Class HttpClientTest
- * @package Yespo\Cdp\Test\Unit\Model\Api
- */
 class HttpClientTest extends TestCase
 {
     private CurlClientInterface&MockObject $curl;
@@ -129,6 +125,25 @@ class HttpClientTest extends TestCase
         } catch (ApiException $e) {
             $this->assertSame('0', $saveCalls['yespo_cdp/integration/enabled']);
             $this->assertSame(Config::DISABLED_REASON_INVALID_KEY, $saveCalls['yespo_cdp/integration/disabled_reason']);
+            $this->assertFalse($e->isRetryable());
+            $this->assertSame(401, $e->getCode());
+            throw $e;
+        }
+    }
+
+    public function test401IsSilentWhenIntegrationAlreadyDisabledByInvalidKey(): void
+    {
+        $this->curl->method('getStatus')->willReturn(401);
+        $this->curl->method('getBody')->willReturn('Unauthorized');
+        $this->config->method('getDisabledReason')->willReturn(Config::DISABLED_REASON_INVALID_KEY);
+
+        $this->logger->expects($this->never())->method('error');
+        $this->configWriter->expects($this->never())->method('save');
+
+        $this->expectException(ApiException::class);
+        try {
+            $this->httpClient->get('/test');
+        } catch (ApiException $e) {
             $this->assertFalse($e->isRetryable());
             $this->assertSame(401, $e->getCode());
             throw $e;
@@ -416,7 +431,10 @@ class HttpClientTest extends TestCase
         $this->curl->method('getBody')->willReturn('not-json{{{');
 
         $this->logger->expects($this->once())->method('error')
-            ->with($this->stringContains('invalid JSON response'));
+            ->with($this->logicalAnd(
+                $this->stringContains('invalid JSON for /test (status 200)'),
+                $this->stringContains('body: not-json{{{')
+            ));
 
         $this->expectException(ApiException::class);
         try {
@@ -424,6 +442,7 @@ class HttpClientTest extends TestCase
         } catch (ApiException $e) {
             $this->assertTrue($e->isRetryable());
             $this->assertSame(200, $e->getCode());
+            $this->assertStringContainsString('body: not-json{{{', $e->getMessage());
             throw $e;
         }
     }
@@ -437,14 +456,33 @@ class HttpClientTest extends TestCase
         $this->assertSame('raw script content', $result);
     }
 
-    public function testLoggedErrorOmitsResponseBodyWhenDebugDisabled(): void
+    public function testDeleteRawResponseReturnsPlainOkWithoutJsonError(): void
+    {
+        $this->curl->method('getStatus')->willReturn(200);
+        $this->curl->method('getBody')->willReturn('OK');
+        $this->logger->expects($this->never())->method('error');
+
+        $result = $this->httpClient->delete('/api/v1/contact', ['externalCustomerId' => '5'], true);
+        $this->assertSame('OK', $result);
+    }
+
+    public function testDeleteWithoutRawStillParsesJson(): void
+    {
+        $this->curl->method('getStatus')->willReturn(200);
+        $this->curl->method('getBody')->willReturn('{"result":"ok"}');
+
+        $result = $this->httpClient->delete('/api/v1/contact', ['externalCustomerId' => '5']);
+        $this->assertSame(['result' => 'ok'], $result);
+    }
+
+    public function testLoggedApiErrorIncludesResponseBodyRegardlessOfDebug(): void
     {
         $this->config->method('isDebugEnabled')->willReturn(false);
         $this->curl->method('getStatus')->willReturn(400);
         $this->curl->method('getBody')->willReturn('duplicate email: jane@example.com');
 
         $this->logger->expects($this->once())->method('error')
-            ->with($this->logicalNot($this->stringContains('jane@example.com')));
+            ->with($this->stringContains('HTTP 400 /test - duplicate email: jane@example.com'));
 
         try {
             $this->httpClient->get('/test');
@@ -453,19 +491,67 @@ class HttpClientTest extends TestCase
         }
     }
 
-    public function testLoggedErrorIncludesResponseBodyWhenDebugEnabled(): void
+    public function testLoggedApiErrorCarriesRequestId(): void
     {
-        $this->config->method('isDebugEnabled')->willReturn(true);
         $this->curl->method('getStatus')->willReturn(400);
-        $this->curl->method('getBody')->willReturn('duplicate email: jane@example.com');
+        $this->curl->method('getBody')->willReturn('bad request');
+
+        $captured = '';
+        $this->logger->method('error')->willReturnCallback(
+            function (string $line) use (&$captured): void {
+                $captured = $line;
+            }
+        );
+
+        try {
+            $this->httpClient->get('/test');
+        } catch (ApiException $e) {
+            $requestId = $this->httpClient->getLastRequestId();
+            $this->assertNotSame('', $requestId);
+            $this->assertStringContainsString('[' . $requestId . ']', $captured);
+            $this->assertStringContainsString('[' . $requestId . ']', $e->getMessage());
+        }
+    }
+
+    public function testResponseBodyIsTruncatedInTheErrorLine(): void
+    {
+        $this->config->method('isDebugEnabled')->willReturn(false);
+        $this->curl->method('getStatus')->willReturn(400);
+        $this->curl->method('getBody')->willReturn(str_repeat('x', 5000));
 
         $this->logger->expects($this->once())->method('error')
-            ->with($this->stringContains('jane@example.com'));
+            ->with($this->stringContains('… (truncated)'));
 
         try {
             $this->httpClient->get('/test');
         } catch (ApiException) {
         }
+    }
+
+    public function testRequestBodyLoggedOnlyUnderDebug(): void
+    {
+        $this->curl->method('getStatus')->willReturn(200);
+        $this->curl->method('getBody')->willReturn('{"id":1}');
+
+        $this->config->method('isDebugEnabled')->willReturn(true);
+        $this->logger->expects($this->once())->method('info')
+            ->with($this->logicalAnd(
+                $this->stringContains('Yespo API request ['),
+                $this->stringContains('"email":"jane@example.com"')
+            ));
+
+        $this->httpClient->post('/api/v1/contact', ['email' => 'jane@example.com']);
+    }
+
+    public function testRequestBodyNotLoggedWhenDebugDisabled(): void
+    {
+        $this->curl->method('getStatus')->willReturn(200);
+        $this->curl->method('getBody')->willReturn('{"id":1}');
+
+        $this->config->method('isDebugEnabled')->willReturn(false);
+        $this->logger->expects($this->never())->method('info');
+
+        $this->httpClient->post('/api/v1/contact', ['email' => 'jane@example.com']);
     }
 
     public function testDefaultPathThrottlesUnderTheSharedPool(): void
@@ -563,6 +649,34 @@ class HttpClientTest extends TestCase
             'GET',
             $this->anything(),
             $this->callback(fn(array $h) => ($h['Authorization'] ?? '') === $expected),
+            $this->anything()
+        );
+        $this->curl->method('getStatus')->willReturn(200);
+        $this->curl->method('getBody')->willReturn('{}');
+
+        $this->httpClient->get('/test');
+    }
+
+    public function testRawResponseDeleteSendsWildcardAcceptNotTextPlain(): void
+    {
+        $this->curl->expects($this->once())->method('request')->with(
+            'DELETE',
+            $this->anything(),
+            $this->callback(fn(array $h) => ($h['Accept'] ?? '') === '*/*'),
+            $this->anything()
+        );
+        $this->curl->method('getStatus')->willReturn(200);
+        $this->curl->method('getBody')->willReturn('OK');
+
+        $this->httpClient->delete('/api/v1/contact', ['externalCustomerId' => '5'], true);
+    }
+
+    public function testJsonRequestSendsApplicationJsonAccept(): void
+    {
+        $this->curl->expects($this->once())->method('request')->with(
+            'GET',
+            $this->anything(),
+            $this->callback(fn(array $h) => ($h['Accept'] ?? '') === 'application/json'),
             $this->anything()
         );
         $this->curl->method('getStatus')->willReturn(200);

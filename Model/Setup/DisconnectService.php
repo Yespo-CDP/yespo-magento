@@ -7,18 +7,17 @@ declare(strict_types=1);
 
 namespace Yespo\Cdp\Model\Setup;
 
-use Yespo\Cdp\Api\ApiClientInterface;
 use Yespo\Cdp\Logger\Logger;
 use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
 use Yespo\Cdp\Model\ServiceWorker\Writer as ServiceWorkerWriter;
-use Yespo\Cdp\Model\WebsiteResolver;
 use Magento\Framework\App\Cache\TypeListInterface;
 use Magento\Framework\App\Filesystem\DirectoryList;
 use Magento\Framework\App\ResourceConnection;
 use Magento\Framework\Exception\FileSystemException;
 use Magento\Framework\Filesystem;
+use Magento\Framework\MessageQueue\PoisonPill\PoisonPillPutInterface;
 
 /**
  * Class DisconnectService
@@ -30,81 +29,101 @@ class DisconnectService
 
     private const LOG_FILENAME = 'yespo_cdp.log';
 
-    private const CRON_JOB_CODE = 'yespo_cdp_sync_domain_status';
+    private const CRON_JOB_CODE_PREFIX = 'yespo_cdp_';
+
+    private const CONTACT_RETRY_TABLE = 'yespo_cdp_contact_retry';
+    private const CONTACT_BULK_SESSION_TABLE = 'yespo_cdp_contact_bulk_session';
+    private const PENDING_RESYNC_TABLE = 'yespo_cdp_pending_resync';
+    private const PENDING_DELETE_TABLE = 'yespo_cdp_pending_delete';
+    private const QUEUE_TOPICS = ['yespo.contact.sync', 'yespo.contact.delete', 'yespo.contact.bulk_batch'];
 
     /**
      * DisconnectService constructor.
      * @param ServiceWorkerWriter $serviceWorkerWriter
-     * @param ApiClientInterface $apiClient
      * @param Config $config
-     * @param WebsiteResolver $websiteResolver
      * @param TypeListInterface $cacheTypeList
      * @param Filesystem $filesystem
      * @param ResourceConnection $resourceConnection
+     * @param PoisonPillPutInterface $poisonPillPut
      * @param Logger $logger
      * @param MonitoringLogger $monitoringLogger
      */
     public function __construct(
         private readonly ServiceWorkerWriter $serviceWorkerWriter,
-        private readonly ApiClientInterface $apiClient,
         private readonly Config $config,
-        private readonly WebsiteResolver $websiteResolver,
         private readonly TypeListInterface $cacheTypeList,
         private readonly Filesystem $filesystem,
         private readonly ResourceConnection $resourceConnection,
+        private readonly PoisonPillPutInterface $poisonPillPut,
         private readonly Logger $logger,
         private readonly MonitoringLogger $monitoringLogger
     ) {
     }
 
     /**
-     * @return void
+     * @return list<string> artifacts still present after cleanup ([] means a clean disconnect)
      */
-    public function reset(): void
+    public function reset(): array
     {
         $websiteId = $this->config->getConnectedWebsiteId();
 
-        $this->deleteWebPushDomainRemotely($websiteId);
         $this->purgeConfig();
         $this->purgeCronSchedule();
+        $this->purgeContactRetryQueue();
+        $this->purgeContactBulkSessions();
+        $this->purgePendingResync();
+        $this->purgePendingDelete();
+        $this->purgeQueueMessages();
         $this->deleteServiceWorker($websiteId);
         $this->deleteIcon();
         $this->deleteLog();
         $this->cacheTypeList->cleanType('config');
         $this->cacheTypeList->cleanType('full_page');
+        $this->recycleConsumers();
+
+        return $this->verifyClean($websiteId);
+    }
+
+    /**
+     * @return void
+     */
+    private function recycleConsumers(): void
+    {
+        try {
+            $this->poisonPillPut->put();
+        } catch (\Throwable $e) {
+            $this->logger->error('Yespo Cdp: disconnect - failed to bump the queue poison pill: ' . $e->getMessage());
+        }
     }
 
     /**
      * @param int|null $websiteId
-     * @return void
+     * @return list<string>
      */
-    private function deleteWebPushDomainRemotely(?int $websiteId): void
+    private function verifyClean(?int $websiteId): array
     {
-        $domain = $websiteId !== null ? $this->websiteResolver->getDomain($websiteId) : '';
+        $remaining = [];
 
-        if ($domain === '') {
-            $this->monitoringLogger->logError(
-                EventCode::RESOLVE_DOMAIN_FAILED,
-                'Resolved domain is empty.',
-                $this->monitoringLogger->buildData()
-            );
-            return;
+        $connection = $this->resourceConnection->getConnection();
+        $table      = $this->resourceConnection->getTableName('core_config_data');
+        $configLeft = (int) $connection->fetchOne(
+            sprintf('SELECT COUNT(*) FROM `%s` WHERE %s', $table, $this->configPathCondition())
+        );
+        if ($configLeft > 0) {
+            $remaining[] = sprintf('%d core_config_data row(s)', $configLeft);
         }
 
-        try {
-            $this->apiClient->deleteWebPushDomain($domain);
-            $this->monitoringLogger->logInfo(
-                EventCode::DELETE_WEB_PUSH_DOMAIN_SUCCESS,
-                $this->monitoringLogger->buildData(['domain' => $domain])
-            );
-        } catch (\Throwable $e) {
-            $this->logger->error('Yespo Cdp: disconnect - failed to unlink Web Push domain remotely: ' . $e->getMessage());
-            $this->monitoringLogger->logError(
-                EventCode::DELETE_WEB_PUSH_DOMAIN_FAILED,
-                $e->getMessage(),
-                $this->monitoringLogger->buildData(['domain' => $domain])
-            );
+        if ($websiteId !== null) {
+            try {
+                if ($this->serviceWorkerWriter->exists($websiteId)) {
+                    $remaining[] = $this->serviceWorkerWriter->fileName($websiteId);
+                }
+            } catch (FileSystemException $e) {
+                $remaining[] = $this->serviceWorkerWriter->fileName($websiteId) . ' (unverifiable: ' . $e->getMessage() . ')';
+            }
         }
+
+        return $remaining;
     }
 
     /**
@@ -115,13 +134,23 @@ class DisconnectService
         $connection = $this->resourceConnection->getConnection();
         $table      = $this->resourceConnection->getTableName('core_config_data');
 
-        $where = $connection->quoteInto('path LIKE ?', 'yespo\_cdp/%')
+        $connection->delete($table, $this->configPathCondition());
+    }
+
+    /**
+     * @return string
+     */
+    private function configPathCondition(): string
+    {
+        $connection = $this->resourceConnection->getConnection();
+
+        return $connection->quoteInto('path LIKE ?', 'yespo\_cdp/%')
             . ' OR '
             . $connection->quoteInto('path LIKE ?', 'yespo\_cdp\_web/%')
             . ' OR '
-            . $connection->quoteInto('path LIKE ?', 'yespo\_cdp\_options/%');
-
-        $connection->delete($table, $where);
+            . $connection->quoteInto('path LIKE ?', 'yespo\_cdp\_options/%')
+            . ' OR '
+            . $connection->quoteInto('path LIKE ?', 'yespo\_cdp\_contacts/%');
     }
 
     /**
@@ -132,7 +161,85 @@ class DisconnectService
         $connection = $this->resourceConnection->getConnection();
         $table      = $this->resourceConnection->getTableName('cron_schedule');
 
-        $connection->delete($table, ['job_code = ?' => self::CRON_JOB_CODE]);
+        $connection->delete($table, $connection->quoteInto('job_code LIKE ?', self::CRON_JOB_CODE_PREFIX . '%'));
+    }
+
+    /**
+     * @return void
+     */
+    private function purgeContactRetryQueue(): void
+    {
+        $connection = $this->resourceConnection->getConnection();
+        $table      = $this->resourceConnection->getTableName(self::CONTACT_RETRY_TABLE);
+
+        if ($connection->isTableExists($table)) {
+            $connection->delete($table);
+        }
+    }
+
+    /**
+     * @return void
+     */
+    private function purgeContactBulkSessions(): void
+    {
+        $connection = $this->resourceConnection->getConnection();
+        $table      = $this->resourceConnection->getTableName(self::CONTACT_BULK_SESSION_TABLE);
+
+        if ($connection->isTableExists($table)) {
+            $connection->delete($table);
+        }
+    }
+
+    /**
+     * @return void
+     */
+    private function purgePendingResync(): void
+    {
+        $connection = $this->resourceConnection->getConnection();
+        $table      = $this->resourceConnection->getTableName(self::PENDING_RESYNC_TABLE);
+
+        if ($connection->isTableExists($table)) {
+            $connection->delete($table);
+        }
+    }
+
+    /**
+     * @return void
+     */
+    private function purgePendingDelete(): void
+    {
+        $connection = $this->resourceConnection->getConnection();
+        $table      = $this->resourceConnection->getTableName(self::PENDING_DELETE_TABLE);
+
+        if ($connection->isTableExists($table)) {
+            $connection->delete($table);
+        }
+    }
+
+    /**
+     * @return void
+     */
+    private function purgeQueueMessages(): void
+    {
+        $connection   = $this->resourceConnection->getConnection();
+        $queueTable   = $this->resourceConnection->getTableName('queue');
+        $statusTable  = $this->resourceConnection->getTableName('queue_message_status');
+        $messageTable = $this->resourceConnection->getTableName('queue_message');
+
+        if (!$connection->isTableExists($queueTable)
+            || !$connection->isTableExists($statusTable)
+            || !$connection->isTableExists($messageTable)
+        ) {
+            return;
+        }
+
+        $queueIds = $connection->fetchCol(
+            $connection->select()->from($queueTable, 'id')->where('name IN (?)', self::QUEUE_TOPICS)
+        );
+        if ($queueIds !== []) {
+            $connection->delete($statusTable, ['queue_id IN (?)' => $queueIds]);
+        }
+        $connection->delete($messageTable, ['topic_name IN (?)' => self::QUEUE_TOPICS]);
     }
 
     /**

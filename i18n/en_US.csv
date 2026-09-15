@@ -17,11 +17,12 @@
 "Try Again","Try Again"
 "Site script installation failed.","Site script installation failed."
 "API key validation failed.","API key validation failed."
-"Attempt %1 of %2…","Attempt %1 of %2…"
 "Yespo CDP","Yespo CDP"
 "Connection","Connection"
 "API Connection","API Connection"
 "Advanced","Advanced"
+"Advanced: API & Logging","Advanced: API & Logging"
+"Advanced: Contact Sync","Advanced: Contact Sync"
 "Web Tracking","Web Tracking"
 "Yespo CDP integration has been disabled due to an invalid or expired API key. <a href=""%1"">Go to Yespo CDP Settings</a> to reconnect.","Yespo CDP integration has been disabled due to an invalid or expired API key. <a href=""%1"">Go to Yespo CDP Settings</a> to reconnect."
 "Yespo CDP integration has been paused after repeated connection failures to the Yespo API. <a href=""%1"">Go to Yespo CDP Settings</a> to check connectivity and reconnect.","Yespo CDP integration has been paused after repeated connection failures to the Yespo API. <a href=""%1"">Go to Yespo CDP Settings</a> to check connectivity and reconnect."
@@ -81,6 +82,8 @@
                         (fetched from the Yespo API for this config page) are cached before being
                         refetched."
 "Cron Schedule","Cron Schedule"
+"Cron Schedule: Domain & Web Push","Cron Schedule: Domain & Web Push"
+"Cron Schedule: Contact Sync","Cron Schedule: Contact Sync"
 "Standard cron expression (minute hour day month weekday). Leave empty to use the
                     module default. Jobs run in their own ""yespo_cdp"" cron group, isolated from
                     Magento's default cron group.","Standard cron expression (minute hour day month weekday). Leave empty to use the
@@ -136,3 +139,165 @@
 "Invalid API key. Try again using a valid API key with Full access permissions.","Invalid API key. Try again using a valid API key with Full access permissions."
 "This permanently deletes all Yespo CDP data this module has written: the API key and every other config value, the domain/Web Push registration, the self-healing status cron schedule, the service worker file, the uploaded PWA icon, and the local log file. Business data already sent to Yespo is not affected. This cannot be undone. Continue?","This permanently deletes all Yespo CDP data this module has written: the API key and every other config value, the domain/Web Push registration, the self-healing status cron schedule, the service worker file, the uploaded PWA icon, and the local log file. Business data already sent to Yespo is not affected. This cannot be undone. Continue?"
 "System Options","System Options"
+"Contact Sync","Contact Sync"
+"Total","Total"
+"Synchronized","Synchronized"
+"Successful","Successful"
+"Failed","Failed"
+"Data sync","Data sync"
+"Enable","Enable"
+"Disable","Disable"
+"Enabled","Enabled"
+"Disabled","Disabled"
+"Contacts","Contacts"
+"Contact support","Contact support"
+"You can configure additional contact and order field mappings in Advanced Settings. When you are ready, click Enable to transfer historical contacts and orders and start ongoing data synchronization. Transferring historical data will take some time.","You can configure additional contact and order field mappings in Advanced Settings. When you are ready, click Enable to transfer historical contacts and orders and start ongoing data synchronization. Transferring historical data will take some time."
+"Unable to load contacts and orders. Try again. If the problem persists, contact support.","Unable to load contacts and orders. Try again. If the problem persists, contact support."
+"Data is successfully synchronized.","Data is successfully synchronized."
+"Disable data synchronization? The current export will be paused after the active batch finishes. When you enable synchronization again, only the new and updated data will be transferred. Data already transferred to Yespo will not be deleted.","Disable data synchronization? The current export will be paused after the active batch finishes. When you enable synchronization again, only the new and updated data will be transferred. Data already transferred to Yespo will not be deleted."
+"Disable data synchronization? Ongoing synchronization will stop. Changes made while synchronization is disabled will not be sent to Yespo. When you enable synchronization again, a new full export of contacts and orders will occur. Data already transferred to Yespo will not be deleted.","Disable data synchronization? Ongoing synchronization will stop. Changes made while synchronization is disabled will not be sent to Yespo. When you enable synchronization again, a new full export of contacts and orders will occur. Data already transferred to Yespo will not be deleted."
+"Data sync is disabled.","Data sync is disabled."
+"Reconnect the integration with a valid API key first.","Reconnect the integration with a valid API key first."
+"Could not start data sync.","Could not start data sync."
+"Could not retry data sync.","Could not retry data sync."
+"Real-time sync on customer register/update, plus the historical bulk import
+                    started from the Data sync section on the Connection tab.","Real-time sync on customer register/update, plus the historical bulk import
+                    started from the Data sync section on the Connection tab."
+"GDPR Erase by default - permanently removes the contact's personal
+                        data from Yespo and anonymizes their orders. Switch to Manual Delete to
+                        instead only mark the contact as deleted in Yespo (recoverable, still
+                        linked to orders).","GDPR Erase by default - permanently removes the contact's personal
+                        data from Yespo and anonymizes their orders. Switch to Manual Delete to
+                        instead only mark the contact as deleted in Yespo (recoverable, still
+                        linked to orders)."
+"Sync now","Sync now"
+"Syncing…","Syncing…"
+"No customers to sync.","No customers to sync."
+"Connect the integration first.","Connect the integration first."
+"Could not start the contact sync.","Could not start the contact sync."
+"Could not fetch sync status.","Could not fetch sync status."
+"No sync in progress.","No sync in progress."
+"Sync Settings","Sync Settings"
+"Real-time sync on customer register/update, plus the button-triggered bulk
+                    import on the Connection tab.","Real-time sync on customer register/update, plus the button-triggered bulk
+                    import on the Connection tab."
+"Address Book ID","Address Book ID"
+"Numeric Yespo address book to import contacts into.","Numeric Yespo address book to import contacts into."
+"Sync Phone Number","Sync Phone Number"
+"Send the customer's phone number to Yespo. Enabled by default - not
+                        required for the integration to function, disable if you do not want phone
+                        numbers leaving your store.","Send the customer's phone number to Yespo. Enabled by default - not
+                        required for the integration to function, disable if you do not want phone
+                        numbers leaving your store."
+"Phone Attribute Code","Phone Attribute Code"
+"Customer attribute code used as the phone number. Falls back to the
+                        default billing address telephone. Only used when Sync Phone Number is
+                        enabled.","Customer attribute code used as the phone number. Falls back to the
+                        default billing address telephone. Only used when Sync Phone Number is
+                        enabled."
+"Default Calling Code","Default Calling Code"
+"Digits only, no leading plus (e.g. 380). Used when the phone number
+                        has no country prefix.","Digits only, no leading plus (e.g. 380). Used when the phone number
+                        has no country prefix."
+"Sync Address","Sync Address"
+"Send the customer's default address (Billing or Shipping, see Address
+                        Type below) to Yespo. Enabled by default - not required for the integration
+                        to function, disable if you do not want postal addresses leaving your
+                        store.","Send the customer's default address (Billing or Shipping, see Address
+                        Type below) to Yespo. Enabled by default - not required for the integration
+                        to function, disable if you do not want postal addresses leaving your
+                        store."
+"Address Type","Address Type"
+"Which of the customer's default addresses to send. Default: Billing.","Which of the customer's default addresses to send. Default: Billing."
+"Default Billing Address","Default Billing Address"
+"Default Shipping Address","Default Shipping Address"
+"Sync Customer on Save","Sync Customer on Save"
+"Push the contact to Yespo every time the customer record is saved in
+                        Magento, not just on registration. Enabled by default.","Push the contact to Yespo every time the customer record is saved in
+                        Magento, not just on registration. Enabled by default."
+"Contact Delete Mode","Contact Delete Mode"
+"Off by default - a deliberate, separate decision from syncing data.
+                        Manual Delete marks the contact as deleted in Yespo (recoverable, still
+                        linked to orders). GDPR Erase permanently removes the contact's data from
+                        Yespo and anonymizes their orders - use only for an actual GDPR erasure
+                        request, not routine cleanup.","Off by default - a deliberate, separate decision from syncing data.
+                        Manual Delete marks the contact as deleted in Yespo (recoverable, still
+                        linked to orders). GDPR Erase permanently removes the contact's data from
+                        Yespo and anonymizes their orders - use only for an actual GDPR erasure
+                        request, not routine cleanup."
+"Event Key for New Contacts","Event Key for New Contacts"
+"Optional Yespo event key to trigger on first import of a new
+                        contact.","Optional Yespo event key to trigger on first import of a new
+                        contact."
+"Bulk Sync Batch Size","Bulk Sync Batch Size"
+"Customers per Yespo API request during a bulk/historical sync. Default
+                        and maximum: 2000 - Yespo's bulk contacts endpoint rejects larger batches,
+                        so values above 2000 are capped.","Customers per Yespo API request during a bulk/historical sync. Default
+                        and maximum: 2000 - Yespo's bulk contacts endpoint rejects larger batches,
+                        so values above 2000 are capped."
+"Retry: Max Attempts","Retry: Max Attempts"
+"How many times a failed real-time contact sync/delete is retried before
+                        the record is dropped and the failure is reported to Yespo's monitoring
+                        endpoint. Default: 5.","How many times a failed real-time contact sync/delete is retried before
+                        the record is dropped and the failure is reported to Yespo's monitoring
+                        endpoint. Default: 5."
+"Retry: Interval (minutes)","Retry: Interval (minutes)"
+"Fixed delay between retry attempts. Default: 2.","Fixed delay between retry attempts. Default: 2."
+"Retry Contact Sync","Retry Contact Sync"
+"Default: */2 * * * * (every 2 minutes). Republishes due rows from the
+                        internal contact sync retry queue.","Default: */2 * * * * (every 2 minutes). Republishes due rows from the
+                        internal contact sync retry queue."
+"Check Bulk Import Sessions","Check Bulk Import Sessions"
+"Default: * * * * * (every minute). Checks Yespo's import status for
+                        historical-import batches sent since the last check, and updates the
+                        Data sync section's Successful/Failed counters once each resolves.","Default: * * * * * (every minute). Checks Yespo's import status for
+                        historical-import batches sent since the last check, and updates the
+                        Data sync section's Successful/Failed counters once each resolves."
+"Off","Off"
+"Manual Delete (soft, recoverable)","Manual Delete (soft, recoverable)"
+"GDPR Erase (permanent, anonymizes orders)","GDPR Erase (permanent, anonymizes orders)"
+"Customer Attribute","Customer Attribute"
+"Yespo Field ID","Yespo Field ID"
+"Add Mapping","Add Mapping"
+"-- Default Address Book --","-- Default Address Book --"
+"-- None --","-- None --"
+"List loaded from Yespo (fields defined on your address books/catalogs). Enable the integration and save credentials, then flush the cache to refresh available fields.","List loaded from Yespo (fields defined on your address books/catalogs). Enable the integration and save credentials, then flush the cache to refresh available fields."
+"-- Use Billing Address Telephone --","-- Use Billing Address Telephone --"
+"List loaded from Yespo (Contacts > Segments). Enable the integration and save credentials, then flush the cache to refresh available groups.","List loaded from Yespo (Contacts > Segments). Enable the integration and save credentials, then flush the cache to refresh available groups."
+"Address Book","Address Book"
+"Yespo address book to import contacts into.","Yespo address book to import contacts into."
+"Phone Attribute","Phone Attribute"
+"Customer attribute used as the phone number. Falls back to the
+                        default billing address telephone. Only used when Sync Phone Number is
+                        enabled.","Customer attribute used as the phone number. Falls back to the
+                        default billing address telephone. Only used when Sync Phone Number is
+                        enabled."
+"Used when the phone number has no country prefix.","Used when the phone number has no country prefix."
+"Subscription Group Names","Subscription Group Names"
+"Yespo groups/segments to
+                        assign new contacts to on sync.","Yespo groups/segments to
+                        assign new contacts to on sync."
+"Contact Fields Mapping","Contact Fields Mapping"
+"Explicit allowlist: only customer attributes listed here are sent to Yespo,
+                        as custom fields. Pick a Magento customer attribute (left) and the Yespo field it
+                        maps to (right, loaded from Yespo - see Refresh Options above if a field you
+                        expect is missing) - e.g. attribute ""dob"" mapped to field ID 5 sends the
+                        customer's date of birth to Yespo custom field 5. Empty means no extra attributes
+                        are sent.","Explicit allowlist: only customer attributes listed here are sent to Yespo,
+                        as custom fields. Pick a Magento customer attribute (left) and the Yespo field it
+                        maps to (right, loaded from Yespo - see Refresh Options above if a field you
+                        expect is missing) - e.g. attribute ""dob"" mapped to field ID 5 sends the
+                        customer's date of birth to Yespo custom field 5. Empty means no extra attributes
+                        are sent."
+"Refresh Options","Refresh Options"
+"Reload the Subscription Group Names list above and the Yespo Field ID
+                        options used by Contact Fields Mapping below, from Yespo right now, instead
+                        of waiting for the cache to expire or flushing the whole cache
+                        manually.","Reload the Subscription Group Names list above and the Yespo Field ID
+                        options used by Contact Fields Mapping below, from Yespo right now, instead
+                        of waiting for the cache to expire or flushing the whole cache
+                        manually."
+"Refresh from Yespo","Refresh from Yespo"
+"Refreshing…","Refreshing…"
+"Could not refresh options.","Could not refresh options."
+"Loaded %1 groups, %2 custom fields. Reload the page to see them in the list.","Loaded %1 groups, %2 custom fields. Reload the page to see them in the list."

@@ -1,0 +1,248 @@
+<?php
+/**
+ * Copyright © Yespo CDP. All rights reserved.
+ */
+
+declare(strict_types=1);
+
+namespace Yespo\Cdp\Model\Contact;
+
+use Yespo\Cdp\Exception\ApiException;
+use Yespo\Cdp\Logger\Logger;
+use Yespo\Cdp\Model\Api\ApiClient;
+use Yespo\Cdp\Model\Config;
+use Yespo\Cdp\Model\Logging\EventCode;
+use Yespo\Cdp\Model\Logging\MonitoringLogger;
+
+/**
+ * Class BulkSessionStatusChecker
+ * @package Yespo\Cdp\Model\Contact
+ */
+class BulkSessionStatusChecker
+{
+    private const BATCH_LIMIT = 50;
+
+    /**
+     * @param BulkSessionTracker $bulkSessionTracker
+     * @param ApiClient $apiClient
+     * @param Config $config
+     * @param DataSyncState $dataSyncState
+     * @param MonitoringLogger $monitoringLogger
+     * @param Logger $logger
+     */
+    public function __construct(
+        private readonly BulkSessionTracker $bulkSessionTracker,
+        private readonly ApiClient $apiClient,
+        private readonly Config $config,
+        private readonly DataSyncState $dataSyncState,
+        private readonly MonitoringLogger $monitoringLogger,
+        private readonly Logger $logger
+    ) {
+    }
+
+    /**
+     * @return void
+     */
+    public function run(): void
+    {
+        foreach ($this->bulkSessionTracker->getPending(self::BATCH_LIMIT) as $session) {
+            $this->checkSession($session);
+        }
+
+        $this->pruneStaleSessions();
+        $this->maybeMarkComplete();
+        $this->checkLastCliBulkSync();
+    }
+
+    /**
+     * @return void
+     */
+    private function checkLastCliBulkSync(): void
+    {
+        if ($this->config->getLastBulkStatus() !== Config::BULK_SYNC_STATUS_RUNNING) {
+            return;
+        }
+
+        $sessionId = $this->config->getLastBulkSessionId();
+        if ($sessionId === '') {
+            return;
+        }
+
+        try {
+            $status = $this->apiClient->getImportSessionStatus($sessionId);
+        } catch (ApiException $e) {
+            if ($e->getCode() === 404) {
+                $this->dataSyncState->save(['last_bulk_status' => Config::BULK_SYNC_STATUS_FAILED]);
+                $this->logger->warning(sprintf(
+                    'Yespo CDP: yespo:sync:customers session %s abandoned - Yespo has no record of it '
+                    . '(HTTP 404).',
+                    $sessionId
+                ));
+                return;
+            }
+
+            $this->logger->error(sprintf(
+                'Yespo CDP: could not check yespo:sync:customers session %s status: %s',
+                $sessionId,
+                $e->getMessage()
+            ));
+            return;
+        }
+
+        $importStatus = (string) ($status['status'] ?? '');
+        if (!in_array($importStatus, ['FINISHED', 'ERROR'], true)) {
+            return;
+        }
+
+        $resolvedStatus = $importStatus === 'FINISHED'
+            ? Config::BULK_SYNC_STATUS_COMPLETED
+            : Config::BULK_SYNC_STATUS_FAILED;
+        $this->dataSyncState->save(['last_bulk_status' => $resolvedStatus]);
+        $this->logger->info(sprintf(
+            'Yespo CDP: yespo:sync:customers session %s resolved (%s).',
+            $sessionId,
+            $importStatus
+        ));
+    }
+
+    /**
+     * @param array{sessionRowId: int, asyncSessionId: string, batch: int, count: int} $session
+     * @return void
+     */
+    private function checkSession(array $session): void
+    {
+        try {
+            $status = $this->apiClient->getImportSessionStatus($session['asyncSessionId']);
+        } catch (ApiException $e) {
+            if ($e->getCode() === 404) {
+                $this->failBatch($session, sprintf(
+                    'Yespo CDP: contact bulk batch #%d abandoned - Yespo has no record of import session %s '
+                    . '(HTTP 404). Counting its %d contact(s) as failed. This usually means the batch was posted '
+                    . 'under a different API key/account - restart the queue consumers after every reconnect. '
+                    . 'Re-run Data sync to retry.',
+                    $session['batch'],
+                    $session['asyncSessionId'],
+                    $session['count']
+                ));
+                return;
+            }
+
+            $this->logger->error(sprintf(
+                'Yespo CDP: could not check bulk import status for batch #%d: %s',
+                $session['batch'],
+                $e->getMessage()
+            ));
+            if ($e->getCode() === 401) {
+                $this->handleInvalidKey($e, $session['batch']);
+            }
+            return;
+        }
+
+        $importStatus = (string) ($status['status'] ?? '');
+        if (!in_array($importStatus, ['FINISHED', 'ERROR'], true)) {
+            return;
+        }
+
+        $total   = (int) ($status['totalCount'] ?? $session['count']);
+        $mapping = is_array($status['mapping'] ?? null) ? $status['mapping'] : [];
+        $synced  = count($mapping);
+        $failed  = max(0, $total - $synced);
+
+        $this->dataSyncState->saveProgress([
+            'contacts_success' => (string) ($this->config->getContactsSuccess() + $synced),
+            'contacts_failed'  => (string) ($this->config->getContactsFailed() + $failed),
+        ]);
+        $this->bulkSessionTracker->delete($session['sessionRowId']);
+        $this->logger->info(sprintf(
+            'Yespo CDP: contact bulk batch #%d resolved (%s): %d success, %d failed.',
+            $session['batch'],
+            $importStatus,
+            $synced,
+            $failed
+        ));
+    }
+
+    /**
+     * @return void
+     */
+    private function pruneStaleSessions(): void
+    {
+        $ttlHours = $this->config->getBulkSessionTtlHours();
+        foreach ($this->bulkSessionTracker->getStale($ttlHours * 3600) as $session) {
+            $this->failBatch($session, sprintf(
+                'Yespo CDP: contact bulk batch #%d abandoned - import session %s did not resolve within %dh. '
+                . 'Counting its %d contact(s) as failed. Re-run Data sync to retry.',
+                $session['batch'],
+                $session['asyncSessionId'],
+                $ttlHours,
+                $session['count']
+            ));
+        }
+    }
+
+    /**
+     * @param array{sessionRowId: int, asyncSessionId: string, batch: int, count: int} $session
+     * @param string $reason
+     * @return void
+     */
+    private function failBatch(array $session, string $reason): void
+    {
+        $this->dataSyncState->saveProgress([
+            'contacts_failed' => (string) ($this->config->getContactsFailed() + $session['count']),
+        ]);
+        $this->bulkSessionTracker->delete($session['sessionRowId']);
+        $this->logger->warning($reason);
+    }
+
+    /**
+     * @param ApiException $e
+     * @param int $batch
+     * @return void
+     */
+    private function handleInvalidKey(ApiException $e, int $batch): void
+    {
+        if ($this->config->getContactsErrorType() === Config::CONTACTS_ERROR_TYPE_INVALID_KEY) {
+            return;
+        }
+
+        $this->dataSyncState->save([
+            'contacts_row_state'  => Config::DATA_SYNC_STATE_ERROR,
+            'data_sync_state'     => Config::DATA_SYNC_STATE_ERROR,
+            'contacts_error_type' => Config::CONTACTS_ERROR_TYPE_INVALID_KEY,
+        ]);
+        $this->monitoringLogger->logError(
+            EventCode::SEND_CONTACTS_BULK_FAILED,
+            $e->getMessage(),
+            $this->monitoringLogger->buildData(['batch' => $batch])
+        );
+    }
+
+    /**
+     * @return void
+     */
+    private function maybeMarkComplete(): void
+    {
+        if ($this->config->isContactsImportComplete()) {
+            return;
+        }
+        if (!$this->config->isContactsAllBatchesDispatched()) {
+            return;
+        }
+        if ($this->bulkSessionTracker->countPending() > 0) {
+            return;
+        }
+        if ($this->config->getContactsRowState() === Config::DATA_SYNC_STATE_ERROR) {
+            return;
+        }
+
+        $this->dataSyncState->save([
+            'contacts_row_state'       => Config::DATA_SYNC_STATE_SUCCESS,
+            'data_sync_state'          => Config::DATA_SYNC_STATE_SUCCESS,
+            'contacts_import_complete' => '1',
+        ]);
+        $this->monitoringLogger->logInfo(
+            EventCode::SEND_CONTACTS_BULK_SUCCESS,
+            $this->monitoringLogger->buildData(['total' => $this->config->getContactsTotal()])
+        );
+    }
+}

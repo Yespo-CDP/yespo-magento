@@ -15,10 +15,6 @@ use Magento\Store\Model\Website;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
-/**
- * Class WebsiteResolverTest
- * @package Yespo\Cdp\Test\Unit\Model
- */
 class WebsiteResolverTest extends TestCase
 {
     private StoreManagerInterface&MockObject $storeManager;

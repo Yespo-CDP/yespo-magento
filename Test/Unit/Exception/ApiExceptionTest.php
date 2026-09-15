@@ -12,10 +12,6 @@ namespace Yespo\Cdp\Test\Unit\Exception;
 use Yespo\Cdp\Exception\ApiException;
 use PHPUnit\Framework\TestCase;
 
-/**
- * Class ApiExceptionTest
- * @package Yespo\Cdp\Test\Unit\Exception
- */
 class ApiExceptionTest extends TestCase
 {
     public function testIsRetryableTrueWhenFlagSet(): void

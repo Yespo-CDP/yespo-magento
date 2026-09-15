@@ -8,6 +8,8 @@ declare(strict_types=1);
 namespace Yespo\Cdp\Model\Setup;
 
 use Yespo\Cdp\Api\ApiClientInterface;
+use Yespo\Cdp\Logger\Logger;
+use Yespo\Cdp\Logger\ThrowableFormatter;
 use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
@@ -30,6 +32,7 @@ class DomainStatusSyncService
      * @param TypeListInterface $cacheTypeList
      * @param MonitoringLogger $monitoringLogger
      * @param WebsiteResolver $websiteResolver
+     * @param Logger $logger
      */
     public function __construct(
         private readonly ApiClientInterface $apiClient,
@@ -37,7 +40,8 @@ class DomainStatusSyncService
         private readonly WriterInterface $configWriter,
         private readonly TypeListInterface $cacheTypeList,
         private readonly MonitoringLogger $monitoringLogger,
-        private readonly WebsiteResolver $websiteResolver
+        private readonly WebsiteResolver $websiteResolver,
+        private readonly Logger $logger
     ) {
     }
 
@@ -50,7 +54,10 @@ class DomainStatusSyncService
             return;
         }
 
-        if (!$this->config->isEnabled()) {
+        $recoveringFromInvalidKey = !$this->config->isEnabled()
+            && $this->config->getDisabledReason() === Config::DISABLED_REASON_INVALID_KEY;
+
+        if (!$this->config->isEnabled() && !$recoveringFromInvalidKey) {
             return;
         }
 
@@ -62,21 +69,26 @@ class DomainStatusSyncService
         try {
             $this->apiClient->getAccountInfo();
         } catch (\Throwable $e) {
-            $this->monitoringLogger->logError(
-                EventCode::SYNC_DOMAIN_STATUS_FAILED,
-                $e->getMessage(),
-                $this->monitoringLogger->buildData(['domain' => $domain])
-            );
+            if (!$recoveringFromInvalidKey) {
+                $this->monitoringLogger->logError(
+                    EventCode::SYNC_DOMAIN_STATUS_FAILED,
+                    ThrowableFormatter::describe($e),
+                    $this->monitoringLogger->buildData(['domain' => $domain])
+                );
+            }
             return;
+        }
+
+        if ($recoveringFromInvalidKey) {
+            $this->clearInvalidKeyState($domain);
         }
 
         $wasDomainRegistered  = $this->config->isDomainRegistered();
         $wasWebPushRegistered = $this->config->isWebPushDomainRegistered();
 
         try {
-            $isDomainRegistered  = $this->syncDomainRegistration($domain);
-            $isWebPushRegistered = $this->syncWebPushRegistration($domain);
-            $this->cacheTypeList->cleanType('config');
+            $isDomainRegistered  = $this->syncDomainRegistration($domain, $wasDomainRegistered);
+            $isWebPushRegistered = $this->syncWebPushRegistration($domain, $wasWebPushRegistered);
 
             if ($isDomainRegistered !== $wasDomainRegistered || $isWebPushRegistered !== $wasWebPushRegistered) {
                 $this->monitoringLogger->logInfo(
@@ -87,10 +99,38 @@ class DomainStatusSyncService
         } catch (\Throwable $e) {
             $this->monitoringLogger->logError(
                 EventCode::SYNC_DOMAIN_STATUS_FAILED,
-                $e->getMessage(),
+                ThrowableFormatter::describe($e),
                 $this->monitoringLogger->buildData(['domain' => $domain])
             );
         }
+    }
+
+    /**
+     * @param string $domain
+     * @return void
+     */
+    private function clearInvalidKeyState(string $domain): void
+    {
+        $this->configWriter->save(
+            'yespo_cdp/integration/enabled',
+            '1',
+            ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
+            0
+        );
+        $this->configWriter->delete(
+            'yespo_cdp/integration/disabled_reason',
+            ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
+            0
+        );
+        $this->cacheTypeList->cleanType('config');
+
+        $this->logger->info(
+            sprintf('Yespo CDP: API key valid again - integration re-enabled for %s.', $domain)
+        );
+        $this->monitoringLogger->logInfo(
+            EventCode::SYNC_DOMAIN_STATUS_SUCCESS,
+            $this->monitoringLogger->buildData(['domain' => $domain, 'recovered' => true])
+        );
     }
 
     /**
@@ -115,40 +155,87 @@ class DomainStatusSyncService
 
     /**
      * @param string $domain
+     * @param bool $wasRegistered
      * @return bool
      */
-    private function syncDomainRegistration(string $domain): bool
+    private function syncDomainRegistration(string $domain, bool $wasRegistered): bool
     {
-        $registered = false;
+        $found = false;
         foreach ($this->apiClient->getDomains() as $entry) {
             if (($entry['domain'] ?? '') === $domain) {
-                $registered = true;
+                $found = true;
                 break;
             }
         }
 
-        $this->writeFlag('yespo_cdp/integration/domain_registered', $registered);
-
-        return $registered;
+        return $this->resolveWithMissTolerance(
+            $found,
+            $wasRegistered,
+            'yespo_cdp/integration/domain_registered',
+            'yespo_cdp_options/advanced/domain_registered_miss_count',
+            $this->config->getDomainRegisteredMissCount()
+        );
     }
 
     /**
      * @param string $domain
+     * @param bool $wasRegistered
      * @return bool
      */
-    private function syncWebPushRegistration(string $domain): bool
+    private function syncWebPushRegistration(string $domain, bool $wasRegistered): bool
     {
-        $registered = false;
+        $found = false;
         foreach ($this->apiClient->getWebPushDomains() as $entry) {
             if (($entry['domain'] ?? '') === $domain) {
-                $registered = true;
+                $found = true;
                 break;
             }
         }
 
-        $this->writeFlag('yespo_cdp/integration/webpush_domain_registered', $registered);
+        return $this->resolveWithMissTolerance(
+            $found,
+            $wasRegistered,
+            'yespo_cdp/integration/webpush_domain_registered',
+            'yespo_cdp_options/advanced/webpush_domain_registered_miss_count',
+            $this->config->getWebPushDomainRegisteredMissCount()
+        );
+    }
 
-        return $registered;
+    /**
+     * @param bool $foundThisCheck
+     * @param bool $wasRegistered
+     * @param string $flagPath
+     * @param string $missCountPath
+     * @param int $currentMissCount
+     * @return bool
+     */
+    private function resolveWithMissTolerance(
+        bool $foundThisCheck,
+        bool $wasRegistered,
+        string $flagPath,
+        string $missCountPath,
+        int $currentMissCount
+    ): bool {
+        if ($foundThisCheck) {
+            if ($currentMissCount > 0) {
+                $this->configWriter->delete($missCountPath, ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
+            }
+            $this->writeFlag($flagPath, true);
+            return true;
+        }
+
+        $missCount = $currentMissCount + 1;
+        if ($missCount < $this->config->getDomainStatusMissThreshold()) {
+            $this->configWriter->save($missCountPath, (string) $missCount, ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
+            $this->cacheTypeList->cleanType('config');
+            return $wasRegistered;
+        }
+
+        if ($currentMissCount > 0) {
+            $this->configWriter->delete($missCountPath, ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
+        }
+        $this->writeFlag($flagPath, false);
+        return false;
     }
 
     /**
@@ -160,9 +247,9 @@ class DomainStatusSyncService
     {
         if ($value) {
             $this->configWriter->save($path, '1', ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
-            return;
+        } else {
+            $this->configWriter->delete($path, ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
         }
-
-        $this->configWriter->delete($path, ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
+        $this->cacheTypeList->cleanType('config');
     }
 }

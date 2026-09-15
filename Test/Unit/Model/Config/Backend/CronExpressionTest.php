@@ -21,10 +21,6 @@ use Magento\Framework\Registry;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
-/**
- * Class CronExpressionTest
- * @package Yespo\Cdp\Test\Unit\Model\Config\Backend
- */
 class CronExpressionTest extends TestCase
 {
     private Schedule&MockObject $schedule;

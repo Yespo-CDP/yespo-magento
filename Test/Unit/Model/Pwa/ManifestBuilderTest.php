@@ -18,10 +18,6 @@ use Magento\Store\Model\StoreManagerInterface;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
-/**
- * Class ManifestBuilderTest
- * @package Yespo\Cdp\Test\Unit\Model\Pwa
- */
 class ManifestBuilderTest extends TestCase
 {
     private Config&MockObject $config;

@@ -14,12 +14,65 @@
 
             <group id="integration" translate="label" sortOrder="10"
                    showInDefault="1" showInWebsite="1" showInStore="0">
-                <label>Yespo CDP for Magento - Email Marketing &amp; Automation</label>
+                <label>Yespo Customer Data Platform</label>
 
                 <field id="api_key" translate="label" type="obscure" sortOrder="20"
                        showInDefault="1" showInWebsite="0" showInStore="0">
                     <label>API Key</label>
                     <frontend_model>Yespo\Cdp\Block\Adminhtml\Form\Field\ConnectionWidget</frontend_model>
+                </field>
+            </group>
+        </section>
+        <section id="yespo_cdp_contacts" translate="label" sortOrder="150"
+                 showInDefault="1" showInWebsite="1" showInStore="1">
+            <label>Contact Sync</label>
+            <tab>yespo_cdp</tab>
+            <resource>Yespo_Cdp::yespo_cdp_contacts</resource>
+            <group id="sync" translate="label comment" sortOrder="10"
+                   showInDefault="1" showInWebsite="1" showInStore="1">
+                <label>Sync Settings</label>
+                <comment>Real-time sync on customer register/update, plus the historical bulk import
+                    started from the Data sync section on the Connection tab.</comment>
+
+                <field id="phone_attribute_code" translate="label comment" type="select" sortOrder="30"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Phone Attribute</label>
+                    <comment>Customer attribute used as the phone number. Falls back to the
+                        default billing address telephone. Locked once Data sync is enabled -
+                        reconnect the integration to change it.</comment>
+                    <source_model>Yespo\Cdp\Model\Config\Source\CustomerPhoneAttributes</source_model>
+                    <frontend_model>Yespo\Cdp\Block\Adminhtml\Form\Field\DataSyncLockedField</frontend_model>
+                </field>
+
+                <field id="default_calling_code" translate="label comment" type="select" sortOrder="40"
+                       showInDefault="1" showInWebsite="1" showInStore="1">
+                    <label>Default Calling Code</label>
+                    <comment>Used when the phone number has no country prefix. Locked once Data sync
+                        is enabled - reconnect the integration to change it.</comment>
+                    <source_model>Yespo\Cdp\Model\Config\Source\CallingCodes</source_model>
+                    <frontend_model>Yespo\Cdp\Block\Adminhtml\Form\Field\DataSyncLockedField</frontend_model>
+                </field>
+
+                <field id="address_type" translate="label comment" type="select" sortOrder="55"
+                       showInDefault="1" showInWebsite="1" showInStore="1">
+                    <label>Address Type</label>
+                    <comment>Which of the customer's default addresses to send. Default: Billing.
+                        Locked once Data sync is enabled - reconnect the integration to change it.</comment>
+                    <source_model>Yespo\Cdp\Model\Config\Source\AddressType</source_model>
+                    <frontend_model>Yespo\Cdp\Block\Adminhtml\Form\Field\DataSyncLockedField</frontend_model>
+                </field>
+
+                <field id="contact_delete_mode" translate="label comment" type="select" sortOrder="70"
+                       showInDefault="1" showInWebsite="1" showInStore="0">
+                    <label>Contact Delete Mode</label>
+                    <comment>GDPR Erase by default - permanently removes the contact's personal
+                        data from Yespo and anonymizes their orders. Switch to Manual Delete to
+                        instead only mark the contact as deleted in Yespo (recoverable, still
+                        linked to orders). GDPR Erase is subject to Yespo's own per-hour rate
+                        limit on permanent deletions - see Rate Limit: Contact Delete with GDPR
+                        Erase under System Options &gt; Advanced: Contact Sync. Manual Delete is
+                        not affected by that limit.</comment>
+                    <source_model>Yespo\Cdp\Model\Config\Source\ContactDeleteMode</source_model>
                 </field>
             </group>
         </section>
@@ -102,8 +155,6 @@
             <label>System Options</label>
             <tab>yespo_cdp</tab>
             <resource>Yespo_Cdp::yespo_cdp_options</resource>
-
-            <!-- Advanced -->
             <group id="advanced" translate="label" sortOrder="50"
                    showInDefault="1" showInWebsite="0" showInStore="0">
                 <label>Advanced</label>
@@ -111,11 +162,11 @@
                 <field id="debug_enabled" translate="label comment" type="select" sortOrder="5"
                        showInDefault="1" showInWebsite="0" showInStore="0">
                     <label>Enable Debug Logging</label>
-                    <comment>Logs every outbound API request (store scope + a masked key fingerprint, no
-                        secrets) to var/log/yespo_cdp.log. Off by default to keep the log quiet in
-                        production; turn on temporarily when diagnosing a connection issue. While on, API
-                        error logs also include Yespo's full response body, which can echo back submitted
-                        values (e.g. an email address in a validation error) - this file has no admin-role
+                    <comment>Logs every outbound API request's method and URL (never the request body)
+                        to var/log/yespo_cdp.log. Off by default to keep the log quiet in production;
+                        turn on temporarily when diagnosing a connection issue. While on, API error logs
+                        also include Yespo's full response body, which can echo back submitted values
+                        (e.g. an email address in a validation error) - this file has no admin-role
                         restriction, so turn this off again once you're done troubleshooting.</comment>
                     <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
                 </field>
@@ -145,18 +196,33 @@
                         only if Yespo support confirms a higher ceiling for your account.</comment>
                 </field>
 
-                <field id="options_cache_lifetime" translate="label comment" type="text" sortOrder="170"
+            </group>
+            <group id="contacts_advanced" translate="label" sortOrder="55"
+                   showInDefault="1" showInWebsite="0" showInStore="0">
+                <label>Advanced: Contact Sync</label>
+
+                <field id="contact_delete_erase_rate_limit" translate="label comment" type="text" sortOrder="25"
                        showInDefault="1" showInWebsite="0" showInStore="0">
-                    <label>Options Cache Lifetime (s)</label>
-                    <comment>How long the Address Books/Groups/Custom Fields dropdown options
-                        (fetched from the Yespo API for this config page) are cached before being
-                        refetched.</comment>
+                    <label>Rate Limit: Contact Delete with GDPR Erase (per hour)</label>
+                    <comment>Yespo enforces its own strict limit on permanent (GDPR erase) contact
+                        deletions - 13 per hour for this account. Only applies when Contact Delete
+                        Mode above is GDPR Erase; Manual Delete uses the regular API rate limit
+                        instead. Deletes beyond this hourly cap are queued and sent automatically
+                        once the next window opens - nothing is lost. Default: 13.</comment>
+                </field>
+
+                <field id="bulk_batch_size" translate="label comment" type="text" sortOrder="30"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Bulk Sync Batch Size</label>
+                    <comment>Customers per Yespo API request during a bulk/historical sync. Default
+                        and maximum: 2000 - Yespo's bulk contacts endpoint rejects larger batches,
+                        so values above 2000 are capped.</comment>
                 </field>
             </group>
 
             <group id="cron" translate="label comment" sortOrder="60"
                    showInDefault="1" showInWebsite="0" showInStore="0">
-                <label>Cron Schedule</label>
+                <label>Cron Schedule: Domain &amp; Web Push</label>
                 <comment>Standard cron expression (minute hour day month weekday). Leave empty to use the
                     module default. Jobs run in their own "yespo_cdp" cron group, isolated from
                     Magento's default cron group.</comment>
@@ -168,6 +234,31 @@
                     <comment>Default: */30 * * * * (every 30 minutes). Re-checks domain and Web Push
                         registration against Yespo and corrects the status shown on the Integration
                         Settings page (e.g. after a manual unlink in the Yespo panel).</comment>
+                </field>
+            </group>
+
+            <group id="contacts_cron" translate="label comment" sortOrder="65"
+                   showInDefault="1" showInWebsite="0" showInStore="0">
+                <label>Cron Schedule: Contact Sync</label>
+                <comment>Standard cron expression (minute hour day month weekday). Leave empty to use the
+                    module default. Jobs run in their own "yespo_cdp" cron group, isolated from
+                    Magento's default cron group.</comment>
+
+                <field id="retry_contact_sync_schedule" translate="label comment" type="text" sortOrder="10"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Retry Contact Sync</label>
+                    <backend_model>Yespo\Cdp\Model\Config\Backend\CronExpression</backend_model>
+                    <comment>Default: */2 * * * * (every 2 minutes). Republishes due rows from the
+                        internal contact sync retry queue.</comment>
+                </field>
+
+                <field id="check_bulk_sessions_schedule" translate="label comment" type="text" sortOrder="15"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Check Bulk Import Sessions</label>
+                    <backend_model>Yespo\Cdp\Model\Config\Backend\CronExpression</backend_model>
+                    <comment>Default: * * * * * (every minute). Checks Yespo's import status for
+                        historical-import batches sent since the last check, and updates the
+                        Data sync section's Successful/Failed counters once each resolves.</comment>
                 </field>
             </group>
         </section>

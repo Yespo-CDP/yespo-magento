@@ -55,7 +55,7 @@ class ServiceWorker implements HttpGetActionInterface
         $result->setContents(
             $content !== ''
                 ? $content
-                : '/* push-yespo-sw.js not configured - complete Web Push setup in eSputnik admin */'
+                : '/* push-yespo-sw.js not configured — complete Web Push setup in eSputnik admin */'
         );
 
         return $result;

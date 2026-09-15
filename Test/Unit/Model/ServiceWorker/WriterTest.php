@@ -16,10 +16,6 @@ use Magento\Framework\Filesystem\Directory\WriteInterface;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
-/**
- * Class WriterTest
- * @package Yespo\Cdp\Test\Unit\Model\ServiceWorker
- */
 class WriterTest extends TestCase
 {
     private Filesystem&MockObject $filesystem;
@@ -68,6 +64,24 @@ class WriterTest extends TestCase
             ->willReturn($pubWrite);
 
         $this->writer->delete(5);
+    }
+
+    public function testExistsReturnsTrueWhenFilePresent(): void
+    {
+        $pubWrite = $this->createMock(WriteInterface::class);
+        $pubWrite->method('isFile')->with('push-yespo-sw-5.js')->willReturn(true);
+        $this->filesystem->method('getDirectoryWrite')->with(DirectoryList::PUB)->willReturn($pubWrite);
+
+        $this->assertTrue($this->writer->exists(5));
+    }
+
+    public function testExistsReturnsFalseWhenFileAbsent(): void
+    {
+        $pubWrite = $this->createMock(WriteInterface::class);
+        $pubWrite->method('isFile')->willReturn(false);
+        $this->filesystem->method('getDirectoryWrite')->with(DirectoryList::PUB)->willReturn($pubWrite);
+
+        $this->assertFalse($this->writer->exists(5));
     }
 
     public function testFileNameFormatsWebsiteId(): void

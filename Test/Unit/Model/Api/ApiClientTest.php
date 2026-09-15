@@ -15,10 +15,6 @@ use Yespo\Cdp\Model\Api\HttpClient;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
-/**
- * Class ApiClientTest
- * @package Yespo\Cdp\Test\Unit\Model\Api
- */
 class ApiClientTest extends TestCase
 {
     private HttpClient&MockObject $httpClient;
@@ -166,5 +162,153 @@ class ApiClientTest extends TestCase
         $this->httpClient->method('getLastResponseBody')->willReturn('not json');
 
         $this->assertSame('not json', $this->apiClient->getLastResponseBodyDecoded());
+    }
+
+    /**
+     * @return void
+     * @throws ApiException
+     */
+    public function testAddOrUpdateContactPostsToContactEndpoint(): void
+    {
+        $data = ['externalCustomerId' => '5', 'email' => 'john@example.com'];
+        $this->httpClient->expects($this->once())->method('post')
+            ->with('/api/v1/contact', $data)
+            ->willReturn(['success' => true]);
+
+        $result = $this->apiClient->addOrUpdateContact($data);
+        $this->assertSame(['success' => true], $result);
+    }
+
+    /**
+     * @return void
+     * @throws ApiException
+     */
+    public function testContactsBulkUpdatePostsToContactsEndpoint(): void
+    {
+        $payload = ['contacts' => [['externalCustomerId' => '5']], 'dedupeOn' => 'externalCustomerId'];
+        $this->httpClient->expects($this->once())->method('post')
+            ->with('/api/v1/contacts', $payload)
+            ->willReturn(['asyncSessionId' => 'abc-123']);
+
+        $result = $this->apiClient->contactsBulkUpdate($payload);
+        $this->assertSame(['asyncSessionId' => 'abc-123'], $result);
+    }
+
+    /**
+     * @return void
+     * @throws ApiException
+     */
+    public function testGetImportSessionStatusAppendsSessionIdToPath(): void
+    {
+        $this->httpClient->expects($this->once())->method('get')
+            ->with('/api/v1/importstatus/abc-123')
+            ->willReturn(['status' => 'FINISHED', 'totalCount' => 10]);
+
+        $result = $this->apiClient->getImportSessionStatus('abc-123');
+        $this->assertSame(['status' => 'FINISHED', 'totalCount' => 10], $result);
+    }
+
+    /**
+     * @return void
+     * @throws ApiException
+     */
+    public function testDeleteContactByExternalIdSendsEraseTrueByDefault(): void
+    {
+        $this->httpClient->expects($this->once())->method('delete')
+            ->with('/api/v1/contact', ['externalCustomerId' => '5', 'erase' => 'true'], true)
+            ->willReturn(['success' => true]);
+
+        $result = $this->apiClient->deleteContactByExternalId('5');
+        $this->assertSame(['success' => true], $result);
+    }
+
+    /**
+     * @return void
+     * @throws ApiException
+     */
+    public function testDeleteContactByExternalIdOmitsEraseParamForStandardDeletion(): void
+    {
+        $this->httpClient->expects($this->once())->method('delete')
+            ->with('/api/v1/contact', ['externalCustomerId' => '5'], true)
+            ->willReturn(['success' => true]);
+
+        $this->apiClient->deleteContactByExternalId('5', false);
+    }
+
+    /**
+     * @return void
+     * @throws ApiException
+     */
+    public function testGetAdditionalFieldsReturnsArrayValuesOfRawArray(): void
+    {
+        $this->httpClient->expects($this->once())->method('get')
+            ->with('/api/v1/additionalfields')
+            ->willReturn([5 => ['name' => 'List One'], 9 => ['name' => 'List Two']]);
+
+        $result = $this->apiClient->getAdditionalFields();
+
+        $this->assertSame(
+            [
+                ['name' => 'List One'],
+                ['name' => 'List Two'],
+            ],
+            $result
+        );
+    }
+
+    /**
+     * @return void
+     * @throws ApiException
+     */
+    public function testGetAdditionalFieldsReturnsEmptyArrayWhenResultIsNotArray(): void
+    {
+        $this->httpClient->method('get')->willReturn('not an array');
+
+        $this->assertSame([], $this->apiClient->getAdditionalFields());
+    }
+
+    /**
+     * @return void
+     * @throws ApiException
+     */
+    public function testGetGroupsReturnsArrayValuesForArrayOfGroups(): void
+    {
+        $this->httpClient->expects($this->once())->method('get')
+            ->with('/api/v1/groups')
+            ->willReturn([3 => ['id' => 1, 'name' => 'VIP'], 7 => ['id' => 2, 'name' => 'Newsletter']]);
+
+        $result = $this->apiClient->getGroups();
+
+        $this->assertSame(
+            [
+                ['id' => 1, 'name' => 'VIP'],
+                ['id' => 2, 'name' => 'Newsletter'],
+            ],
+            $result
+        );
+    }
+
+    /**
+     * @return void
+     * @throws ApiException
+     */
+    public function testGetGroupsNormalizesSingleBareObjectToOneItemList(): void
+    {
+        $this->httpClient->method('get')->willReturn(['id' => 1, 'name' => 'VIP']);
+
+        $result = $this->apiClient->getGroups();
+
+        $this->assertSame([['id' => 1, 'name' => 'VIP']], $result);
+    }
+
+    /**
+     * @return void
+     * @throws ApiException
+     */
+    public function testGetGroupsReturnsEmptyArrayWhenResultIsNotArray(): void
+    {
+        $this->httpClient->method('get')->willReturn('not an array');
+
+        $this->assertSame([], $this->apiClient->getGroups());
     }
 }

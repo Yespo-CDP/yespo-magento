@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Yespo\Cdp\Controller\Adminhtml\Setup;
 
 use Yespo\Cdp\Logger\Logger;
+use Yespo\Cdp\Logger\ThrowableFormatter;
 use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
 use Yespo\Cdp\Model\Setup\DisconnectService;
@@ -51,17 +52,35 @@ class Disconnect extends Action implements HttpPostActionInterface
         $result = $this->resultJsonFactory->create();
 
         try {
-            $this->disconnectService->reset();
+            $remaining = $this->disconnectService->reset();
+
+            if ($remaining !== []) {
+                $detail = 'Disconnect incomplete; still present: ' . implode(', ', $remaining);
+                $this->logger->error('Yespo CDP: ' . $detail);
+                $this->monitoringLogger->logError(
+                    EventCode::DISCONNECT_FAILED,
+                    $detail,
+                    $this->monitoringLogger->buildData()
+                );
+                return $result->setData([
+                    'success' => false,
+                    'error'   => (string) __(
+                        'Disconnect did not fully complete. Check file/database permissions and try again.'
+                    ),
+                ]);
+            }
+
             $this->monitoringLogger->logInfo(EventCode::DISCONNECT_SUCCESS, $this->monitoringLogger->buildData());
             $this->messageManager->addWarningMessage(
                 (string) __('Please flush the cache (System > Cache Management > Flush Magento Cache, or at least Full Page Cache) so previously cached storefront pages stop showing the old Yespo script.')
             );
             return $result->setData(['success' => true]);
         } catch (\Throwable $e) {
-            $this->logger->error('Yespo CDP: disconnect failed: ' . $e->getMessage());
+            $described = ThrowableFormatter::describe($e);
+            $this->logger->error('Yespo CDP: disconnect failed: ' . $described);
             $this->monitoringLogger->logError(
                 EventCode::DISCONNECT_FAILED,
-                $e->getMessage(),
+                $described,
                 $this->monitoringLogger->buildData()
             );
             return $result->setData([

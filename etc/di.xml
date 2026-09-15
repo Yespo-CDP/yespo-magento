@@ -13,6 +13,13 @@
             </argument>
         </arguments>
     </type>
+    <type name="Magento\Framework\Console\CommandList">
+        <arguments>
+            <argument name="commands" xsi:type="array">
+                <item name="yespoCdpSyncCustomers" xsi:type="object">Yespo\Cdp\Console\Command\SyncCustomersCommand</item>
+            </argument>
+        </arguments>
+    </type>
     <type name="Yespo\Cdp\Logger\Handler">
         <arguments>
             <argument name="fileName" xsi:type="string">/var/log/yespo_cdp.log</argument>

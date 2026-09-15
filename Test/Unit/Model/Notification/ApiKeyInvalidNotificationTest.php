@@ -16,10 +16,6 @@ use Magento\Framework\UrlInterface;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
-/**
- * Class ApiKeyInvalidNotificationTest
- * @package Yespo\Cdp\Test\Unit\Model\Notification
- */
 class ApiKeyInvalidNotificationTest extends TestCase
 {
     private Config&MockObject $config;

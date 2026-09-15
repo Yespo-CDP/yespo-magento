@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Yespo\Cdp\Controller\Adminhtml\Setup;
 
 use Yespo\Cdp\Exception\ApiException;
+use Yespo\Cdp\Logger\ThrowableFormatter;
 use Yespo\Cdp\Model\Api\ApiClient;
 use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Logging\EventCode;
@@ -162,7 +163,7 @@ class SaveApiKey extends Action implements HttpPostActionInterface
             $this->rollbackTentativeConnection();
             $this->monitoringLogger->logError(
                 EventCode::ADD_API_KEY_FAILED,
-                $e->getMessage(),
+                ThrowableFormatter::describe($e),
                 $this->monitoringLogger->buildData()
             );
             return $result->setData([
@@ -183,6 +184,8 @@ class SaveApiKey extends Action implements HttpPostActionInterface
         $this->configWriter->delete('yespo_cdp/integration/organisation_name', $scope, 0);
         $this->configWriter->delete('yespo_cdp/integration/enabled', $scope, 0);
         $this->configWriter->delete('yespo_cdp/integration/connected_website_id', $scope, 0);
+        $this->configWriter->delete('yespo_cdp/integration/disabled_reason', $scope, 0);
+        $this->configWriter->delete('yespo_cdp_options/advanced/connection_failure_count', $scope, 0);
         $this->reinitableConfig->reinit();
         $this->cacheTypeList->cleanType('config');
     }

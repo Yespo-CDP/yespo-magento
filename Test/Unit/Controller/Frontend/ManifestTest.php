@@ -17,10 +17,6 @@ use Magento\Framework\Controller\ResultFactory;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
-/**
- * Class ManifestTest
- * @package Yespo\Cdp\Test\Unit\Controller\Frontend
- */
 class ManifestTest extends TestCase
 {
     private ResultFactory&MockObject $resultFactory;

@@ -12,10 +12,6 @@ namespace Yespo\Cdp\Test\Unit\Model\Api;
 use Yespo\Cdp\Model\Api\CurlClient;
 use PHPUnit\Framework\TestCase;
 
-/**
- * Class CurlClientTest
- * @package Yespo\Cdp\Test\Unit\Model\Api
- */
 class CurlClientTest extends TestCase
 {
     private CurlClient $client;

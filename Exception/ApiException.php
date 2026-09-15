@@ -8,8 +8,8 @@ declare(strict_types=1);
 namespace Yespo\Cdp\Exception;
 
 /**
- * Thrown for any non-2xx Yespo API response; carries whether the failure is worth retrying
- * (network/5xx/429) or not (4xx other than 401, which is handled separately).
+ * Class ApiException
+ * @package Yespo\Cdp\Exception
  */
 class ApiException extends \RuntimeException
 {

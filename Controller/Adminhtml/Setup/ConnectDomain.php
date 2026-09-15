@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Yespo\Cdp\Controller\Adminhtml\Setup;
 
 use Yespo\Cdp\Exception\ApiException;
+use Yespo\Cdp\Logger\ThrowableFormatter;
 use Yespo\Cdp\Model\Api\ApiClient;
 use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Logging\EventCode;
@@ -56,9 +57,12 @@ class ConnectDomain extends Action implements HttpPostActionInterface
 
     /**
      * @return Json
+     * @throws \Magento\Framework\Exception\SessionException
      */
     public function execute(): Json
     {
+        $this->_session->writeClose();
+
         $result = $this->resultJsonFactory->create();
 
         $websiteId = $this->config->getConnectedWebsiteId();
@@ -137,12 +141,13 @@ class ConnectDomain extends Action implements HttpPostActionInterface
         } catch (\Throwable $e) {
             $this->monitoringLogger->logError(
                 EventCode::INSERT_SITE_SCRIPT_FAILED,
-                $e->getMessage(),
+                ThrowableFormatter::describe($e),
                 $this->monitoringLogger->buildData(['domain' => $domain])
             );
             return $result->setData(['success' => false, 'error' => (string) __('Failed to save site script.')]);
         }
 
+        $this->_session->start();
         $this->messageManager->addWarningMessage(
             (string) __('Please flush the cache (System > Cache Management > Flush Magento Cache, or at least Full Page Cache) so previously cached storefront pages reflect this change.')
         );

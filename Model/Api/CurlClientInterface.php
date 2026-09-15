@@ -8,8 +8,7 @@ declare(strict_types=1);
 namespace Yespo\Cdp\Model\Api;
 
 /**
- * Thin abstraction over the HTTP transport used by Model/Api/HttpClient, so the client can be
- * unit-tested without making real network calls.
+ * interface CurlClientInterface
  */
 interface CurlClientInterface
 {

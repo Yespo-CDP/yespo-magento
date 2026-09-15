@@ -2,6 +2,10 @@
     display: none;
 }
 
+.yespo-row.yespo-hidden {
+    display: none;
+}
+
 .yespo-rows {
     margin: 0 0 16px;
 }
@@ -91,9 +95,44 @@
     }
 }
 
+.yespo-flag {
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: 10px;
+    font-size: 0.78em;
+    font-weight: 600;
+    vertical-align: middle;
+    margin-left: 4px;
+
+    &--enabled {
+        background: #e3f7e9;
+        color: #2eb85c;
+    }
+
+    &--disabled {
+        background: #fdeceb;
+        color: #f55247;
+    }
+}
+
 @keyframes yespo-spin {
     to {
         transform: rotate(360deg);
+    }
+}
+
+.yespo-refresh-options {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+
+    &__status {
+        color: #6d7278;
+        font-size: 0.92em;
+
+        &--error {
+            color: #f55247;
+        }
     }
 }
 
@@ -111,6 +150,16 @@
         font-size: 0.92em;
     }
 
+    &__error {
+        margin: 8px 0 0;
+        color: #f55247;
+        font-size: 0.92em;
+
+        &.is-busy {
+            color: #6d7278;
+        }
+    }
+
     #esputnik-website-id {
         flex: 1 1 200px;
     }
@@ -122,5 +171,45 @@
     #esputnik-connect-btn {
         flex: 0 0 auto;
         white-space: nowrap;
+    }
+}
+
+#yespo_cdp_integration.config {
+    .label {
+        width: 4%;
+    }
+
+    .value {
+        width: 90%;
+    }
+}
+
+.yespo-data-sync {
+    margin-top: 8px;
+    padding-top: 16px;
+    border-top: 1px solid #e3e3e3;
+    box-shadow: 0 -4px 6px -6px rgba(0, 0, 0, 0.15);
+
+    &__stats {
+        border-collapse: collapse;
+        margin-top: 8px;
+
+        th,
+        td {
+            padding: 4px 16px 4px 0;
+            text-align: left;
+        }
+
+        th {
+            font-weight: 600;
+            color: #666;
+        }
+    }
+
+    &__stats-name {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-weight: 600;
     }
 }

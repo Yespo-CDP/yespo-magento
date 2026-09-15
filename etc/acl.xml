@@ -8,6 +8,7 @@
                     <resource id="Yespo_Cdp::config" title="Integration Configuration" sortOrder="10">
                         <resource id="Yespo_Cdp::config_disconnect" title="Disconnect Integration" sortOrder="10"/>
                         <resource id="Yespo_Cdp::config_general" title="Connection Tab" sortOrder="20"/>
+                        <resource id="Yespo_Cdp::yespo_cdp_contacts" title="Contact Sync Tab" sortOrder="25"/>
                         <resource id="Yespo_Cdp::yespo_cdp_web" title="Web Tracking Tab" sortOrder="30"/>
                         <resource id="Yespo_Cdp::yespo_cdp_options" title="System Options Tab" sortOrder="40"/>
                     </resource>

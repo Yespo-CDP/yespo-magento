@@ -25,10 +25,6 @@ use Magento\Store\Model\StoreManagerInterface;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
-/**
- * Class SaveApiKeyTest
- * @package Yespo\Cdp\Test\Unit\Controller\Adminhtml\Setup
- */
 class SaveApiKeyTest extends TestCase
 {
     private JsonFactory&MockObject $resultJsonFactory;
@@ -189,7 +185,7 @@ class SaveApiKeyTest extends TestCase
         $this->apiClient->method('getAccountInfo')->willThrowException(new ApiException('Unauthorized', false, 401));
 
         $deletedPaths = [];
-        $this->configWriter->expects($this->exactly(5))->method('delete')->willReturnCallback(
+        $this->configWriter->expects($this->exactly(7))->method('delete')->willReturnCallback(
             function (string $path) use (&$deletedPaths): void {
                 $deletedPaths[] = $path;
             }
@@ -204,6 +200,8 @@ class SaveApiKeyTest extends TestCase
 
         $this->assertContains('yespo_cdp/integration/api_key', $deletedPaths);
         $this->assertContains('yespo_cdp/integration/connected_website_id', $deletedPaths);
+        $this->assertContains('yespo_cdp/integration/disabled_reason', $deletedPaths);
+        $this->assertContains('yespo_cdp_options/advanced/connection_failure_count', $deletedPaths);
     }
 
     public function testExecuteReturnsGenericErrorAndForwardsRetryableOnOtherApiException(): void
@@ -212,7 +210,7 @@ class SaveApiKeyTest extends TestCase
         $this->request->method('getParam')->with('api_key')->willReturn('bad-key');
         $this->apiClient->method('getAccountInfo')->willThrowException(new ApiException('Server error', true, 500));
 
-        $this->configWriter->expects($this->exactly(5))->method('delete');
+        $this->configWriter->expects($this->exactly(7))->method('delete');
         $json->expects($this->once())->method('setData')->with([
             'success'   => false,
             'error'     => 'API key validation failed. Please check the key and try again.',

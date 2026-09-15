@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Yespo\Cdp\Test\Unit\Model\Setup;
 
 use Yespo\Cdp\Api\ApiClientInterface;
+use Yespo\Cdp\Logger\Logger;
 use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
@@ -18,10 +19,6 @@ use Magento\Framework\App\Config\Storage\WriterInterface;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
-/**
- * Class DomainStatusSyncServiceTest
- * @package Yespo\Cdp\Test\Unit\Model\Setup
- */
 class DomainStatusSyncServiceTest extends TestCase
 {
     private ApiClientInterface&MockObject $apiClient;
@@ -30,6 +27,7 @@ class DomainStatusSyncServiceTest extends TestCase
     private TypeListInterface&MockObject $cacheTypeList;
     private MonitoringLogger&MockObject $monitoringLogger;
     private WebsiteResolver&MockObject $websiteResolver;
+    private Logger&MockObject $logger;
     private DomainStatusSyncService $service;
 
     protected function setUp(): void
@@ -40,6 +38,7 @@ class DomainStatusSyncServiceTest extends TestCase
         $this->cacheTypeList    = $this->createMock(TypeListInterface::class);
         $this->monitoringLogger = $this->createMock(MonitoringLogger::class);
         $this->websiteResolver  = $this->createMock(WebsiteResolver::class);
+        $this->logger           = $this->createMock(Logger::class);
 
         $this->config->method('getConnectedWebsiteId')->willReturn(5);
         $this->websiteResolver->method('getDomain')->with(5)->willReturn('example.com');
@@ -52,7 +51,8 @@ class DomainStatusSyncServiceTest extends TestCase
             $this->configWriter,
             $this->cacheTypeList,
             $this->monitoringLogger,
-            $this->websiteResolver
+            $this->websiteResolver,
+            $this->logger
         );
     }
 
@@ -64,11 +64,12 @@ class DomainStatusSyncServiceTest extends TestCase
         $this->service->sync();
     }
 
-    public function testSkipsEntirelyWhenAlreadyDisabled(): void
+    public function testSkipsEntirelyWhenDisabledForReasonOtherThanInvalidKey(): void
     {
         $this->config = $this->createMock(Config::class);
         $this->config->method('getApiKey')->willReturn('api-key');
         $this->config->method('isEnabled')->willReturn(false);
+        $this->config->method('getDisabledReason')->willReturn(Config::DISABLED_REASON_CONNECTION_FAILURE);
 
         $service = new DomainStatusSyncService(
             $this->apiClient,
@@ -76,7 +77,8 @@ class DomainStatusSyncServiceTest extends TestCase
             $this->configWriter,
             $this->cacheTypeList,
             $this->monitoringLogger,
-            $this->websiteResolver
+            $this->websiteResolver,
+            $this->logger
         );
 
         $this->apiClient->expects($this->never())->method('getAccountInfo');
@@ -85,6 +87,88 @@ class DomainStatusSyncServiceTest extends TestCase
         $this->monitoringLogger->expects($this->never())->method('logInfo');
 
         $service->sync();
+    }
+
+    public function testKeepsProbingSilentlyWhenDisabledByInvalidKeyAndStillFailing(): void
+    {
+        $config = $this->createMock(Config::class);
+        $config->method('getApiKey')->willReturn('api-key');
+        $config->method('isEnabled')->willReturn(false);
+        $config->method('getDisabledReason')->willReturn(Config::DISABLED_REASON_INVALID_KEY);
+        $config->method('getConnectedWebsiteId')->willReturn(5);
+
+        $apiClient = $this->createMock(ApiClientInterface::class);
+        $apiClient->expects($this->once())->method('getAccountInfo')
+            ->willThrowException(new \RuntimeException('Yespo API error: HTTP 401'));
+        $apiClient->expects($this->never())->method('getDomains');
+        $apiClient->expects($this->never())->method('getWebPushDomains');
+
+        $this->monitoringLogger->expects($this->never())->method('logError');
+        $this->monitoringLogger->expects($this->never())->method('logInfo');
+        $this->logger->expects($this->never())->method('info');
+        $this->logger->expects($this->never())->method('error');
+        $this->configWriter->expects($this->never())->method('save');
+
+        $service = new DomainStatusSyncService(
+            $apiClient,
+            $config,
+            $this->configWriter,
+            $this->cacheTypeList,
+            $this->monitoringLogger,
+            $this->websiteResolver,
+            $this->logger
+        );
+
+        $service->sync();
+    }
+
+    public function testAutoReconnectsWhenDisabledByInvalidKeyAndAccountInfoSucceeds(): void
+    {
+        $config = $this->createMock(Config::class);
+        $config->method('getApiKey')->willReturn('api-key');
+        $config->method('isEnabled')->willReturn(false);
+        $config->method('getDisabledReason')->willReturn(Config::DISABLED_REASON_INVALID_KEY);
+        $config->method('getConnectedWebsiteId')->willReturn(5);
+        $config->method('getDomainStatusMissThreshold')->willReturn(3);
+
+        $apiClient = $this->createMock(ApiClientInterface::class);
+        $apiClient->method('getAccountInfo')->willReturn(['orgId' => '1']);
+        $apiClient->method('getDomains')->willReturn([]);
+        $apiClient->method('getWebPushDomains')->willReturn([]);
+
+        $saved = [];
+        $this->configWriter->method('save')->willReturnCallback(
+            function (string $path, string $value) use (&$saved): void {
+                $saved[$path] = $value;
+            }
+        );
+        $deleted = [];
+        $this->configWriter->method('delete')->willReturnCallback(
+            function (string $path) use (&$deleted): void {
+                $deleted[] = $path;
+            }
+        );
+
+        $this->logger->expects($this->once())->method('info')
+            ->with($this->stringContains('re-enabled'));
+        $this->monitoringLogger->expects($this->once())->method('logInfo')
+            ->with(EventCode::SYNC_DOMAIN_STATUS_SUCCESS, $this->anything());
+        $this->monitoringLogger->expects($this->never())->method('logError');
+
+        $service = new DomainStatusSyncService(
+            $apiClient,
+            $config,
+            $this->configWriter,
+            $this->cacheTypeList,
+            $this->monitoringLogger,
+            $this->websiteResolver,
+            $this->logger
+        );
+
+        $service->sync();
+
+        $this->assertSame('1', $saved['yespo_cdp/integration/enabled'] ?? null);
+        $this->assertContains('yespo_cdp/integration/disabled_reason', $deleted);
     }
 
     public function testLogsFailureOnceWhenAccountInfoFailsAndSkipsDomainReconciliation(): void
@@ -99,7 +183,8 @@ class DomainStatusSyncServiceTest extends TestCase
             $this->configWriter,
             $this->cacheTypeList,
             $this->monitoringLogger,
-            $this->websiteResolver
+            $this->websiteResolver,
+            $this->logger
         );
 
         $this->apiClient->expects($this->never())->method('getDomains');
@@ -177,7 +262,8 @@ class DomainStatusSyncServiceTest extends TestCase
             $this->configWriter,
             $this->cacheTypeList,
             $this->monitoringLogger,
-            $this->websiteResolver
+            $this->websiteResolver,
+            $this->logger
         );
 
         $this->monitoringLogger->expects($this->once())->method('logError')
@@ -185,6 +271,76 @@ class DomainStatusSyncServiceTest extends TestCase
         $this->apiClient->expects($this->never())->method('getDomains');
 
         $service->sync();
+    }
+
+    public function testDoesNotFlipDomainRegisteredOffOnFirstMissBelowThreshold(): void
+    {
+        $this->config->method('getApiKey')->willReturn('api-key');
+        $this->config->method('isDomainRegistered')->willReturn(true);
+        $this->config->method('isWebPushDomainRegistered')->willReturn(true);
+        $this->config->method('getDomainStatusMissThreshold')->willReturn(3);
+        $this->config->method('getDomainRegisteredMissCount')->willReturn(0);
+        $this->apiClient->method('getDomains')->willReturn([]);
+        $this->apiClient->method('getWebPushDomains')->willReturn([['domain' => 'example.com']]);
+
+        $saved = [];
+        $deleted = [];
+        $this->configWriter->method('save')->willReturnCallback(function ($path, $value) use (&$saved) {
+            $saved[$path] = $value;
+        });
+        $this->configWriter->method('delete')->willReturnCallback(function ($path) use (&$deleted) {
+            $deleted[] = $path;
+        });
+        $this->monitoringLogger->expects($this->never())->method('logInfo');
+
+        $this->service->sync();
+
+        $this->assertSame('1', $saved['yespo_cdp_options/advanced/domain_registered_miss_count'] ?? null);
+        $this->assertNotContains('yespo_cdp/integration/domain_registered', $deleted);
+    }
+
+    public function testFlipsDomainRegisteredOffOnceMissThresholdReached(): void
+    {
+        $this->config->method('getApiKey')->willReturn('api-key');
+        $this->config->method('isDomainRegistered')->willReturn(true);
+        $this->config->method('isWebPushDomainRegistered')->willReturn(true);
+        $this->config->method('getDomainStatusMissThreshold')->willReturn(3);
+        $this->config->method('getDomainRegisteredMissCount')->willReturn(2);
+        $this->apiClient->method('getDomains')->willReturn([]);
+        $this->apiClient->method('getWebPushDomains')->willReturn([['domain' => 'example.com']]);
+
+        $deleted = [];
+        $this->configWriter->method('delete')->willReturnCallback(function ($path) use (&$deleted) {
+            $deleted[] = $path;
+        });
+        $this->monitoringLogger->expects($this->once())->method('logInfo')
+            ->with(EventCode::SYNC_DOMAIN_STATUS_SUCCESS, $this->anything());
+
+        $this->service->sync();
+
+        $this->assertContains('yespo_cdp/integration/domain_registered', $deleted);
+        $this->assertContains('yespo_cdp_options/advanced/domain_registered_miss_count', $deleted);
+    }
+
+    public function testResetsMissCountWhenDomainFoundAgainAfterAMissStreak(): void
+    {
+        $this->config->method('getApiKey')->willReturn('api-key');
+        $this->config->method('isDomainRegistered')->willReturn(true);
+        $this->config->method('isWebPushDomainRegistered')->willReturn(true);
+        $this->config->method('getDomainStatusMissThreshold')->willReturn(3);
+        $this->config->method('getDomainRegisteredMissCount')->willReturn(2);
+        $this->apiClient->method('getDomains')->willReturn([['domain' => 'example.com']]);
+        $this->apiClient->method('getWebPushDomains')->willReturn([['domain' => 'example.com']]);
+
+        $deleted = [];
+        $this->configWriter->method('delete')->willReturnCallback(function ($path) use (&$deleted) {
+            $deleted[] = $path;
+        });
+        $this->monitoringLogger->expects($this->never())->method('logInfo');
+
+        $this->service->sync();
+
+        $this->assertContains('yespo_cdp_options/advanced/domain_registered_miss_count', $deleted);
     }
 
     public function testLogsAndSkipsWhenResolvedDomainIsEmpty(): void
@@ -199,7 +355,8 @@ class DomainStatusSyncServiceTest extends TestCase
             $this->configWriter,
             $this->cacheTypeList,
             $this->monitoringLogger,
-            $websiteResolver
+            $websiteResolver,
+            $this->logger
         );
 
         $this->monitoringLogger->expects($this->once())->method('logError')

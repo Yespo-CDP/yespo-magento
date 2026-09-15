@@ -4,6 +4,29 @@ All notable changes to `Yespo_Cdp` are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.1.0] - 2026-09-01
+
+Etap 2 scope: Contact Sync. Order Sync remains a separate, later stage.
+
+### Added
+
+* **Contact Sync block** on the existing onboarding page (Connection tab, shown once connected) -
+  a "Sync now" button and a live Total/Synchronized/Successful/Failed stats table. Never a
+  separate admin page: this module doesn't have, and won't have, a standalone Sync Log or Import
+  Sessions grid.
+* **Real-time contact sync** - a new customer registration or an update to an existing one (when
+  enabled) is queued and pushed to Yespo asynchronously, so it never blocks the storefront
+  request.
+
+### Known limitations
+
+* Yespo's bulk import status has no per-contact failure detail, only an aggregate count - a
+  partially failed "Sync now" run can only be retried in full (safe, since Yespo dedupes by
+  external customer ID), not row-by-row.
+* A customer base larger than one bulk-import batch: only the last submitted batch's session is
+  tracked for the stats table; earlier batches are fire-and-forget, each individually reported to
+  the monitoring endpoint on failure.
+
 ## [1.0.0] - 2026-08-14
 
 Initial release. Etap 1 scope: onboarding, Web Tracking, and Web Push. Contact Sync, Order Sync,

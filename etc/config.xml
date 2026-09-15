@@ -23,8 +23,13 @@
                 <rate_limit_event_v3>350</rate_limit_event_v3>
                 <rate_limit_tracker>50</rate_limit_tracker>
                 <connection_failure_threshold>5</connection_failure_threshold>
-                <options_cache_lifetime>3600</options_cache_lifetime>
             </advanced>
+            <contacts_advanced>
+                <options_cache_lifetime>3600</options_cache_lifetime>
+                <contact_retry_max_attempts>5</contact_retry_max_attempts>
+                <contact_retry_interval_minutes>2</contact_retry_interval_minutes>
+                <bulk_session_ttl_hours>48</bulk_session_ttl_hours>
+            </contacts_advanced>
         </yespo_cdp_options>
         <yespo_cdp_web>
             <pwa>
@@ -33,5 +38,14 @@
                 <background_color>#ffffff</background_color>
             </pwa>
         </yespo_cdp_web>
+        <yespo_cdp_contacts>
+            <sync>
+                <sync_phone_enabled>1</sync_phone_enabled>
+                <sync_address_enabled>1</sync_address_enabled>
+                <address_type>billing</address_type>
+                <sync_on_update>1</sync_on_update>
+                <contact_delete_mode>1</contact_delete_mode>
+            </sync>
+        </yespo_cdp_contacts>
     </default>
 </config>

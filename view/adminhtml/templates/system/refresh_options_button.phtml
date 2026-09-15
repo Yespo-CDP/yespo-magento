@@ -1,0 +1,22 @@
+<?php
+/**
+ * Copyright © Yespo CDP. All rights reserved.
+ * @var \Yespo\Cdp\Block\Adminhtml\Form\Field\RefreshOptionsButton $block
+ * @var \Magento\Framework\Escaper $escaper
+ */
+?>
+<div class="yespo-refresh-options" id="yespo-refresh-options"
+     data-refresh-url="<?= $escaper->escapeHtmlAttr($block->getRefreshOptionsUrl()) ?>">
+    <button id="yespo-refresh-options-btn" class="action-secondary" type="button">
+        <?= $escaper->escapeHtml(__('Refresh from Yespo')) ?>
+    </button>
+    <span class="yespo-refresh-options__status" id="yespo-refresh-options-status"></span>
+</div>
+
+<script type="text/x-magento-init">
+{
+    "#yespo-refresh-options": {
+        "Yespo_Cdp/js/refresh-options": {}
+    }
+}
+</script>

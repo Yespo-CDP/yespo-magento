@@ -115,13 +115,77 @@ class ApiClient implements ApiClientInterface
     }
 
     /**
-     * @param string $domain
-     * @return void
+     * @param array<string, mixed> $data
+     * @return array<string, mixed>
      * @throws ApiException
      */
-    public function deleteWebPushDomain(string $domain): void
+    public function addOrUpdateContact(array $data): array
     {
-        $this->httpClient->delete('/api/v1/site/webpush/domains', ['domain' => $domain]);
+        return $this->httpClient->post('/api/v1/contact', $data);
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     * @return array<string, mixed>
+     * @throws ApiException
+     */
+    public function contactsBulkUpdate(array $payload): array
+    {
+        return $this->httpClient->post('/api/v1/contacts', $payload);
+    }
+
+    /**
+     * @param string $sessionId
+     * @return array<string, mixed>
+     * @throws ApiException
+     */
+    public function getImportSessionStatus(string $sessionId): array
+    {
+        return (array) $this->httpClient->get('/api/v1/importstatus/' . $sessionId);
+    }
+
+    /**
+     * @param string $externalCustomerId
+     * @param bool $erase
+     * @return array<string, mixed>
+     * @throws ApiException
+     */
+    public function deleteContactByExternalId(string $externalCustomerId, bool $erase = true): array
+    {
+        $params = ['externalCustomerId' => $externalCustomerId];
+        if ($erase) {
+            $params['erase'] = 'true';
+        }
+
+        $result = $this->httpClient->delete('/api/v1/contact', $params, true);
+
+        return is_array($result) ? $result : [];
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     * @throws ApiException
+     */
+    public function getAdditionalFields(): array
+    {
+        $result = $this->httpClient->get('/api/v1/additionalfields');
+        return is_array($result) ? array_values($result) : [];
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     * @throws ApiException
+     */
+    public function getGroups(): array
+    {
+        $result = $this->httpClient->get('/api/v1/groups');
+        if (!is_array($result)) {
+            return [];
+        }
+        if (isset($result['id']) || isset($result['name'])) {
+            $result = [$result];
+        }
+        return array_values($result);
     }
 
     /**

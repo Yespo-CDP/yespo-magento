@@ -1,0 +1,97 @@
+<?php
+/**
+ * Copyright © Yespo CDP. All rights reserved.
+ */
+
+declare(strict_types=1);
+
+namespace Yespo\Cdp\Controller\Adminhtml\Setup;
+
+use Yespo\Cdp\Logger\ThrowableFormatter;
+use Yespo\Cdp\Model\Contact\DataSyncState;
+use Yespo\Cdp\Model\Logging\EventCode;
+use Yespo\Cdp\Model\Logging\MonitoringLogger;
+use Magento\Backend\App\Action;
+use Magento\Backend\App\Action\Context;
+use Magento\Framework\App\Action\HttpPostActionInterface;
+use Magento\Framework\Controller\Result\Json;
+use Magento\Framework\Controller\Result\JsonFactory;
+use Magento\Framework\Lock\LockManagerInterface;
+
+/**
+ * Class DisableDataSync
+ * @package Yespo\Cdp\Controller\Adminhtml\Setup
+ */
+class DisableDataSync extends Action implements HttpPostActionInterface
+{
+    public const ADMIN_RESOURCE = 'Yespo_Cdp::config_general';
+
+    private const LOCK_NAME    = 'yespo_cdp_data_sync';
+    private const LOCK_TIMEOUT = 10;
+
+    /**
+     * DisableDataSync constructor.
+     * @param Context $context
+     * @param JsonFactory $resultJsonFactory
+     * @param DataSyncState $dataSyncState
+     * @param MonitoringLogger $monitoringLogger
+     * @param LockManagerInterface $lockManager
+     */
+    public function __construct(
+        Context $context,
+        private readonly JsonFactory $resultJsonFactory,
+        private readonly DataSyncState $dataSyncState,
+        private readonly MonitoringLogger $monitoringLogger,
+        private readonly LockManagerInterface $lockManager
+    ) {
+        parent::__construct($context);
+    }
+
+    /**
+     * @return Json
+     */
+    public function execute(): Json
+    {
+        $this->_session->writeClose();
+
+        $result = $this->resultJsonFactory->create();
+
+        if (!$this->lockManager->lock(self::LOCK_NAME, self::LOCK_TIMEOUT)) {
+            return $result->setData([
+                'success' => false,
+                'error'   => (string) __('Data sync is already being updated. Please refresh the page in a moment.'),
+            ]);
+        }
+
+        try {
+            $this->dataSyncState->save(['data_sync_enabled' => false]);
+            $this->dataSyncState->startNewRun();
+            $this->monitoringLogger->logInfo(
+                EventCode::DATA_SYNC_DISABLED,
+                $this->monitoringLogger->buildData()
+            );
+        } catch (\Throwable $e) {
+            $this->monitoringLogger->logError(
+                EventCode::DATA_SYNC_FAILED,
+                ThrowableFormatter::describe($e),
+                $this->monitoringLogger->buildData()
+            );
+            return $result->setData([
+                'success' => false,
+                'error'   => (string) __('Could not disable Data sync. Please try again.'),
+            ]);
+        } finally {
+            $this->lockManager->unlock(self::LOCK_NAME);
+        }
+
+        return $result->setData(array_merge(['success' => true], $this->dataSyncState->getSnapshot()));
+    }
+
+    /**
+     * @return bool
+     */
+    protected function _isAllowed(): bool
+    {
+        return $this->_authorization->isAllowed(self::ADMIN_RESOURCE);
+    }
+}

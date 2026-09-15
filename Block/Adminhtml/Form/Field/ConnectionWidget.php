@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Yespo\Cdp\Block\Adminhtml\Form\Field;
 
 use Yespo\Cdp\Model\Config;
+use Yespo\Cdp\Model\Contact\DataSyncState;
 use Yespo\Cdp\Model\WebsiteResolver;
 use Magento\Backend\Block\Template\Context;
 use Magento\Config\Block\System\Config\Form\Field as BaseField;
@@ -26,6 +27,7 @@ class ConnectionWidget extends BaseField
      * @param Config $config
      * @param WebsiteResolver $websiteResolver
      * @param StoreManagerInterface $storeManager
+     * @param DataSyncState $dataSyncState
      * @param array $data
      */
     public function __construct(
@@ -33,6 +35,7 @@ class ConnectionWidget extends BaseField
         private readonly Config $config,
         private readonly WebsiteResolver $websiteResolver,
         private readonly StoreManagerInterface $storeManager,
+        private readonly DataSyncState $dataSyncState,
         array $data = []
     ) {
         parent::__construct($context, $data);
@@ -191,6 +194,106 @@ class ConnectionWidget extends BaseField
     {
         $websiteId = $this->config->getConnectedWebsiteId();
         return $websiteId !== null ? $this->websiteResolver->getWebsiteName($websiteId) : '';
+    }
+
+    /**
+     * @return array{dataSyncEnabled: bool, sectionState: string, contactsRowState: string,
+     *     total: int, synchronized: int, successCount: int, failed: int, importComplete: bool,
+     *     errorType: string}
+     */
+    public function getDataSyncSnapshot(): array
+    {
+        return $this->dataSyncState->getSnapshot();
+    }
+
+    /**
+     * @param string $state one of {@see Config::DATA_SYNC_STATE_LOADING}/_SUCCESS/_ERROR, or '' for
+     *     the hidden default icon
+     * @return array{class: string, symbol: string}
+     */
+    public function getDataSyncIconRender(string $state): array
+    {
+        return match ($state) {
+            Config::DATA_SYNC_STATE_SUCCESS => ['class' => 'yespo-row__icon--success', 'symbol' => '&#10003;'],
+            Config::DATA_SYNC_STATE_ERROR   => ['class' => 'yespo-row__icon--error', 'symbol' => '!'],
+            Config::DATA_SYNC_STATE_LOADING => ['class' => 'yespo-row__icon--loading', 'symbol' => ''],
+            default                          => ['class' => 'yespo-hidden', 'symbol' => ''],
+        };
+    }
+
+    /**
+     * @return bool
+     */
+    public function isDataSyncSectionError(): bool
+    {
+        $snapshot = $this->getDataSyncSnapshot();
+        return $snapshot['dataSyncEnabled'] && $snapshot['sectionState'] === Config::DATA_SYNC_STATE_ERROR;
+    }
+
+    /**
+     * @return bool
+     */
+    public function isDataSyncSectionSuccess(): bool
+    {
+        $snapshot = $this->getDataSyncSnapshot();
+        return $snapshot['dataSyncEnabled'] && $snapshot['sectionState'] === Config::DATA_SYNC_STATE_SUCCESS;
+    }
+
+    /**
+     * @return bool
+     */
+    public function isDataSyncInvalidKeyError(): bool
+    {
+        return $this->getDataSyncSnapshot()['errorType'] === Config::CONTACTS_ERROR_TYPE_INVALID_KEY;
+    }
+
+    /**
+     * @return string
+     */
+    public function getDataSyncErrorText(): string
+    {
+        if ($this->isDataSyncInvalidKeyError()) {
+            return (string) __(
+                'Invalid API key. Deactivate the module and try again using a valid API key with Full '
+                . 'access permissions. The configuration will restart, but any data already transferred '
+                . 'will not be lost.'
+            );
+        }
+        return (string) __(
+            'Unable to load contacts and orders. Try again. If the problem persists, contact support.'
+        );
+    }
+
+    /**
+     * @return string
+     */
+    public function getEnableDataSyncUrl(): string
+    {
+        return $this->getUrl('yespo/setup/enableDataSync');
+    }
+
+    /**
+     * @return string
+     */
+    public function getDisableDataSyncUrl(): string
+    {
+        return $this->getUrl('yespo/setup/disableDataSync');
+    }
+
+    /**
+     * @return string
+     */
+    public function getDataSyncStatusUrl(): string
+    {
+        return $this->getUrl('yespo/setup/dataSyncStatus');
+    }
+
+    /**
+     * @return string
+     */
+    public function getRetryDataSyncUrl(): string
+    {
+        return $this->getUrl('yespo/setup/retryDataSync');
     }
 
     /**

@@ -43,8 +43,9 @@ class UninstallTest extends TestCase
         $this->setup->method('endSetup')->willReturnCallback(function () use (&$callOrder): void {
             $callOrder[] = 'endSetup';
         });
-        $this->disconnectService->method('reset')->willReturnCallback(function () use (&$callOrder): void {
+        $this->disconnectService->method('reset')->willReturnCallback(function () use (&$callOrder): array {
             $callOrder[] = 'reset';
+            return [];
         });
 
         $this->uninstall->uninstall($this->setup, $this->context);

@@ -57,6 +57,16 @@ class Writer
 
     /**
      * @param int $websiteId
+     * @return bool
+     * @throws FileSystemException
+     */
+    public function exists(int $websiteId): bool
+    {
+        return $this->filesystem->getDirectoryWrite(DirectoryList::PUB)->isFile($this->fileName($websiteId));
+    }
+
+    /**
+     * @param int $websiteId
      * @return string
      */
     public function fileName(int $websiteId): string

@@ -10,10 +10,6 @@ namespace Yespo\Cdp\Test\Unit\Model\Api;
 use Yespo\Cdp\Model\Api\RateLimiter;
 use PHPUnit\Framework\TestCase;
 
-/**
- * Class RateLimiterTest
- * @package Yespo\Cdp\Test\Unit\Model\Api
- */
 class RateLimiterTest extends TestCase
 {
     public function testFirstCallInABucketDoesNotSleep(): void
