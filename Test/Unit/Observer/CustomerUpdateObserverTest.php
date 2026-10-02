@@ -134,7 +134,7 @@ class CustomerUpdateObserverTest extends TestCase
         $this->config->method('isEnabled')->willReturn(true);
         $this->config->method('isDataSyncEnabled')->willReturn(false);
         $this->config->method('isSyncOnUpdateEnabled')->willReturn(true);
-        $this->config->method('isContactsImportComplete')->willReturn(false);
+        $this->config->method('isOrdersImportComplete')->willReturn(false);
         $this->websiteScopeValidator->method('isWebsiteAllowed')->willReturn(true);
         $this->publisher->expects($this->never())->method('publish');
         $this->pendingResyncTracker->expects($this->once())->method('record')->with(107);
@@ -150,7 +150,7 @@ class CustomerUpdateObserverTest extends TestCase
         $this->config->method('isEnabled')->willReturn(true);
         $this->config->method('isDataSyncEnabled')->willReturn(false);
         $this->config->method('isSyncOnUpdateEnabled')->willReturn(true);
-        $this->config->method('isContactsImportComplete')->willReturn(true);
+        $this->config->method('isOrdersImportComplete')->willReturn(true);
         $this->websiteScopeValidator->method('isWebsiteAllowed')->willReturn(true);
         $this->publisher->expects($this->never())->method('publish');
         $this->pendingResyncTracker->expects($this->never())->method('record');

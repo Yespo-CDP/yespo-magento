@@ -4,6 +4,91 @@ All notable changes to `Yespo_Cdp` are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [1.2.0] - 2026-10-01
+
+Etap 3 scope: Order Sync - plus a round of Contact Sync (Etap 2) hardening from the Yespo team's
+test-server feedback.
+
+### Added
+
+* **Order Sync** - a single `sales_order_save_after` observer queues every order create/update
+  (storefront *and* admin-created) and pushes it to Yespo asynchronously via `POST /api/v1/orders`.
+  Unlike the contact import this endpoint answers synchronously (`failedOrders` in the 200 body),
+  so orders need no import-status polling.
+* **Button-triggered historical order import**, batched to Yespo's per-request cap (1000 orders).
+  It runs automatically once the contact import has fully completed - contacts first, then orders,
+  then the Data sync block reports "success". `yespo.order.sync` / `yespo.order.bulk_batch` queue
+  topics; a new `yespo_cdp_pending_order_resync` table records orders changed while Data sync was
+  paused so they replay on re-enable.
+* **`bin/magento yespo:sync:orders [--batch-size=N] [--from-date=Y-m-d]`** - the same bulk import
+  as the automatic post-contacts run.
+* **Order Sync configuration tab** (Stores > Configuration > Yespo CDP > Order Sync) - a
+  merchant-editable Magento-status > Yespo-status mapping grid
+  (`INITIALIZED` / `IN_PROGRESS` / `DELIVERED` / `CANCELLED` / `ABANDONED_SHOPPING_CART`) with
+  built-in defaults (pending/pending_payment/holded/payment_review > Initialized, processing >
+  In Progress, complete/closed > Delivered, canceled/fraud > Cancelled) so Enable works before
+  the tab is ever visited. The grid becomes read-only once Data sync is enabled - disable, edit,
+  re-enable to change it.
+* **Full order payload** - `externalOrderId` = order increment ID (customer-facing number),
+  `externalItemId` = numeric product ID, per-item `category` (required by Yespo), `url` and
+  `imageUrl`; a configurable line collapses to the purchased child simple's ID (no parent row), a
+  bundle expands to its child simple lines; custom-option and bundle-selection text is sent in both
+  `items[].description` and an order-level `additionalInfo.options` rollup; plus `statusDescription`
+  (the Magento status label), `shipping`, `discount`, `taxes`, and a one-line `deliveryAddress`.
+  Guest orders carry no `externalCustomerId` - Yespo links them by email/phone.
+* **Config-driven retry schedule shared by contacts and orders** (System Options > Advanced > Retry
+  Handling) - bulk import retries after 1 > 5 > 10 min, a real-time single record after
+  1 > 2 > 5 min, up to 5 attempts, on HTTP **429 and 5xx**; once attempts are exhausted the Data
+  sync row goes to error with a "Try again" button.
+* **Monitoring-log event codes for the sync lifecycle** - `SEND_CONTACT_*`, `SEND_CONTACTS_BULK_*`,
+  `DELETE_CONTACT_*`, `DATA_SYNC_ENABLED` / `DATA_SYNC_DISABLED` / `DATA_SYNC_FAILED`,
+  `SEND_ORDER_*`, `SEND_ORDERS_BULK_*`.
+
+### Changed
+
+* **Bulk-import retry moved off the in-process `sleep()` loop** onto a deferred `RetryQueue` plus
+  the per-minute retry cron. `yespo_cdp_retry_contact_sync` cadence `*/2 * * * *` > `* * * * *`
+  (relabelled "Retry Contact/Order Sync") so the 1-minute first retry is actually honoured.
+* **Disable / Enable of Data sync is fully idempotent and resumes per entity** - contacts and
+  orders each track their own completion; a change made while sync was paused replays on re-enable
+  even when only one of the two imports had finished. The disable-confirmation dialog now promises
+  a full re-export only when *both* imports were complete.
+* **Dropped the standalone "Address Book" setting** and its legacy `/addressbooks` API call.
+* Stopped sending `marketId` on the contact payload.
+* Disconnect / uninstall now also purges `yespo_cdp_pending_order_resync` alongside the contact
+  retry / pending-resync / pending-delete tables. Business data already sent to Yespo is still
+  never touched.
+* The **Disconnect** action uses Magento's standard confirmation modal.
+
+### Fixed
+
+* **Order Sync P0** - `OrderMapper` never sent `item.category`, so `POST /api/v1/orders` rejected
+  *every* order with `400 item.category must be specified`.
+* **Onboarding no longer reports success on a real failure** - the Web-tracking row shows
+  "configured" only when the site script was actually retrieved *and* saved; "Try again" re-runs
+  only the failed call instead of re-POSTing an already-registered domain.
+* Onboarding widget error and success messages are now visually distinct.
+* `yespo:sync:customers` reports the full total and resolves `last_bulk_status` correctly.
+* Stale queue consumers are recycled, and abandoned bulk-import batches self-heal, instead of
+  spamming `HTTP 404 … importstatus … Cannot find import session status` after a reconnect.
+* Raw-response API calls no longer force `Accept: text/plain` (they send `Accept: */*`).
+* **Silent invalid-key probe with cron self-recovery** - a key revoked directly in the Yespo panel
+  is caught by the status-sync cron on its own.
+* Disconnect verifies its cleanup actually completed before reporting success.
+* Richer error detail in the local log - transport errors, invalid-JSON response bodies, and
+  non-`ApiException` throwables are all now captured with context.
+* Initial key-validation errors render under the form fields; Web tracking / Web push rows are
+  revealed only after the key validates.
+
+### Known limitations
+
+* The on-site Web Tracking script is expected to emit the *configurable* product ID for a
+  configurable purchase, while Order Sync sends the child *simple*'s ID - so "one product key
+  everywhere" is not yet guaranteed for configurables. To be revisited when storefront event
+  tracking (a later stage) lands.
+* The bulk / real-time retry intervals (1/5/10 and 1/2/5 min) follow the integration ТЗ literally;
+  they are not independently validated against Yespo's actual `Retry-After` behaviour.
+
 ## [1.1.0] - 2026-09-01
 
 Etap 2 scope: Contact Sync. Order Sync remains a separate, later stage.
@@ -17,6 +102,28 @@ Etap 2 scope: Contact Sync. Order Sync remains a separate, later stage.
 * **Real-time contact sync** - a new customer registration or an update to an existing one (when
   enabled) is queued and pushed to Yespo asynchronously, so it never blocks the storefront
   request.
+* **Contact delete handling** - on customer delete, either a recoverable "manual" delete or a
+  permanent GDPR erase (anonymizes linked orders), selectable per store; off by default.
+* **Button-triggered bulk import** of the existing customer base, batched to stay within Yespo's
+  per-request limits. No local Total/Synced/Failed bookkeeping - the stats table polls Yespo's own
+  `GET /api/v1/importstatus/{sessionId}` directly.
+* **`bin/magento yespo:sync:customers [--batch-size=N]`** and an optional nightly cron (off by
+  default) run the exact same bulk import as the "Sync now" button.
+* **Frequent, capped real-time retry** - a failed real-time sync/delete retries on a short fixed
+  interval (not the earlier long exponential backoff); once attempts are exhausted the internal
+  retry row is deleted (never kept as a permanent log) and the failure is reported to Yespo's own
+  monitoring endpoint, the same mechanism already used for onboarding steps.
+* **New "Contact Sync" configuration tab** - address book, phone/address sync toggles, delete
+  mode, sync-on-update, retry tuning, and the retry cron's schedule. Address Book, Custom Field
+  IDs, Subscription Groups, and the Phone Attribute are live dropdowns populated from Yespo (not
+  free-text), cached to avoid a live API call on every config page render.
+* **Contact Fields Mapping** - an explicit allowlist pairing a Magento customer attribute with a
+  numeric Yespo custom field ID, with type-aware value formatting (a field Yespo defines as `date`
+  gets a date-only value, `datetime` gets a full timestamp, regardless of what the Magento
+  attribute itself looks like).
+* **Disconnect fully covers Contact Sync** - the existing "Disable integration" action now also
+  purges the Contact Sync config prefix and the internal retry queue table; business data already
+  sent to Yespo is still never touched.
 
 ### Known limitations
 

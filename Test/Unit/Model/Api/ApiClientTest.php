@@ -104,6 +104,43 @@ class ApiClientTest extends TestCase
         $this->apiClient->enableWebPushDomain($data);
     }
 
+    /**
+     * A genuine ownership conflict comes back as a real HTTP error status - rethrow it.
+     *
+     * @return void
+     */
+    public function testEnableWebPushDomainRethrowsAnotherOrganizationConflict(): void
+    {
+        $data = ['domain' => 'example.com', 'serviceWorkerName' => 'push-yespo-sw.js'];
+        $this->httpClient->expects($this->once())->method('post')
+            ->with('/api/v1/site/webpush/domain', $data)
+            ->willThrowException(new ApiException('Yespo API error: HTTP 400', false, 400));
+        $this->httpClient->method('getLastResponseBody')
+            ->willReturn('Domain is already in use by another organization');
+
+        $this->expectException(ApiException::class);
+        $this->apiClient->enableWebPushDomain($data);
+    }
+
+    /**
+     * Belt-and-braces: even if the conflict were returned as HTTP 2xx text, the wording marks
+     * it as another organization's domain and must not be normalized to success.
+     *
+     * @return void
+     */
+    public function testEnableWebPushDomainDoesNotNormalizeForeignOrgTextOnHttp200(): void
+    {
+        $data = ['domain' => 'example.com', 'serviceWorkerName' => 'push-yespo-sw.js'];
+        $this->httpClient->expects($this->once())->method('post')
+            ->with('/api/v1/site/webpush/domain', $data)
+            ->willThrowException(new ApiException('Yespo API returned invalid JSON', true, 200));
+        $this->httpClient->method('getLastResponseBody')
+            ->willReturn('Domain already registered in another organisation');
+
+        $this->expectException(ApiException::class);
+        $this->apiClient->enableWebPushDomain($data);
+    }
+
     public function testGetWebPushScriptPassesDomainAsParam(): void
     {
         $this->httpClient->expects($this->once())->method('get')

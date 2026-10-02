@@ -289,7 +289,7 @@ class ContactBulkBatchConsumerTest extends TestCase
             ->willThrowException(new ApiException('Rate limited', true, 429));
 
         $this->retryQueue->expects($this->once())->method('createFirstFailure')
-            ->with('yespo.contact.bulk_batch', ['batch' => 1], 5);
+            ->with('yespo.contact.bulk_batch', ['batch' => 1], \Yespo\Cdp\Model\Queue\RetryQueue::PROFILE_BULK);
         $this->retryQueue->expects($this->never())->method('recordAttemptFailure');
         $this->dataSyncState->expects($this->never())->method('save');
         $this->bulkSessionTracker->expects($this->never())->method('create');
@@ -322,7 +322,7 @@ class ContactBulkBatchConsumerTest extends TestCase
         $this->apiClient->expects($this->once())->method('contactsBulkUpdate')
             ->willThrowException(new ApiException('Server error', true, 503));
         $this->retryQueue->expects($this->once())->method('recordAttemptFailure')
-            ->with(42, EventCode::SEND_CONTACTS_BULK_FAILED, 'Server error', ['batch' => 1, 'count' => 1], 15)
+            ->with(42, EventCode::SEND_CONTACTS_BULK_FAILED, 'Server error', ['batch' => 1, 'count' => 1], \Yespo\Cdp\Model\Queue\RetryQueue::PROFILE_BULK)
             ->willReturn(false);
 
         $this->dataSyncState->expects($this->never())->method('save');
@@ -364,7 +364,7 @@ class ContactBulkBatchConsumerTest extends TestCase
             ->willReturn('{"errors":["some contact was rejected"]}');
 
         $this->retryQueue->expects($this->once())->method('createFirstFailure')
-            ->with('yespo.contact.bulk_batch', ['batch' => 1], 5);
+            ->with('yespo.contact.bulk_batch', ['batch' => 1], \Yespo\Cdp\Model\Queue\RetryQueue::PROFILE_BULK);
         $this->dataSyncState->expects($this->never())->method('save');
 
         $this->consumer->processBatch('{"batch":1}');

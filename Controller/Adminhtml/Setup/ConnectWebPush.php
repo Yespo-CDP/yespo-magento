@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Yespo\Cdp\Controller\Adminhtml\Setup;
 
+use Magento\Framework\Exception\SessionException;
 use Yespo\Cdp\Exception\ApiException;
 use Yespo\Cdp\Logger\ThrowableFormatter;
 use Yespo\Cdp\Model\Api\ApiClient;
@@ -60,6 +61,7 @@ class ConnectWebPush extends Action implements HttpPostActionInterface
 
     /**
      * @return Json
+     * @throws SessionException
      */
     public function execute(): Json
     {
@@ -87,33 +89,37 @@ class ConnectWebPush extends Action implements HttpPostActionInterface
             'serviceWorkerScope' => '/',
         ];
 
-        try {
-            $response = $this->apiClient->enableWebPushDomain($requestBody);
-            $errors = (array) ($response['errors'] ?? []);
-            if ($errors !== []) {
-                throw new ApiException((string) ($errors[0]['message'] ?? 'Unknown'), false);
+        if (!$this->config->isWebPushDomainCreated()) {
+            try {
+                $response = $this->apiClient->enableWebPushDomain($requestBody);
+                $errors = (array) ($response['errors'] ?? []);
+                if ($errors !== []) {
+                    throw new ApiException((string) ($errors[0]['message'] ?? 'Unknown'), false);
+                }
+                $this->configWriter->save('yespo_cdp/integration/webpush_domain_created', '1', ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
+                $this->cacheTypeList->cleanType('config');
+                $this->monitoringLogger->logInfo(
+                    EventCode::ADD_WEB_PUSH_DOMAIN_SUCCESS,
+                    $this->monitoringLogger->buildData([
+                        'domain'       => $domain,
+                        'requestBody'  => $requestBody,
+                        'responseBody' => $response,
+                        'statusCode'   => $this->apiClient->getLastStatusText(),
+                    ])
+                );
+            } catch (ApiException $e) {
+                $this->monitoringLogger->logError(
+                    EventCode::ADD_WEB_PUSH_DOMAIN_FAILED,
+                    $e->getMessage(),
+                    $this->monitoringLogger->buildData([
+                        'domain'       => $domain,
+                        'requestBody'  => $requestBody,
+                        'responseBody' => $this->apiClient->getLastResponseBodyDecoded(),
+                        'statusCode'   => $this->apiClient->getLastStatusText(),
+                    ])
+                );
+                return $result->setData($this->buildFailureResponse($e, 'Web Push domain registration failed.'));
             }
-            $this->monitoringLogger->logInfo(
-                EventCode::ADD_WEB_PUSH_DOMAIN_SUCCESS,
-                $this->monitoringLogger->buildData([
-                    'domain'       => $domain,
-                    'requestBody'  => $requestBody,
-                    'responseBody' => $response,
-                    'statusCode'   => $this->apiClient->getLastStatusText(),
-                ])
-            );
-        } catch (ApiException $e) {
-            $this->monitoringLogger->logError(
-                EventCode::ADD_WEB_PUSH_DOMAIN_FAILED,
-                $e->getMessage(),
-                $this->monitoringLogger->buildData([
-                    'domain'       => $domain,
-                    'requestBody'  => $requestBody,
-                    'responseBody' => $this->apiClient->getLastResponseBodyDecoded(),
-                    'statusCode'   => $this->apiClient->getLastStatusText(),
-                ])
-            );
-            return $result->setData($this->buildFailureResponse($e, 'Web Push domain registration failed.'));
         }
 
         try {
@@ -206,7 +212,7 @@ class ConnectWebPush extends Action implements HttpPostActionInterface
             return [
                 'success'    => false,
                 'error'      => (string) __(
-                    'Invalid API key. Deactivate the module and try again using a valid API key with Full access permissions. The configuration will restart, but any data already transferred will not be lost.'
+                    'Invalid API key. Disable integration and try again using a valid API key with Full access permissions. The configuration will restart, but any data already transferred will not be lost.'
                 ),
                 'retryable'  => false,
                 'invalidKey' => true,

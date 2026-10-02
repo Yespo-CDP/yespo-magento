@@ -33,6 +33,7 @@ class Config
     private const XML_PATH_DOMAIN_REGISTERED         = 'yespo_cdp/integration/domain_registered';
     private const XML_PATH_SITE_SCRIPT               = 'yespo_cdp/integration/site_script';
     private const XML_PATH_WEBPUSH_DOMAIN_REGISTERED = 'yespo_cdp/integration/webpush_domain_registered';
+    private const XML_PATH_WEBPUSH_DOMAIN_CREATED    = 'yespo_cdp/integration/webpush_domain_created';
     private const XML_PATH_WEBPUSH_PAGE_SCRIPT       = 'yespo_cdp/integration/webpush_page_script';
     private const XML_PATH_WEBPUSH_SW_CONTENT        = 'yespo_cdp/integration/webpush_sw_content';
     private const XML_PATH_DEBUG_ENABLED             = 'yespo_cdp_options/advanced/debug_enabled';
@@ -46,6 +47,20 @@ class Config
     private const XML_PATH_DOMAIN_STATUS_MISS_THRESHOLD = 'yespo_cdp_options/advanced/domain_status_miss_threshold';
     private const XML_PATH_DOMAIN_REGISTERED_MISS_COUNT = 'yespo_cdp_options/advanced/domain_registered_miss_count';
     private const XML_PATH_WEBPUSH_DOMAIN_REGISTERED_MISS_COUNT = 'yespo_cdp_options/advanced/webpush_domain_registered_miss_count';
+    private const XML_PATH_QUEUE_BACKLOG_THRESHOLD       = 'yespo_cdp_options/advanced/queue_backlog_threshold';
+    private const XML_PATH_QUEUE_BACKLOG_DETECTED_QUEUE  = 'yespo_cdp_options/advanced/queue_backlog_detected_queue';
+    private const XML_PATH_STUCK_MESSAGE_THRESHOLD_MINUTES
+        = 'yespo_cdp_options/advanced/stuck_message_threshold_minutes';
+    private const XML_PATH_AMQP_NO_CONSUMER_THRESHOLD_MINUTES
+        = 'yespo_cdp_options/advanced/amqp_no_consumer_threshold_minutes';
+    private const XML_PATH_AMQP_NO_CONSUMER_SINCE_QUEUE
+        = 'yespo_cdp_options/advanced/amqp_no_consumer_since_queue';
+    private const XML_PATH_AMQP_NO_CONSUMER_SINCE
+        = 'yespo_cdp_options/advanced/amqp_no_consumer_since';
+    private const XML_PATH_AMQP_NO_CONSUMER_DETECTED_QUEUE
+        = 'yespo_cdp_options/advanced/amqp_no_consumer_detected_queue';
+    private const XML_PATH_AMQP_BACKLOG_DETECTED_QUEUE
+        = 'yespo_cdp_options/advanced/amqp_backlog_detected_queue';
     private const XML_PATH_OPTIONS_CACHE_LIFETIME    = 'yespo_cdp_options/contacts_advanced/options_cache_lifetime';
 
     // PWA manifest (iOS/iPadOS Web Push)
@@ -69,13 +84,16 @@ class Config
     private const XML_PATH_CONTACTS_GROUP_NAMES        = 'yespo_cdp_contacts/sync/subscription_group_names';
     private const XML_PATH_CONTACTS_BULK_BATCH_SIZE    = 'yespo_cdp_options/contacts_advanced/bulk_batch_size';
     private const XML_PATH_CONTACTS_RETRY_MAX_ATTEMPTS = 'yespo_cdp_options/contacts_advanced/contact_retry_max_attempts';
-    private const XML_PATH_CONTACTS_RETRY_INTERVAL     = 'yespo_cdp_options/contacts_advanced/contact_retry_interval_minutes';
+    private const XML_PATH_SYNC_RETRY_MAX_ATTEMPTS      = 'yespo_cdp_options/sync_advanced/retry_max_attempts';
+    private const XML_PATH_SYNC_BULK_RETRY_SCHEDULE     = 'yespo_cdp_options/sync_advanced/bulk_retry_schedule';
+    private const XML_PATH_SYNC_REALTIME_RETRY_SCHEDULE = 'yespo_cdp_options/sync_advanced/realtime_retry_schedule';
     private const XML_PATH_CONTACTS_BULK_SESSION_TTL_HOURS
         = 'yespo_cdp_options/contacts_advanced/bulk_session_ttl_hours';
     private const XML_PATH_CONTACTS_DELETE_ERASE_RATE_LIMIT
         = 'yespo_cdp_options/contacts_advanced/contact_delete_erase_rate_limit';
     // Data sync (historical import) state - persisted so it survives a page reload/consumer restart
     private const XML_PATH_DATA_SYNC_ENABLED           = 'yespo_cdp_contacts/sync/data_sync_enabled';
+    private const XML_PATH_DATA_SYNC_EVER_STARTED      = 'yespo_cdp_contacts/sync/data_sync_ever_started';
     private const XML_PATH_DATA_SYNC_STATE             = 'yespo_cdp_contacts/sync/data_sync_state';
     private const XML_PATH_CONTACTS_ROW_STATE          = 'yespo_cdp_contacts/sync/contacts_row_state';
     private const XML_PATH_CONTACTS_TOTAL              = 'yespo_cdp_contacts/sync/contacts_total';
@@ -89,6 +107,21 @@ class Config
     private const XML_PATH_DATA_SYNC_RUN_ID            = 'yespo_cdp_contacts/sync/data_sync_run_id';
     private const XML_PATH_LAST_BULK_SESSION_ID        = 'yespo_cdp_contacts/sync/last_bulk_session_id';
     private const XML_PATH_LAST_BULK_STATUS            = 'yespo_cdp_contacts/sync/last_bulk_status';
+
+    // Order Sync
+    private const XML_PATH_ORDER_STATUS_MAPPING        = 'yespo_cdp_orders/sync/order_status_mapping';
+    private const XML_PATH_ORDERS_BULK_BATCH_SIZE       = 'yespo_cdp_options/orders_advanced/bulk_batch_size';
+
+    // Order data sync (historical import) state -- shares data_sync_enabled/state/run_id above
+    private const XML_PATH_ORDERS_ROW_STATE            = 'yespo_cdp_contacts/sync/orders_row_state';
+    private const XML_PATH_ORDERS_TOTAL                = 'yespo_cdp_contacts/sync/orders_total';
+    private const XML_PATH_ORDERS_SYNCHRONIZED         = 'yespo_cdp_contacts/sync/orders_synchronized';
+    private const XML_PATH_ORDERS_SUCCESS              = 'yespo_cdp_contacts/sync/orders_success';
+    private const XML_PATH_ORDERS_FAILED               = 'yespo_cdp_contacts/sync/orders_failed';
+    private const XML_PATH_ORDERS_NEXT_BATCH           = 'yespo_cdp_contacts/sync/orders_next_batch';
+    private const XML_PATH_ORDERS_IMPORT_COMPLETE      = 'yespo_cdp_contacts/sync/orders_import_complete';
+    private const XML_PATH_ORDERS_ERROR_TYPE           = 'yespo_cdp_contacts/sync/orders_error_type';
+    private const XML_PATH_ORDERS_ALL_BATCHES_DISPATCHED = 'yespo_cdp_contacts/sync/orders_all_batches_dispatched';
 
     /**
      * {@see self::getContactDeleteMode()} values.
@@ -126,6 +159,28 @@ class Config
     public const BULK_SYNC_STATUS_FAILED    = 'failed';
 
     /**
+     * {@see self::getOrderStatusMapping()}.
+     */
+    public const ORDER_STATUS_INITIALIZED           = 'INITIALIZED';
+    public const ORDER_STATUS_IN_PROGRESS           = 'IN_PROGRESS';
+    public const ORDER_STATUS_DELIVERED             = 'DELIVERED';
+    public const ORDER_STATUS_CANCELLED             = 'CANCELLED';
+    public const ORDER_STATUS_ABANDONED_SHOPPING_CART = 'ABANDONED_SHOPPING_CART';
+
+    private const DEFAULT_ORDER_STATUS_MAPPING = [
+        'pending'         => self::ORDER_STATUS_INITIALIZED,
+        'pending_payment' => self::ORDER_STATUS_INITIALIZED,
+        'holded'          => self::ORDER_STATUS_INITIALIZED,
+        'payment_review'  => self::ORDER_STATUS_INITIALIZED,
+        'processing'      => self::ORDER_STATUS_IN_PROGRESS,
+        'complete'        => self::ORDER_STATUS_DELIVERED,
+        'closed'          => self::ORDER_STATUS_DELIVERED,
+        'canceled'        => self::ORDER_STATUS_CANCELLED,
+        'fraud'           => self::ORDER_STATUS_CANCELLED,
+    ];
+
+    /**
+     * Config constructor.
      * @param ScopeConfigInterface $scopeConfig
      * @param EncryptorInterface $encryptor
      * @param ResourceConnection $resourceConnection
@@ -290,6 +345,19 @@ class Config
 
     /**
      * @param int|null $storeId
+     * @return bool
+     */
+    public function isWebPushDomainCreated(?int $storeId = null): bool
+    {
+        return $this->scopeConfig->isSetFlag(
+            self::XML_PATH_WEBPUSH_DOMAIN_CREATED,
+            ScopeInterface::SCOPE_STORE,
+            $storeId
+        );
+    }
+
+    /**
+     * @param int|null $storeId
      * @return string
      */
     public function getWebPushPageScript(?int $storeId = null): string
@@ -407,6 +475,73 @@ class Config
     public function getConnectionFailureCount(): int
     {
         return (int) $this->scopeConfig->getValue(self::XML_PATH_CONNECTION_FAILURE_COUNT);
+    }
+
+    /**
+     * @return int
+     */
+    public function getQueueBacklogThreshold(): int
+    {
+        $value = (int) $this->scopeConfig->getValue(self::XML_PATH_QUEUE_BACKLOG_THRESHOLD);
+        return $value > 0 ? $value : 500;
+    }
+
+    /**
+     * @return string
+     */
+    public function getQueueBacklogDetectedQueue(): string
+    {
+        return (string) $this->scopeConfig->getValue(self::XML_PATH_QUEUE_BACKLOG_DETECTED_QUEUE);
+    }
+
+    /**
+     * @return int
+     */
+    public function getStuckMessageThresholdMinutes(): int
+    {
+        $value = (int) $this->scopeConfig->getValue(self::XML_PATH_STUCK_MESSAGE_THRESHOLD_MINUTES);
+        return $value > 0 ? $value : 15;
+    }
+
+    /**
+     * @return int
+     */
+    public function getAmqpNoConsumerThresholdMinutes(): int
+    {
+        $value = (int) $this->scopeConfig->getValue(self::XML_PATH_AMQP_NO_CONSUMER_THRESHOLD_MINUTES);
+        return $value > 0 ? $value : 5;
+    }
+
+    /**
+     * @return string
+     */
+    public function getAmqpNoConsumerSinceQueue(): string
+    {
+        return (string) $this->scopeConfig->getValue(self::XML_PATH_AMQP_NO_CONSUMER_SINCE_QUEUE);
+    }
+
+    /**
+     * @return int
+     */
+    public function getAmqpNoConsumerSince(): int
+    {
+        return (int) $this->scopeConfig->getValue(self::XML_PATH_AMQP_NO_CONSUMER_SINCE);
+    }
+
+    /**
+     * @return string
+     */
+    public function getAmqpNoConsumerDetectedQueue(): string
+    {
+        return (string) $this->scopeConfig->getValue(self::XML_PATH_AMQP_NO_CONSUMER_DETECTED_QUEUE);
+    }
+
+    /**
+     * @return string
+     */
+    public function getAmqpBacklogDetectedQueue(): string
+    {
+        return (string) $this->scopeConfig->getValue(self::XML_PATH_AMQP_BACKLOG_DETECTED_QUEUE);
     }
 
     /**
@@ -716,28 +851,70 @@ class Config
      * @param int|null $storeId
      * @return int
      */
-    public function getContactRetryMaxAttempts(?int $storeId = null): int
+    public function getRetryMaxAttempts(?int $storeId = null): int
     {
         $value = (int) $this->scopeConfig->getValue(
-            self::XML_PATH_CONTACTS_RETRY_MAX_ATTEMPTS,
+            self::XML_PATH_SYNC_RETRY_MAX_ATTEMPTS,
             ScopeInterface::SCOPE_STORE,
             $storeId
         );
+        if ($value <= 0) {
+            $value = (int) $this->scopeConfig->getValue(
+                self::XML_PATH_CONTACTS_RETRY_MAX_ATTEMPTS,
+                ScopeInterface::SCOPE_STORE,
+                $storeId
+            );
+        }
         return $value > 0 ? $value : 5;
     }
 
     /**
      * @param int|null $storeId
-     * @return int
+     * @return int[] always non-empty
      */
-    public function getContactRetryIntervalMinutes(?int $storeId = null): int
+    public function getBulkRetrySchedule(?int $storeId = null): array
     {
-        $value = (int) $this->scopeConfig->getValue(
-            self::XML_PATH_CONTACTS_RETRY_INTERVAL,
-            ScopeInterface::SCOPE_STORE,
-            $storeId
+        return $this->parseRetrySchedule(
+            (string) $this->scopeConfig->getValue(
+                self::XML_PATH_SYNC_BULK_RETRY_SCHEDULE,
+                ScopeInterface::SCOPE_STORE,
+                $storeId
+            ),
+            [1, 5, 10]
         );
-        return $value > 0 ? $value : 2;
+    }
+
+    /**
+     * @param int|null $storeId
+     * @return int[] always non-empty
+     */
+    public function getRealtimeRetrySchedule(?int $storeId = null): array
+    {
+        return $this->parseRetrySchedule(
+            (string) $this->scopeConfig->getValue(
+                self::XML_PATH_SYNC_REALTIME_RETRY_SCHEDULE,
+                ScopeInterface::SCOPE_STORE,
+                $storeId
+            ),
+            [1, 2, 5]
+        );
+    }
+
+    /**
+     * @param string $raw
+     * @param int[] $default
+     * @return int[]
+     */
+    private function parseRetrySchedule(string $raw, array $default): array
+    {
+        $values = [];
+        foreach (explode(',', $raw) as $part) {
+            $minutes = (int) trim($part);
+            if ($minutes >= 1) {
+                $values[] = $minutes;
+            }
+        }
+        return $values !== [] ? $values : $default;
     }
 
     /**
@@ -777,10 +954,14 @@ class Config
     }
 
     /**
-     * Same as {@see self::isDataSyncEnabled()} but read straight from the DB, so a long-running
-     * queue consumer (systemd or cron_consumers_runner on a stock env.php) sees a Disable
-     * immediately instead of serving a stale cached scopeConfig value.
-     *
+     * @return bool
+     */
+    public function wasDataSyncEverStarted(): bool
+    {
+        return $this->scopeConfig->isSetFlag(self::XML_PATH_DATA_SYNC_EVER_STARTED);
+    }
+
+    /**
      * @return bool
      */
     public function isDataSyncEnabledRaw(): bool
@@ -789,7 +970,7 @@ class Config
     }
 
     /**
-     * @return string one of {@see self::DATA_SYNC_STATE_DEFAULT}/_LOADING/_SUCCESS/_ERROR
+     * @return string
      */
     public function getDataSyncState(): string
     {
@@ -798,11 +979,30 @@ class Config
     }
 
     /**
-     * @return string one of {@see self::DATA_SYNC_STATE_DEFAULT}/_LOADING/_SUCCESS/_ERROR
+     * @return string
+     */
+    public function getDataSyncStateRaw(): string
+    {
+        $value = $this->getRawSyncValue(self::XML_PATH_DATA_SYNC_STATE);
+        return $value !== '' ? $value : self::DATA_SYNC_STATE_DEFAULT;
+    }
+
+    /**
+     * @return string
      */
     public function getContactsRowState(): string
     {
         $value = (string) $this->scopeConfig->getValue(self::XML_PATH_CONTACTS_ROW_STATE);
+        return $value !== '' ? $value : self::DATA_SYNC_STATE_DEFAULT;
+    }
+
+    /**
+     * {@see self::getDataSyncStateRaw()} -- same rationale, contacts row.
+     * @return string
+     */
+    public function getContactsRowStateRaw(): string
+    {
+        $value = $this->getRawSyncValue(self::XML_PATH_CONTACTS_ROW_STATE);
         return $value !== '' ? $value : self::DATA_SYNC_STATE_DEFAULT;
     }
 
@@ -812,6 +1012,14 @@ class Config
     public function getContactsTotal(): int
     {
         return (int) $this->scopeConfig->getValue(self::XML_PATH_CONTACTS_TOTAL);
+    }
+
+    /**
+     * @return int
+     */
+    public function getContactsTotalRaw(): int
+    {
+        return (int) $this->getRawSyncValue(self::XML_PATH_CONTACTS_TOTAL);
     }
 
     /**
@@ -856,11 +1064,27 @@ class Config
     }
 
     /**
-     * @return string one of {@see self::CONTACTS_ERROR_TYPE_NONE}/_BATCH/_HTTP_400/_INVALID_KEY
+     * @return bool
+     */
+    public function isContactsImportCompleteRaw(): bool
+    {
+        return $this->getRawSyncValue(self::XML_PATH_CONTACTS_IMPORT_COMPLETE) === '1';
+    }
+
+    /**
+     * @return string
      */
     public function getContactsErrorType(): string
     {
         return (string) $this->scopeConfig->getValue(self::XML_PATH_CONTACTS_ERROR_TYPE);
+    }
+
+    /**
+     * @return string
+     */
+    public function getContactsErrorTypeRaw(): string
+    {
+        return $this->getRawSyncValue(self::XML_PATH_CONTACTS_ERROR_TYPE);
     }
 
     /**
@@ -872,12 +1096,6 @@ class Config
     }
 
     /**
-     * Current historical-export run id. Bumped on every Enable/Disable/Try again so a batch
-     * still queued under a previous id can self-terminate instead of chaining a duplicate import.
-     *
-     * Read straight from the DB (not scopeConfig) so a long-running queue consumer never serves
-     * a stale value.
-     *
      * @return int
      */
     public function getDataSyncRunId(): int
@@ -886,8 +1104,6 @@ class Config
     }
 
     /**
-     * Yespo asyncSessionId of the last `bin/magento yespo:sync:customers` bulk-import page.
-     *
      * @return string
      */
     public function getLastBulkSessionId(): string
@@ -896,10 +1112,173 @@ class Config
     }
 
     /**
-     * @return string one of {@see self::BULK_SYNC_STATUS_RUNNING}/_COMPLETED/_FAILED, or '' if never run
+     * @return string
      */
     public function getLastBulkStatus(): string
     {
         return (string) $this->scopeConfig->getValue(self::XML_PATH_LAST_BULK_STATUS);
+    }
+
+    /**
+     * @param int|null $storeId
+     * @return array<string, string>
+     */
+    public function getOrderStatusMapping(?int $storeId = null): array
+    {
+        $mapping = self::DEFAULT_ORDER_STATUS_MAPPING;
+
+        $value = $this->scopeConfig->getValue(
+            self::XML_PATH_ORDER_STATUS_MAPPING,
+            ScopeInterface::SCOPE_STORE,
+            $storeId
+        );
+
+        if (is_array($value)) {
+            $decoded = $value;
+        } elseif (is_string($value) && $value !== '') {
+            try {
+                $decoded = $this->serializer->unserialize($value);
+            } catch (\InvalidArgumentException) {
+                return $mapping;
+            }
+        } else {
+            return $mapping;
+        }
+        if (!is_array($decoded)) {
+            return $mapping;
+        }
+
+        foreach ($decoded as $row) {
+            if (!is_array($row)) {
+                continue;
+            }
+            $magentoStatus = (string) ($row['magento_status'] ?? '');
+            $yespoStatus   = (string) ($row['yespo_status'] ?? '');
+            if ($magentoStatus !== '' && $yespoStatus !== '') {
+                $mapping[$magentoStatus] = $yespoStatus;
+            }
+        }
+        return $mapping;
+    }
+
+    /**
+     * @param int|null $storeId
+     * @return int
+     */
+    public function getOrdersBulkBatchSize(?int $storeId = null): int
+    {
+        $value = (int) $this->scopeConfig->getValue(
+            self::XML_PATH_ORDERS_BULK_BATCH_SIZE,
+            ScopeInterface::SCOPE_STORE,
+            $storeId
+        );
+        return $value > 0 ? min($value, 1000) : 1000;
+    }
+
+    /**
+     * @return string
+     */
+    public function getOrdersRowState(): string
+    {
+        $value = (string) $this->scopeConfig->getValue(self::XML_PATH_ORDERS_ROW_STATE);
+        return $value !== '' ? $value : self::DATA_SYNC_STATE_DEFAULT;
+    }
+
+    /**
+     * @return string
+     */
+    public function getOrdersRowStateRaw(): string
+    {
+        $value = $this->getRawSyncValue(self::XML_PATH_ORDERS_ROW_STATE);
+        return $value !== '' ? $value : self::DATA_SYNC_STATE_DEFAULT;
+    }
+
+    /**
+     * @return int
+     */
+    public function getOrdersTotal(): int
+    {
+        return (int) $this->scopeConfig->getValue(self::XML_PATH_ORDERS_TOTAL);
+    }
+
+    /**
+     * @return int
+     */
+    public function getOrdersTotalRaw(): int
+    {
+        return (int) $this->getRawSyncValue(self::XML_PATH_ORDERS_TOTAL);
+    }
+
+    /**
+     * @return int
+     */
+    public function getOrdersSynchronized(): int
+    {
+        return (int) $this->getRawSyncValue(self::XML_PATH_ORDERS_SYNCHRONIZED);
+    }
+
+    /**
+     * @return int
+     */
+    public function getOrdersSuccess(): int
+    {
+        return (int) $this->getRawSyncValue(self::XML_PATH_ORDERS_SUCCESS);
+    }
+
+    /**
+     * @return int
+     */
+    public function getOrdersFailed(): int
+    {
+        return (int) $this->getRawSyncValue(self::XML_PATH_ORDERS_FAILED);
+    }
+
+    /**
+     * @return int
+     */
+    public function getOrdersNextBatch(): int
+    {
+        $value = (int) $this->getRawSyncValue(self::XML_PATH_ORDERS_NEXT_BATCH);
+        return $value > 0 ? $value : 1;
+    }
+
+    /**
+     * @return bool
+     */
+    public function isOrdersImportComplete(): bool
+    {
+        return $this->scopeConfig->isSetFlag(self::XML_PATH_ORDERS_IMPORT_COMPLETE);
+    }
+
+    /**
+     * @return bool
+     */
+    public function isOrdersImportCompleteRaw(): bool
+    {
+        return $this->getRawSyncValue(self::XML_PATH_ORDERS_IMPORT_COMPLETE) === '1';
+    }
+
+    /**
+     * @return string
+     */
+    public function getOrdersErrorType(): string
+    {
+        return (string) $this->scopeConfig->getValue(self::XML_PATH_ORDERS_ERROR_TYPE);
+    }
+
+    /**
+     * @return string
+     */
+    public function getOrdersErrorTypeRaw(): string
+    {
+        return $this->getRawSyncValue(self::XML_PATH_ORDERS_ERROR_TYPE);
+    }
+
+    /**
+     * @return bool
+     */
+    public function isOrdersAllBatchesDispatched(): bool
+    {
+        return $this->getRawSyncValue(self::XML_PATH_ORDERS_ALL_BATCHES_DISPATCHED) === '1';
     }
 }

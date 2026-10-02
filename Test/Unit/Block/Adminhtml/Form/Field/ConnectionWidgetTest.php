@@ -179,4 +179,54 @@ class ConnectionWidgetTest extends TestCase
 
         $this->assertSame($snapshot, $this->block->getDataSyncSnapshot());
     }
+
+    /**
+     * @param array<string, mixed> $overrides
+     * @return void
+     */
+    private function stubSnapshot(array $overrides = []): void
+    {
+        $this->dataSyncState->method('getSnapshot')->willReturn(array_merge([
+            'dataSyncEnabled' => true,
+            'sectionState'    => Config::DATA_SYNC_STATE_ERROR,
+            'contactsRowState' => Config::DATA_SYNC_STATE_ERROR,
+            'ordersRowState'  => Config::DATA_SYNC_STATE_DEFAULT,
+            'errorType'       => Config::CONTACTS_ERROR_TYPE_NONE,
+            'ordersErrorType' => Config::CONTACTS_ERROR_TYPE_NONE,
+        ], $overrides));
+    }
+
+    public function testGetDataSyncErrorTextReturnsInvalidKeyMessageWhenEitherRowHasThatError(): void
+    {
+        $this->stubSnapshot(['ordersErrorType' => Config::CONTACTS_ERROR_TYPE_INVALID_KEY]);
+
+        $this->assertStringContainsString('Invalid API key', $this->block->getDataSyncErrorText());
+        $this->assertTrue($this->block->isDataSyncInvalidKeyError());
+    }
+
+    public function testGetDataSyncErrorTextReturnsOrdersOnlyMessageWhenTheOrdersRowIsInError(): void
+    {
+        $this->stubSnapshot([
+            'contactsRowState' => Config::DATA_SYNC_STATE_SUCCESS,
+            'ordersRowState'   => Config::DATA_SYNC_STATE_ERROR,
+        ]);
+
+        $this->assertTrue($this->block->isOrdersRowError());
+        $this->assertSame(
+            'Unable to load orders. Try again. If the problem persists, contact support.',
+            $this->block->getDataSyncErrorText()
+        );
+    }
+
+    public function testGetDataSyncErrorTextFallsBackToTheCombinedMessage(): void
+    {
+        $this->stubSnapshot();
+
+        $this->assertFalse($this->block->isDataSyncInvalidKeyError());
+        $this->assertFalse($this->block->isOrdersRowError());
+        $this->assertSame(
+            'Unable to load contacts and orders. Try again. If the problem persists, contact support.',
+            $this->block->getDataSyncErrorText()
+        );
+    }
 }

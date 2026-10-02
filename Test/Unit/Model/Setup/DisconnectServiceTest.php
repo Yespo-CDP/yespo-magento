@@ -316,7 +316,13 @@ class DisconnectServiceTest extends TestCase
         $this->assertContains(
             [
                 'queue_message',
-                ['topic_name IN (?)' => ['yespo.contact.sync', 'yespo.contact.delete', 'yespo.contact.bulk_batch']],
+                ['topic_name IN (?)' => [
+                    'yespo.contact.sync',
+                    'yespo.contact.delete',
+                    'yespo.contact.bulk_batch',
+                    'yespo.order.sync',
+                    'yespo.order.bulk_batch',
+                ]],
             ],
             $deleteCalls
         );

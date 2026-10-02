@@ -31,8 +31,6 @@ use Magento\Framework\Serialize\SerializerInterface;
 class ContactBulkBatchConsumer
 {
     private const TOPIC = 'yespo.contact.bulk_batch';
-    private const FIRST_RETRY_DELAY_MINUTES = 5;
-    private const NEXT_RETRY_DELAY_MINUTES  = 15;
 
     /**
      * ContactBulkBatchConsumer constructor.
@@ -72,6 +70,7 @@ class ContactBulkBatchConsumer
     public function processBatch(string $message): void
     {
         if (!$this->config->isDataSyncEnabledRaw()) {
+            $this->logger->info('Yespo CDP: skipping contact bulk batch -- data sync is disabled.');
             return;
         }
 
@@ -79,6 +78,10 @@ class ContactBulkBatchConsumer
         $payload = (array) $this->serializer->unserialize($message);
         $batch   = (int) ($payload['batch'] ?? 0);
         if ($batch <= 0) {
+            $this->logger->warning(sprintf(
+                'Yespo CDP: skipping contact bulk batch message with invalid batch number: %s',
+                $this->serializer->serialize($payload)
+            ));
             return;
         }
 
@@ -120,11 +123,16 @@ class ContactBulkBatchConsumer
      * @param int|null $runId
      * @param int|null $retryId
      * @return void
+     * @throws \Magento\Framework\Exception\LocalizedException
      */
     private function processBatchInternal(int $batch, ?int $runId, ?int $retryId): void
     {
         $websiteId = $this->config->getConnectedWebsiteId();
         if ($websiteId === null) {
+            $this->logger->warning(sprintf(
+                'Yespo CDP: skipping contact bulk batch #%d -- no connected website configured.',
+                $batch
+            ));
             return;
         }
 
@@ -143,6 +151,12 @@ class ContactBulkBatchConsumer
                 $this->retryQueue->delete($retryId);
             }
             $this->dataSyncState->saveProgress(['contacts_all_batches_dispatched' => '1']);
+            $this->logger->info(sprintf(
+                'Yespo CDP: all contact bulk batches dispatched (last checked at batch #%d, offset %d >= %d).',
+                $batch,
+                $offset,
+                $collection->getSize()
+            ));
             return;
         }
 
@@ -159,6 +173,10 @@ class ContactBulkBatchConsumer
                 $this->retryQueue->delete($retryId);
             }
             $this->dataSyncState->saveProgress(['contacts_all_batches_dispatched' => '1']);
+            $this->logger->info(sprintf(
+                'Yespo CDP: all contact bulk batches dispatched (batch #%d returned no customers).',
+                $batch
+            ));
             return;
         }
 
@@ -296,11 +314,10 @@ class ContactBulkBatchConsumer
             if ($runId !== null) {
                 $payload['run_id'] = $runId;
             }
-            $this->retryQueue->createFirstFailure(self::TOPIC, $payload, self::FIRST_RETRY_DELAY_MINUTES);
+            $this->retryQueue->createFirstFailure(self::TOPIC, $payload, RetryQueue::PROFILE_BULK);
             $this->logger->info(sprintf(
-                'Yespo CDP: contact bulk batch #%d deferred for retry in %d min: %s',
+                'Yespo CDP: contact bulk batch #%d deferred for retry: %s',
                 $batch,
-                self::FIRST_RETRY_DELAY_MINUTES,
                 $e->getMessage()
             ));
             return;
@@ -311,16 +328,15 @@ class ContactBulkBatchConsumer
             EventCode::SEND_CONTACTS_BULK_FAILED,
             $e->getMessage(),
             ['batch' => $batch, 'count' => $count],
-            self::NEXT_RETRY_DELAY_MINUTES
+            RetryQueue::PROFILE_BULK
         );
         if ($exhausted) {
             $this->handleBatchFailure($e, $batch, $count);
             return;
         }
         $this->logger->info(sprintf(
-            'Yespo CDP: contact bulk batch #%d deferred for retry in %d min: %s',
+            'Yespo CDP: contact bulk batch #%d deferred for retry: %s',
             $batch,
-            self::NEXT_RETRY_DELAY_MINUTES,
             $e->getMessage()
         ));
     }

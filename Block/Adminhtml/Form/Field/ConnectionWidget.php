@@ -124,6 +124,14 @@ class ConnectionWidget extends BaseField
     /**
      * @return bool
      */
+    public function isSiteTrackingInstalled(): bool
+    {
+        return $this->config->isDomainRegistered() && $this->config->getSiteScript() !== '';
+    }
+
+    /**
+     * @return bool
+     */
     public function isWebPushRegistered(): bool
     {
         return $this->config->isWebPushDomainRegistered();
@@ -199,7 +207,8 @@ class ConnectionWidget extends BaseField
     /**
      * @return array{dataSyncEnabled: bool, sectionState: string, contactsRowState: string,
      *     total: int, synchronized: int, successCount: int, failed: int, importComplete: bool,
-     *     errorType: string}
+     *     errorType: string, ordersRowState: string, ordersTotal: int, ordersSynchronized: int,
+     *     ordersSuccessCount: int, ordersFailed: int, ordersImportComplete: bool, ordersErrorType: string}
      */
     public function getDataSyncSnapshot(): array
     {
@@ -233,6 +242,15 @@ class ConnectionWidget extends BaseField
     /**
      * @return bool
      */
+    public function isOrdersRowError(): bool
+    {
+        $snapshot = $this->getDataSyncSnapshot();
+        return $snapshot['dataSyncEnabled'] && $snapshot['ordersRowState'] === Config::DATA_SYNC_STATE_ERROR;
+    }
+
+    /**
+     * @return bool
+     */
     public function isDataSyncSectionSuccess(): bool
     {
         $snapshot = $this->getDataSyncSnapshot();
@@ -244,7 +262,9 @@ class ConnectionWidget extends BaseField
      */
     public function isDataSyncInvalidKeyError(): bool
     {
-        return $this->getDataSyncSnapshot()['errorType'] === Config::CONTACTS_ERROR_TYPE_INVALID_KEY;
+        $snapshot = $this->getDataSyncSnapshot();
+        return $snapshot['errorType'] === Config::CONTACTS_ERROR_TYPE_INVALID_KEY
+            || $snapshot['ordersErrorType'] === Config::CONTACTS_ERROR_TYPE_INVALID_KEY;
     }
 
     /**
@@ -258,6 +278,9 @@ class ConnectionWidget extends BaseField
                 . 'access permissions. The configuration will restart, but any data already transferred '
                 . 'will not be lost.'
             );
+        }
+        if ($this->isOrdersRowError()) {
+            return (string) __('Unable to load orders. Try again. If the problem persists, contact support.');
         }
         return (string) __(
             'Unable to load contacts and orders. Try again. If the problem persists, contact support.'

@@ -8,6 +8,7 @@
 
 .yespo-rows {
     margin: 0 0 16px;
+    font-weight: 400;
 }
 
 .yespo-row {
@@ -16,7 +17,6 @@
     flex-wrap: wrap;
     gap: 12px;
     padding: 14px 0;
-    border-bottom: 1px solid #e3e3e3;
 
     &:last-child {
         border-bottom: none;
@@ -37,13 +37,13 @@
         margin-top: 1px;
 
         &--success {
-            border: 2px solid #2eb85c;
-            color: #2eb85c;
+            border: 2px solid #3ABC51;
+            color: #3ABC51;
         }
 
         &--error {
-            border: 2px solid #f55247;
-            color: #f55247;
+            border: 2px solid #EC514D;
+            color: #EC514D;
         }
 
         &--neutral {
@@ -64,17 +64,23 @@
     }
 
     &__title {
-        font-weight: 600;
+        font-weight: 400;
+        color: #000000;
     }
 
     &__subtitle {
         margin-top: 2px;
-        color: #6d7278;
+        color: #5F5F5F;
+
+        &.step-error {
+            color: #EC514D;
+            font-weight: 600;
+        }
     }
 
     &__hint {
         margin-top: 2px;
-        color: #6d7278;
+        color: #5F5F5F;
         font-size: 0.92em;
     }
 
@@ -85,6 +91,10 @@
         gap: 8px;
         margin-left: auto;
     }
+}
+
+.yespo-account-name {
+    font-weight: 700;
 }
 
 .step-contact-support {
@@ -106,12 +116,12 @@
 
     &--enabled {
         background: #e3f7e9;
-        color: #2eb85c;
+        color: #3ABC51;
     }
 
     &--disabled {
         background: #fdeceb;
-        color: #f55247;
+        color: #EC514D;
     }
 }
 
@@ -127,11 +137,11 @@
     gap: 10px;
 
     &__status {
-        color: #6d7278;
+        color: #5F5F5F;
         font-size: 0.92em;
 
         &--error {
-            color: #f55247;
+            color: #EC514D;
         }
     }
 }
@@ -146,17 +156,17 @@
 
     &__help {
         margin: 8px 0 0;
-        color: #6d7278;
+        color: #5F5F5F;
         font-size: 0.92em;
     }
 
     &__error {
         margin: 8px 0 0;
-        color: #f55247;
+        color: #EC514D;
         font-size: 0.92em;
 
         &.is-busy {
-            color: #6d7278;
+            color: #5F5F5F;
         }
     }
 
@@ -189,20 +199,29 @@
     padding-top: 16px;
     border-top: 1px solid #e3e3e3;
     box-shadow: 0 -4px 6px -6px rgba(0, 0, 0, 0.15);
+    max-width: 70%;
 
     &__stats {
         border-collapse: collapse;
         margin-top: 8px;
+        margin-left: 33px;
+        max-width: 97%;
+    }
 
+    #data-sync-stats {
         th,
         td {
-            padding: 4px 16px 4px 0;
             text-align: left;
+            padding: 10px 16px 10px 0;
         }
 
         th {
-            font-weight: 600;
-            color: #666;
+            font-weight: 400;
+            color: #9B9B9B;
+        }
+
+        td {
+            border-top: 1px solid #e3e3e3;
         }
     }
 
@@ -210,6 +229,8 @@
         display: flex;
         align-items: center;
         gap: 8px;
-        font-weight: 600;
+        font-weight: 400;
+        color: #5F5F5F;
     }
 }
+

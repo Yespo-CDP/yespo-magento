@@ -45,4 +45,12 @@
             <column name="session_row_id"/>
         </constraint>
     </table>
+    <table name="yespo_cdp_pending_order_resync" resource="default" engine="innodb"
+           comment="Yespo CDP orders that changed while Data sync was paused mid-import. No admin UI; drained back into the real-time order sync queue and cleared once Data sync resumes.">
+        <column xsi:type="int" name="order_id" unsigned="true" nullable="false" comment="Magento order entity_id"/>
+        <column xsi:type="timestamp" name="created_at" nullable="false" default="CURRENT_TIMESTAMP" comment="First recorded at"/>
+        <constraint xsi:type="primary" referenceId="PRIMARY">
+            <column name="order_id"/>
+        </constraint>
+    </table>
 </schema>

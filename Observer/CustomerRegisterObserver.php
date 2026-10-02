@@ -63,7 +63,7 @@ class CustomerRegisterObserver implements ObserverInterface
             }
 
             if (!$this->config->isDataSyncEnabled()) {
-                if (!$this->config->isContactsImportComplete()) {
+                if (!$this->config->isOrdersImportComplete()) {
                     $this->pendingResyncTracker->record($customerId);
                 }
                 return;

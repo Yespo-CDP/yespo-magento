@@ -81,6 +81,13 @@ interface ApiClientInterface
     public function getImportSessionStatus(string $sessionId): array;
 
     /**
+     * @param array<string, mixed> $payload
+     * @return array<string, mixed>
+     * @throws ApiException
+     */
+    public function ordersBulkUpdate(array $payload): array;
+
+    /**
      * @param string $externalCustomerId
      * @param bool $erase
      * @return array<string, mixed>

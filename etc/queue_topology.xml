@@ -11,5 +11,11 @@
         <binding id="yespoCdpContactBulkBatchBinding"
                  topic="yespo.contact.bulk_batch"
                  destination="yespo.contact.bulk_batch"/>
+        <binding id="yespoCdpOrderSyncBinding"
+                 topic="yespo.order.sync"
+                 destination="yespo.order.sync"/>
+        <binding id="yespoCdpOrderBulkBatchBinding"
+                 topic="yespo.order.bulk_batch"
+                 destination="yespo.order.bulk_batch"/>
     </exchange>
 </config>

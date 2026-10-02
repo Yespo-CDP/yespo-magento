@@ -4,4 +4,6 @@
     <topic name="yespo.contact.sync" request="string"/>
     <topic name="yespo.contact.delete" request="string"/>
     <topic name="yespo.contact.bulk_batch" request="string"/>
+    <topic name="yespo.order.sync" request="string"/>
+    <topic name="yespo.order.bulk_batch" request="string"/>
 </config>

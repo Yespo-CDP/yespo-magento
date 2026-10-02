@@ -217,4 +217,37 @@ class MonitoringLoggerTest extends TestCase
 
         $this->monitoringLogger->logInfo('TEST');
     }
+
+    /**
+     * Per the Yespo contract (2026-08-31 Q&A): `data` must be an *escaped stringified* JSON value.
+     * buildData() returns a JSON string, and it reaches the payload unchanged -- so once HttpClient
+     * JSON-encodes the payload for the wire, `data` is a quoted, backslash-escaped string, never a
+     * nested object.
+     *
+     * @return void
+     */
+    public function testDataIsSentAsAnEscapedStringifiedJsonValue(): void
+    {
+        $this->config->method('getOrgId')->willReturn('1');
+        $this->config->method('getLogUrl')->willReturn('https://events.yespo.io/logs/v1/plugin');
+
+        $data     = $this->monitoringLogger->buildData(['batch' => 7]);
+        $captured = null;
+        $this->httpClient->expects($this->once())->method('post')->willReturnCallback(
+            function (string $url, array $payload) use (&$captured): array {
+                $captured = $payload;
+                return [];
+            }
+        );
+
+        $this->monitoringLogger->logError('SEND_ORDERS_BULK_FAILED', 'Server error', $data);
+
+        $this->assertIsArray($captured);
+        $this->assertIsString($captured['data']);
+        $this->assertSame($data, $captured['data']);
+
+        $wire = (string) json_encode($captured);
+        $this->assertStringContainsString('"data":"{\\"domain\\":', $wire);
+        $this->assertStringNotContainsString('"data":{', $wire);
+    }
 }

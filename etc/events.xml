@@ -10,4 +10,7 @@
     <event name="customer_delete_after">
         <observer name="yespo_cdp_customer_delete" instance="Yespo\Cdp\Observer\CustomerDeleteObserver"/>
     </event>
+    <event name="sales_order_save_after">
+        <observer name="yespo_cdp_order_update" instance="Yespo\Cdp\Observer\OrderObserver"/>
+    </event>
 </config>

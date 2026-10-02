@@ -44,7 +44,7 @@ class DataSyncStatus extends Action implements HttpPostActionInterface
         $this->_session->writeClose();
 
         $result = $this->resultJsonFactory->create();
-        return $result->setData(array_merge(['success' => true], $this->dataSyncState->getSnapshot()));
+        return $result->setData(array_merge(['success' => true], $this->dataSyncState->getLiveSnapshot()));
     }
 
     /**

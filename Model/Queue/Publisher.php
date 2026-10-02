@@ -28,9 +28,8 @@ class Publisher
 
     /**
      * @param string $topic
-     * @param array<string, mixed> $data
+     * @param array $data
      * @return void
-     * @throws \InvalidArgumentException
      */
     public function publish(string $topic, array $data): void
     {

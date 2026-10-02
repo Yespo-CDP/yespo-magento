@@ -78,46 +78,40 @@ class ConnectDomain extends Action implements HttpPostActionInterface
 
         $requestBody = ['domain' => $domain];
 
-        try {
-            $registerResult = $this->apiClient->registerSiteDomain($domain);
-            $siteId         = (string) ($registerResult['siteId'] ?? '');
-            if ($siteId !== '') {
-                $this->configWriter->save('yespo_cdp/integration/site_id', $siteId, ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
+        if (!$this->config->isDomainRegistered()) {
+            try {
+                $registerResult = $this->apiClient->registerSiteDomain($domain);
+                $siteId         = (string) ($registerResult['siteId'] ?? '');
+                if ($siteId !== '') {
+                    $this->configWriter->save('yespo_cdp/integration/site_id', $siteId, ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
+                }
+                $this->configWriter->save('yespo_cdp/integration/domain_registered', '1', ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
+                $this->monitoringLogger->logInfo(
+                    EventCode::ADD_DOMAIN_SUCCESS,
+                    $this->monitoringLogger->buildData([
+                        'domain'       => $domain,
+                        'requestBody'  => $requestBody,
+                        'responseBody' => $registerResult,
+                        'statusCode'   => $this->apiClient->getLastStatusText(),
+                    ])
+                );
+            } catch (ApiException $e) {
+                $this->monitoringLogger->logError(
+                    EventCode::ADD_DOMAIN_FAILED,
+                    $e->getMessage(),
+                    $this->monitoringLogger->buildData([
+                        'domain'       => $domain,
+                        'requestBody'  => $requestBody,
+                        'responseBody' => $this->apiClient->getLastResponseBodyDecoded(),
+                        'statusCode'   => $this->apiClient->getLastStatusText(),
+                    ])
+                );
+                return $result->setData($this->buildFailureResponse($e, 'Site script installation failed.'));
             }
-            $this->configWriter->save('yespo_cdp/integration/domain_registered', '1', ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
-            $this->monitoringLogger->logInfo(
-                EventCode::ADD_DOMAIN_SUCCESS,
-                $this->monitoringLogger->buildData([
-                    'domain'       => $domain,
-                    'requestBody'  => $requestBody,
-                    'responseBody' => $registerResult,
-                    'statusCode'   => $this->apiClient->getLastStatusText(),
-                ])
-            );
-        } catch (ApiException $e) {
-            $this->monitoringLogger->logError(
-                EventCode::ADD_DOMAIN_FAILED,
-                $e->getMessage(),
-                $this->monitoringLogger->buildData([
-                    'domain'       => $domain,
-                    'requestBody'  => $requestBody,
-                    'responseBody' => $this->apiClient->getLastResponseBodyDecoded(),
-                    'statusCode'   => $this->apiClient->getLastStatusText(),
-                ])
-            );
-            return $result->setData($this->buildFailureResponse($e, 'Site script installation failed.'));
         }
 
         try {
             $script = $this->apiClient->getSiteScript();
-            $this->monitoringLogger->logInfo(
-                EventCode::GET_SCRIPT_SUCCESS,
-                $this->monitoringLogger->buildData([
-                    'domain'       => $domain,
-                    'responseBody' => new \stdClass(),
-                    'statusCode'   => $this->apiClient->getLastStatusText(),
-                ])
-            );
         } catch (ApiException $e) {
             $this->monitoringLogger->logError(
                 EventCode::GET_SCRIPT_FAILED,
@@ -130,6 +124,28 @@ class ConnectDomain extends Action implements HttpPostActionInterface
             );
             return $result->setData($this->buildFailureResponse($e, 'Site script installation failed.'));
         }
+
+        if (trim($script) === '') {
+            $this->monitoringLogger->logError(
+                EventCode::GET_SCRIPT_FAILED,
+                'Site script response is empty.',
+                $this->monitoringLogger->buildData([
+                    'domain'       => $domain,
+                    'responseBody' => new \stdClass(),
+                    'statusCode'   => $this->apiClient->getLastStatusText(),
+                ])
+            );
+            return $result->setData(['success' => false, 'error' => (string) __('Site script installation failed.')]);
+        }
+
+        $this->monitoringLogger->logInfo(
+            EventCode::GET_SCRIPT_SUCCESS,
+            $this->monitoringLogger->buildData([
+                'domain'       => $domain,
+                'responseBody' => new \stdClass(),
+                'statusCode'   => $this->apiClient->getLastStatusText(),
+            ])
+        );
 
         try {
             $this->configWriter->save('yespo_cdp/integration/site_script', $script, ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
@@ -166,7 +182,7 @@ class ConnectDomain extends Action implements HttpPostActionInterface
             return [
                 'success'    => false,
                 'error'      => (string) __(
-                    'Invalid API key. Deactivate the module and try again using a valid API key with Full access permissions. The configuration will restart, but any data already transferred will not be lost.'
+                    'Invalid API key. Disable integration and try again using a valid API key with Full access permissions. The configuration will restart, but any data already transferred will not be lost.'
                 ),
                 'retryable'  => false,
                 'invalidKey' => true,

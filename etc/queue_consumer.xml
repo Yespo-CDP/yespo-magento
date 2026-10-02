@@ -13,4 +13,12 @@
               queue="yespo.contact.bulk_batch"
               maxMessages="1000"
               handler="Yespo\Cdp\Model\Queue\Consumer\ContactBulkBatchConsumer::processBatch"/>
+    <consumer name="yespo.order.sync"
+              queue="yespo.order.sync"
+              maxMessages="1000"
+              handler="Yespo\Cdp\Model\Queue\Consumer\OrderConsumer::processSyncMessage"/>
+    <consumer name="yespo.order.bulk_batch"
+              queue="yespo.order.bulk_batch"
+              maxMessages="1000"
+              handler="Yespo\Cdp\Model\Queue\Consumer\OrderBulkBatchConsumer::processBatch"/>
 </config>

@@ -37,20 +37,56 @@ class DataSyncState
     /**
      * @return array{dataSyncEnabled: bool, sectionState: string, contactsRowState: string,
      *     total: int, synchronized: int, successCount: int, failed: int, importComplete: bool,
-     *     errorType: string}
+     *     errorType: string, ordersRowState: string, ordersTotal: int, ordersSynchronized: int,
+     *     ordersSuccessCount: int, ordersFailed: int, ordersImportComplete: bool, ordersErrorType: string}
      */
     public function getSnapshot(): array
     {
         return [
-            'dataSyncEnabled'  => $this->config->isDataSyncEnabled(),
-            'sectionState'     => $this->config->getDataSyncState(),
-            'contactsRowState' => $this->config->getContactsRowState(),
-            'total'            => $this->config->getContactsTotal(),
-            'synchronized'     => $this->config->getContactsSynchronized(),
-            'successCount'     => $this->config->getContactsSuccess(),
-            'failed'           => $this->config->getContactsFailed(),
-            'importComplete'   => $this->config->isContactsImportComplete(),
-            'errorType'        => $this->config->getContactsErrorType(),
+            'dataSyncEnabled'      => $this->config->isDataSyncEnabled(),
+            'sectionState'         => $this->config->getDataSyncState(),
+            'contactsRowState'     => $this->config->getContactsRowState(),
+            'total'                => $this->config->getContactsTotal(),
+            'synchronized'         => $this->config->getContactsSynchronized(),
+            'successCount'         => $this->config->getContactsSuccess(),
+            'failed'               => $this->config->getContactsFailed(),
+            'importComplete'       => $this->config->isContactsImportComplete(),
+            'errorType'            => $this->config->getContactsErrorType(),
+            'ordersRowState'       => $this->config->getOrdersRowState(),
+            'ordersTotal'          => $this->config->getOrdersTotal(),
+            'ordersSynchronized'   => $this->config->getOrdersSynchronized(),
+            'ordersSuccessCount'   => $this->config->getOrdersSuccess(),
+            'ordersFailed'         => $this->config->getOrdersFailed(),
+            'ordersImportComplete' => $this->config->isOrdersImportComplete(),
+            'ordersErrorType'      => $this->config->getOrdersErrorType(),
+        ];
+    }
+
+    /**
+     * @return array{dataSyncEnabled: bool, sectionState: string, contactsRowState: string,
+     *     total: int, synchronized: int, successCount: int, failed: int, importComplete: bool,
+     *     errorType: string, ordersRowState: string, ordersTotal: int, ordersSynchronized: int,
+     *     ordersSuccessCount: int, ordersFailed: int, ordersImportComplete: bool, ordersErrorType: string}
+     */
+    public function getLiveSnapshot(): array
+    {
+        return [
+            'dataSyncEnabled'      => $this->config->isDataSyncEnabledRaw(),
+            'sectionState'         => $this->config->getDataSyncStateRaw(),
+            'contactsRowState'     => $this->config->getContactsRowStateRaw(),
+            'total'                => $this->config->getContactsTotalRaw(),
+            'synchronized'         => $this->config->getContactsSynchronized(),
+            'successCount'         => $this->config->getContactsSuccess(),
+            'failed'               => $this->config->getContactsFailed(),
+            'importComplete'       => $this->config->isContactsImportCompleteRaw(),
+            'errorType'            => $this->config->getContactsErrorTypeRaw(),
+            'ordersRowState'       => $this->config->getOrdersRowStateRaw(),
+            'ordersTotal'          => $this->config->getOrdersTotalRaw(),
+            'ordersSynchronized'   => $this->config->getOrdersSynchronized(),
+            'ordersSuccessCount'   => $this->config->getOrdersSuccess(),
+            'ordersFailed'         => $this->config->getOrdersFailed(),
+            'ordersImportComplete' => $this->config->isOrdersImportCompleteRaw(),
+            'ordersErrorType'      => $this->config->getOrdersErrorTypeRaw(),
         ];
     }
 
@@ -74,7 +110,7 @@ class DataSyncState
     }
 
     /**
-     * @return int the new run id
+     * @return int
      */
     public function startNewRun(): int
     {

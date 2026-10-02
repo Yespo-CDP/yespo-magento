@@ -53,8 +53,9 @@ class RetryQueueTest extends TestCase
         $this->select->method('order')->willReturnSelf();
         $this->select->method('limit')->willReturnSelf();
 
-        $this->config->method('getContactRetryMaxAttempts')->willReturn(5);
-        $this->config->method('getContactRetryIntervalMinutes')->willReturn(2);
+        $this->config->method('getRetryMaxAttempts')->willReturn(5);
+        $this->config->method('getBulkRetrySchedule')->willReturn([1, 5, 10]);
+        $this->config->method('getRealtimeRetrySchedule')->willReturn([1, 2, 5]);
         $this->dateTime->method('gmtDate')->willReturn('2026-08-14 10:05:00');
         $this->monitoringLogger->method('buildData')->willReturnCallback(
             static fn (array $context = []): string => (string) json_encode($context)
@@ -166,7 +167,7 @@ class RetryQueueTest extends TestCase
     /**
      * @return void
      */
-    public function testRecordAttemptFailureUsesTheExplicitDelayOverConfigDefault(): void
+    public function testRecordAttemptFailureAcceptsTheRealtimeProfile(): void
     {
         $this->connection->method('fetchOne')->willReturn(2);
 
@@ -178,9 +179,35 @@ class RetryQueueTest extends TestCase
             }
         );
 
-        $this->retryQueue->recordAttemptFailure(7, 'SEND_CONTACT_FAILED', 'boom', [], 15);
+        $this->retryQueue->recordAttemptFailure(7, 'SEND_CONTACT_FAILED', 'boom', [], RetryQueue::PROFILE_REALTIME);
 
         $this->assertSame(['attempt_count' => 3, 'next_attempt_at' => '2026-08-14 10:05:00'], $updatedData);
+    }
+
+    /**
+     * The bulk schedule (1, 5, 10, hold) drives the delay: first deferral 1 min, then 5, then 10,
+     * then 10 for every further attempt.
+     *
+     * @return void
+     */
+    public function testBulkScheduleDrivesThePerAttemptDelay(): void
+    {
+        $capturedMinutes = [];
+        $this->dateTime->method('gmtDate')->willReturnCallback(
+            function (string $format, $timestamp) use (&$capturedMinutes): string {
+                $capturedMinutes[] = (int) round(((int) $timestamp - time()) / 60);
+                return '2026-08-14 10:05:00';
+            }
+        );
+        $this->connection->method('update')->willReturn(1);
+
+        // createFirstFailure -> attempt 1 -> schedule[0] = 1
+        $this->retryQueue->createFirstFailure('yespo.order.bulk_batch', ['batch' => 1], RetryQueue::PROFILE_BULK);
+        // recordAttemptFailure bumping 1->2 -> schedule[1] = 5
+        $this->connection->method('fetchOne')->willReturn(1);
+        $this->retryQueue->recordAttemptFailure(7, 'SEND_ORDERS_BULK_FAILED', 'boom', [], RetryQueue::PROFILE_BULK);
+
+        $this->assertSame([1, 5], $capturedMinutes);
     }
 
     /**

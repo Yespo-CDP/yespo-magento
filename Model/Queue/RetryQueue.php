@@ -20,7 +20,14 @@ use Magento\Framework\Stdlib\DateTime\DateTime;
  */
 class RetryQueue
 {
+    public const PROFILE_BULK     = 'bulk';
+    public const PROFILE_REALTIME = 'realtime';
+
     private const TABLE = 'yespo_cdp_contact_retry';
+
+    private const REDELIVERY_LEASE_MINUTES = 10;
+
+    private const DEFERRED_RETRY_MINUTES = 5;
 
     /**
      * RetryQueue constructor.
@@ -43,14 +50,13 @@ class RetryQueue
 
     /**
      * @param string $topic
-     * @param array<string, mixed> $payload
-     * @param int|null $delayMinutes minutes until the first retry attempt; defaults to
-     *     {@see Config::getContactRetryIntervalMinutes()} when omitted
+     * @param array $payload
+     * @param string $profile
      * @return void
      */
-    public function createFirstFailure(string $topic, array $payload, ?int $delayMinutes = null): void
+    public function createFirstFailure(string $topic, array $payload, string $profile = self::PROFILE_BULK): void
     {
-        $this->insertRow($topic, $payload, 1, $delayMinutes);
+        $this->insertRow($topic, $payload, 1, $this->delayForAttempt(1, $profile));
     }
 
     /**
@@ -60,15 +66,15 @@ class RetryQueue
      */
     public function createDeferred(string $topic, array $payload): void
     {
-        $this->insertRow($topic, $payload, 0);
+        $this->insertRow($topic, $payload, 0, self::DEFERRED_RETRY_MINUTES);
     }
 
     /**
      * @param int $retryId
      * @param string $eventCode
      * @param string $errorMessage
-     * @param array<string, mixed> $logContext
-     * @param int|null $delayMinutes
+     * @param array $logContext
+     * @param string $profile
      * @return bool
      */
     public function recordAttemptFailure(
@@ -76,7 +82,7 @@ class RetryQueue
         string $eventCode,
         string $errorMessage,
         array $logContext = [],
-        ?int $delayMinutes = null
+        string $profile = self::PROFILE_BULK
     ): bool {
         $connection = $this->resourceConnection->getConnection();
         $table      = $this->resourceConnection->getTableName(self::TABLE);
@@ -90,15 +96,19 @@ class RetryQueue
         }
         $attemptCount = (int) $attemptCountRaw;
 
-        if ($attemptCount >= $this->config->getContactRetryMaxAttempts()) {
+        if ($attemptCount >= $this->config->getRetryMaxAttempts()) {
             $this->delete($retryId);
             $this->monitoringLogger->logError($eventCode, $errorMessage, $this->monitoringLogger->buildData($logContext));
             return true;
         }
 
+        $nextAttempt = $attemptCount + 1;
         $connection->update(
             $table,
-            ['attempt_count' => $attemptCount + 1, 'next_attempt_at' => $this->nextAttemptAt($delayMinutes)],
+            [
+                'attempt_count'   => $nextAttempt,
+                'next_attempt_at' => $this->nextAttemptAt($this->delayForAttempt($nextAttempt, $profile)),
+            ],
             ['retry_id = ?' => $retryId]
         );
         return false;
@@ -108,10 +118,10 @@ class RetryQueue
      * @param string $topic
      * @param array<string, mixed> $payload
      * @param int $attemptCount
-     * @param int|null $delayMinutes
+     * @param int $delayMinutes
      * @return void
      */
-    private function insertRow(string $topic, array $payload, int $attemptCount, ?int $delayMinutes = null): void
+    private function insertRow(string $topic, array $payload, int $attemptCount, int $delayMinutes): void
     {
         $connection = $this->resourceConnection->getConnection();
         $connection->insert($this->resourceConnection->getTableName(self::TABLE), [
@@ -169,19 +179,33 @@ class RetryQueue
         $connection = $this->resourceConnection->getConnection();
         $connection->update(
             $this->resourceConnection->getTableName(self::TABLE),
-            ['next_attempt_at' => $this->nextAttemptAt()],
+            ['next_attempt_at' => $this->nextAttemptAt(self::REDELIVERY_LEASE_MINUTES)],
             ['retry_id = ?' => $retryId]
         );
     }
 
     /**
-     * @param int|null $delayMinutes
+     * @param int $attempt
+     * @param string $profile
+     * @return int
+     */
+    private function delayForAttempt(int $attempt, string $profile): int
+    {
+        $schedule = $profile === self::PROFILE_REALTIME
+            ? $this->config->getRealtimeRetrySchedule()
+            : $this->config->getBulkRetrySchedule();
+
+        $index = min(max($attempt - 1, 0), count($schedule) - 1);
+        return $schedule[$index];
+    }
+
+    /**
+     * @param int $delayMinutes
      * @return string
      */
-    private function nextAttemptAt(?int $delayMinutes = null): string
+    private function nextAttemptAt(int $delayMinutes): string
     {
-        $minutes   = $delayMinutes ?? $this->config->getContactRetryIntervalMinutes();
-        $timestamp = strtotime('+' . $minutes . ' minutes');
+        $timestamp = strtotime('+' . max($delayMinutes, 1) . ' minutes');
         return $this->dateTime->gmtDate('Y-m-d H:i:s', $timestamp !== false ? $timestamp : null);
     }
 }

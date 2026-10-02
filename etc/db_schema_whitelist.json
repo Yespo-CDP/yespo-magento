@@ -46,5 +46,14 @@
         "constraint": {
             "PRIMARY": true
         }
+    },
+    "yespo_cdp_pending_order_resync": {
+        "column": {
+            "order_id": true,
+            "created_at": true
+        },
+        "constraint": {
+            "PRIMARY": true
+        }
     }
 }

@@ -208,6 +208,132 @@ class ConfigTest extends TestCase
     /**
      * @return void
      */
+    public function testGetQueueBacklogThresholdReturnsValueWhenPositive(): void
+    {
+        $this->scopeConfig->method('getValue')->willReturn('1000');
+        $this->assertSame(1000, $this->config->getQueueBacklogThreshold());
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetQueueBacklogThresholdFallsBackTo500WhenZero(): void
+    {
+        $this->scopeConfig->method('getValue')->willReturn('0');
+        $this->assertSame(500, $this->config->getQueueBacklogThreshold());
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetQueueBacklogDetectedQueueReturnsStoredValue(): void
+    {
+        $this->scopeConfig->method('getValue')->willReturn('yespo.order.sync');
+        $this->assertSame('yespo.order.sync', $this->config->getQueueBacklogDetectedQueue());
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetQueueBacklogDetectedQueueReturnsEmptyStringWhenNotSet(): void
+    {
+        $this->scopeConfig->method('getValue')->willReturn(null);
+        $this->assertSame('', $this->config->getQueueBacklogDetectedQueue());
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetStuckMessageThresholdMinutesReturnsValueWhenPositive(): void
+    {
+        $this->scopeConfig->method('getValue')->willReturn('20');
+        $this->assertSame(20, $this->config->getStuckMessageThresholdMinutes());
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetStuckMessageThresholdMinutesFallsBackTo15WhenZero(): void
+    {
+        $this->scopeConfig->method('getValue')->willReturn('0');
+        $this->assertSame(15, $this->config->getStuckMessageThresholdMinutes());
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetAmqpNoConsumerThresholdMinutesReturnsValueWhenPositive(): void
+    {
+        $this->scopeConfig->method('getValue')->willReturn('10');
+        $this->assertSame(10, $this->config->getAmqpNoConsumerThresholdMinutes());
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetAmqpNoConsumerThresholdMinutesFallsBackTo5WhenZero(): void
+    {
+        $this->scopeConfig->method('getValue')->willReturn('0');
+        $this->assertSame(5, $this->config->getAmqpNoConsumerThresholdMinutes());
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetAmqpNoConsumerSinceQueueReturnsStoredValue(): void
+    {
+        $this->scopeConfig->method('getValue')->willReturn('yespo.contact.sync');
+        $this->assertSame('yespo.contact.sync', $this->config->getAmqpNoConsumerSinceQueue());
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetAmqpNoConsumerSinceReturnsStoredValue(): void
+    {
+        $this->scopeConfig->method('getValue')->willReturn('1700000000');
+        $this->assertSame(1700000000, $this->config->getAmqpNoConsumerSince());
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetAmqpNoConsumerDetectedQueueReturnsStoredValue(): void
+    {
+        $this->scopeConfig->method('getValue')->willReturn('yespo.order.sync');
+        $this->assertSame('yespo.order.sync', $this->config->getAmqpNoConsumerDetectedQueue());
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetAmqpNoConsumerDetectedQueueReturnsEmptyStringWhenNotSet(): void
+    {
+        $this->scopeConfig->method('getValue')->willReturn(null);
+        $this->assertSame('', $this->config->getAmqpNoConsumerDetectedQueue());
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetAmqpBacklogDetectedQueueReturnsStoredValue(): void
+    {
+        $this->scopeConfig->method('getValue')->willReturn('yespo.contact.bulk_batch');
+        $this->assertSame('yespo.contact.bulk_batch', $this->config->getAmqpBacklogDetectedQueue());
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetAmqpBacklogDetectedQueueReturnsEmptyStringWhenNotSet(): void
+    {
+        $this->scopeConfig->method('getValue')->willReturn(null);
+        $this->assertSame('', $this->config->getAmqpBacklogDetectedQueue());
+    }
+
+    /**
+     * @return void
+     */
     public function testGetDisabledReasonReturnsStoredValue(): void
     {
         $this->scopeConfig->method('getValue')->willReturn(Config::DISABLED_REASON_CONNECTION_FAILURE);
@@ -397,37 +523,58 @@ class ConfigTest extends TestCase
     /**
      * @return void
      */
-    public function testGetContactRetryMaxAttemptsReturnsValueWhenPositive(): void
+    public function testGetRetryMaxAttemptsReturnsValueWhenPositive(): void
     {
         $this->scopeConfig->method('getValue')->willReturn('8');
-        $this->assertSame(8, $this->config->getContactRetryMaxAttempts());
+        $this->assertSame(8, $this->config->getRetryMaxAttempts());
     }
 
     /**
      * @return void
      */
-    public function testGetContactRetryMaxAttemptsFallsBackTo5WhenZero(): void
+    public function testGetRetryMaxAttemptsFallsBackTo5WhenUnset(): void
     {
         $this->scopeConfig->method('getValue')->willReturn('0');
-        $this->assertSame(5, $this->config->getContactRetryMaxAttempts());
+        $this->assertSame(5, $this->config->getRetryMaxAttempts());
     }
 
     /**
      * @return void
      */
-    public function testGetContactRetryIntervalMinutesReturnsValueWhenPositive(): void
+    public function testGetRetryMaxAttemptsFallsBackToLegacyPathWhenNewPathUnset(): void
     {
-        $this->scopeConfig->method('getValue')->willReturn('10');
-        $this->assertSame(10, $this->config->getContactRetryIntervalMinutes());
+        $this->scopeConfig->method('getValue')->willReturnMap([
+            ['yespo_cdp_options/sync_advanced/retry_max_attempts', 'store', null, null],
+            ['yespo_cdp_options/contacts_advanced/contact_retry_max_attempts', 'store', null, '9'],
+        ]);
+        $this->assertSame(9, $this->config->getRetryMaxAttempts());
     }
 
     /**
      * @return void
      */
-    public function testGetContactRetryIntervalMinutesFallsBackTo2WhenZero(): void
+    public function testGetBulkRetryScheduleParsesCsv(): void
     {
-        $this->scopeConfig->method('getValue')->willReturn('0');
-        $this->assertSame(2, $this->config->getContactRetryIntervalMinutes());
+        $this->scopeConfig->method('getValue')->willReturn('2, 4 ,8');
+        $this->assertSame([2, 4, 8], $this->config->getBulkRetrySchedule());
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetBulkRetryScheduleDefaultsWhenBlankOrInvalid(): void
+    {
+        $this->scopeConfig->method('getValue')->willReturn('x,-1,0');
+        $this->assertSame([1, 5, 10], $this->config->getBulkRetrySchedule());
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetRealtimeRetryScheduleDefaultsWhenBlank(): void
+    {
+        $this->scopeConfig->method('getValue')->willReturn('');
+        $this->assertSame([1, 2, 5], $this->config->getRealtimeRetrySchedule());
     }
 
     /**
@@ -460,6 +607,26 @@ class ConfigTest extends TestCase
     /**
      * @return void
      */
+    public function testWasDataSyncEverStartedReadsStickyFlag(): void
+    {
+        $this->scopeConfig->method('isSetFlag')
+            ->with('yespo_cdp_contacts/sync/data_sync_ever_started')
+            ->willReturn(true);
+        $this->assertTrue($this->config->wasDataSyncEverStarted());
+    }
+
+    /**
+     * @return void
+     */
+    public function testWasDataSyncEverStartedFalseWhenUnset(): void
+    {
+        $this->scopeConfig->method('isSetFlag')->willReturn(false);
+        $this->assertFalse($this->config->wasDataSyncEverStarted());
+    }
+
+    /**
+     * @return void
+     */
     public function testGetDataSyncStateDefaultsToDefaultWhenUnset(): void
     {
         $this->scopeConfig->method('getValue')->willReturn('');
@@ -487,10 +654,55 @@ class ConfigTest extends TestCase
     /**
      * @return void
      */
+    public function testGetDataSyncStateRawReturnsStoredValueBypassingCache(): void
+    {
+        $this->mockRawSyncValue(Config::DATA_SYNC_STATE_ERROR);
+        $this->assertSame(Config::DATA_SYNC_STATE_ERROR, $this->config->getDataSyncStateRaw());
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetDataSyncStateRawDefaultsToDefaultWhenUnset(): void
+    {
+        $this->mockRawSyncValue('');
+        $this->assertSame(Config::DATA_SYNC_STATE_DEFAULT, $this->config->getDataSyncStateRaw());
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetContactsRowStateRawReturnsStoredValueBypassingCache(): void
+    {
+        $this->mockRawSyncValue(Config::DATA_SYNC_STATE_LOADING);
+        $this->assertSame(Config::DATA_SYNC_STATE_LOADING, $this->config->getContactsRowStateRaw());
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetContactsRowStateRawDefaultsToDefaultWhenUnset(): void
+    {
+        $this->mockRawSyncValue(false);
+        $this->assertSame(Config::DATA_SYNC_STATE_DEFAULT, $this->config->getContactsRowStateRaw());
+    }
+
+    /**
+     * @return void
+     */
     public function testGetContactsTotalReturnsStoredValue(): void
     {
         $this->scopeConfig->method('getValue')->willReturn('42');
         $this->assertSame(42, $this->config->getContactsTotal());
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetContactsTotalRawReturnsStoredValueBypassingCache(): void
+    {
+        $this->mockRawSyncValue('42');
+        $this->assertSame(42, $this->config->getContactsTotalRaw());
     }
 
     /**
@@ -613,10 +825,100 @@ class ConfigTest extends TestCase
     /**
      * @return void
      */
+    public function testIsContactsImportCompleteRawReturnsTrueWhenSetBypassingCache(): void
+    {
+        $this->mockRawSyncValue('1');
+        $this->assertTrue($this->config->isContactsImportCompleteRaw());
+    }
+
+    /**
+     * @return void
+     */
+    public function testIsContactsImportCompleteRawReturnsFalseWhenUnset(): void
+    {
+        $this->mockRawSyncValue(false);
+        $this->assertFalse($this->config->isContactsImportCompleteRaw());
+    }
+
+    /**
+     * @return void
+     */
     public function testGetContactsErrorTypeReturnsStoredValue(): void
     {
         $this->scopeConfig->method('getValue')->willReturn(Config::CONTACTS_ERROR_TYPE_INVALID_KEY);
         $this->assertSame(Config::CONTACTS_ERROR_TYPE_INVALID_KEY, $this->config->getContactsErrorType());
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetContactsErrorTypeRawReturnsStoredValueBypassingCache(): void
+    {
+        $this->mockRawSyncValue(Config::CONTACTS_ERROR_TYPE_INVALID_KEY);
+        $this->assertSame(Config::CONTACTS_ERROR_TYPE_INVALID_KEY, $this->config->getContactsErrorTypeRaw());
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetOrdersRowStateRawReturnsStoredValueBypassingCache(): void
+    {
+        $this->mockRawSyncValue(Config::DATA_SYNC_STATE_ERROR);
+        $this->assertSame(Config::DATA_SYNC_STATE_ERROR, $this->config->getOrdersRowStateRaw());
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetOrdersRowStateRawDefaultsToDefaultWhenUnset(): void
+    {
+        $this->mockRawSyncValue(false);
+        $this->assertSame(Config::DATA_SYNC_STATE_DEFAULT, $this->config->getOrdersRowStateRaw());
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetOrdersTotalReturnsStoredValue(): void
+    {
+        $this->scopeConfig->method('getValue')->willReturn('42');
+        $this->assertSame(42, $this->config->getOrdersTotal());
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetOrdersTotalRawReturnsStoredValueBypassingCache(): void
+    {
+        $this->mockRawSyncValue('42');
+        $this->assertSame(42, $this->config->getOrdersTotalRaw());
+    }
+
+    /**
+     * @return void
+     */
+    public function testIsOrdersImportCompleteRawReturnsTrueWhenSetBypassingCache(): void
+    {
+        $this->mockRawSyncValue('1');
+        $this->assertTrue($this->config->isOrdersImportCompleteRaw());
+    }
+
+    /**
+     * @return void
+     */
+    public function testIsOrdersImportCompleteRawReturnsFalseWhenUnset(): void
+    {
+        $this->mockRawSyncValue(false);
+        $this->assertFalse($this->config->isOrdersImportCompleteRaw());
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetOrdersErrorTypeRawReturnsStoredValueBypassingCache(): void
+    {
+        $this->mockRawSyncValue(Config::CONTACTS_ERROR_TYPE_HTTP_400);
+        $this->assertSame(Config::CONTACTS_ERROR_TYPE_HTTP_400, $this->config->getOrdersErrorTypeRaw());
     }
 
     /**
@@ -732,4 +1034,86 @@ class ConfigTest extends TestCase
         $this->assertSame([], $this->config->getSubscriptionGroupNames());
     }
 
+    /**
+     * @return void
+     */
+    public function testGetOrderStatusMappingReturnsBuiltInDefaultsWhenConfigEmpty(): void
+    {
+        $this->scopeConfig->method('getValue')->willReturn('');
+
+        $this->assertSame([
+            'pending'         => Config::ORDER_STATUS_INITIALIZED,
+            'pending_payment' => Config::ORDER_STATUS_INITIALIZED,
+            'holded'          => Config::ORDER_STATUS_INITIALIZED,
+            'payment_review'  => Config::ORDER_STATUS_INITIALIZED,
+            'processing'      => Config::ORDER_STATUS_IN_PROGRESS,
+            'complete'        => Config::ORDER_STATUS_DELIVERED,
+            'closed'          => Config::ORDER_STATUS_DELIVERED,
+            'canceled'        => Config::ORDER_STATUS_CANCELLED,
+            'fraud'           => Config::ORDER_STATUS_CANCELLED,
+        ], $this->config->getOrderStatusMapping());
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetOrderStatusMappingReadsANativeArrayAsShippedByConfigXmlDefault(): void
+    {
+        // etc/config.xml ships the default as nested XML, which scopeConfig returns as a native
+        // array (not a serialized string) -- must be handled without going through the serializer.
+        $this->scopeConfig->method('getValue')->willReturn([
+            'pending' => ['magento_status' => 'pending', 'yespo_status' => Config::ORDER_STATUS_INITIALIZED],
+        ]);
+        $this->serializer->expects($this->never())->method('unserialize');
+
+        $mapping = $this->config->getOrderStatusMapping();
+
+        $this->assertSame(Config::ORDER_STATUS_INITIALIZED, $mapping['pending']);
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetOrderStatusMappingParsesSerializedAdminSavedRows(): void
+    {
+        $this->scopeConfig->method('getValue')->willReturn('json-encoded-rows');
+        $this->serializer->method('unserialize')->willReturn([
+            ['magento_status' => 'processing', 'yespo_status' => Config::ORDER_STATUS_DELIVERED],
+        ]);
+
+        $mapping = $this->config->getOrderStatusMapping();
+
+        // Explicit admin row overrides the built-in default for the same Magento status...
+        $this->assertSame(Config::ORDER_STATUS_DELIVERED, $mapping['processing']);
+        // ...while every other status not mentioned keeps its built-in default.
+        $this->assertSame(Config::ORDER_STATUS_INITIALIZED, $mapping['pending']);
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetOrderStatusMappingReturnsDefaultsWhenSerializedValueIsInvalid(): void
+    {
+        $this->scopeConfig->method('getValue')->willReturn('not valid json');
+        $this->serializer->method('unserialize')->willThrowException(new \InvalidArgumentException('bad json'));
+
+        $this->assertSame(Config::ORDER_STATUS_INITIALIZED, $this->config->getOrderStatusMapping()['pending']);
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetOrderStatusMappingSkipsRowsMissingEitherStatus(): void
+    {
+        $this->scopeConfig->method('getValue')->willReturn([
+            ['magento_status' => 'processing'],
+            ['yespo_status' => Config::ORDER_STATUS_CANCELLED],
+            'not-even-an-array',
+        ]);
+
+        $mapping = $this->config->getOrderStatusMapping();
+
+        // Falls back to the built-in default since none of the malformed rows applied.
+        $this->assertSame(Config::ORDER_STATUS_IN_PROGRESS, $mapping['processing']);
+    }
 }

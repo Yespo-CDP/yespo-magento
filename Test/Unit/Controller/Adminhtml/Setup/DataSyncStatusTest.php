@@ -42,7 +42,7 @@ class DataSyncStatusTest extends TestCase
         $json->method('setData')->willReturnSelf();
         $this->resultJsonFactory->method('create')->willReturn($json);
 
-        $this->dataSyncState->method('getSnapshot')->willReturn([
+        $this->dataSyncState->method('getLiveSnapshot')->willReturn([
             'dataSyncEnabled' => true,
             'sectionState'    => 'loading',
             'total'           => 100,

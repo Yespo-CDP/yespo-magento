@@ -38,8 +38,8 @@
                        showInDefault="1" showInWebsite="0" showInStore="0">
                     <label>Phone Attribute</label>
                     <comment>Customer attribute used as the phone number. Falls back to the
-                        default billing address telephone. Locked once Data sync is enabled -
-                        reconnect the integration to change it.</comment>
+                        default billing address telephone. Locked once the historical import has
+                        started - reconnect the integration from scratch to change it.</comment>
                     <source_model>Yespo\Cdp\Model\Config\Source\CustomerPhoneAttributes</source_model>
                     <frontend_model>Yespo\Cdp\Block\Adminhtml\Form\Field\DataSyncLockedField</frontend_model>
                 </field>
@@ -47,8 +47,9 @@
                 <field id="default_calling_code" translate="label comment" type="select" sortOrder="40"
                        showInDefault="1" showInWebsite="1" showInStore="1">
                     <label>Default Calling Code</label>
-                    <comment>Used when the phone number has no country prefix. Locked once Data sync
-                        is enabled - reconnect the integration to change it.</comment>
+                    <comment>Used when the phone number has no country prefix. Locked once the
+                        historical import has started - reconnect the integration from scratch to
+                        change it.</comment>
                     <source_model>Yespo\Cdp\Model\Config\Source\CallingCodes</source_model>
                     <frontend_model>Yespo\Cdp\Block\Adminhtml\Form\Field\DataSyncLockedField</frontend_model>
                 </field>
@@ -57,7 +58,8 @@
                        showInDefault="1" showInWebsite="1" showInStore="1">
                     <label>Address Type</label>
                     <comment>Which of the customer's default addresses to send. Default: Billing.
-                        Locked once Data sync is enabled - reconnect the integration to change it.</comment>
+                        Locked once the historical import has started - reconnect the integration
+                        from scratch to change it.</comment>
                     <source_model>Yespo\Cdp\Model\Config\Source\AddressType</source_model>
                     <frontend_model>Yespo\Cdp\Block\Adminhtml\Form\Field\DataSyncLockedField</frontend_model>
                 </field>
@@ -73,6 +75,30 @@
                         Erase under System Options &gt; Advanced: Contact Sync. Manual Delete is
                         not affected by that limit.</comment>
                     <source_model>Yespo\Cdp\Model\Config\Source\ContactDeleteMode</source_model>
+                </field>
+            </group>
+        </section>
+
+        <section id="yespo_cdp_orders" translate="label" sortOrder="170"
+                 showInDefault="1" showInWebsite="1" showInStore="1">
+            <label>Order Sync</label>
+            <tab>yespo_cdp</tab>
+            <resource>Yespo_Cdp::yespo_cdp_orders</resource>
+            <group id="sync" translate="label comment" sortOrder="10"
+                   showInDefault="1" showInWebsite="1" showInStore="1">
+                <label>Order Status Mapping</label>
+                <comment>Maps a Magento order status to one of Yespo's order statuses (INITIALIZED,
+                    IN_PROGRESS, DELIVERED, CANCELLED, ABANDONED_SHOPPING_CART). Any Magento status
+                    not listed here falls back to a built-in default (pending/pending_payment/
+                    holded/payment_review > Initialized, processing > In Progress, complete/closed
+                    > Delivered, canceled/fraud > Cancelled). Locked once the historical import has
+                    started - reconnect the integration from scratch to change it.</comment>
+
+                <field id="order_status_mapping" translate="label" sortOrder="10"
+                       showInDefault="1" showInWebsite="1" showInStore="1">
+                    <label>Order Status Mapping</label>
+                    <frontend_model>Yespo\Cdp\Block\Adminhtml\Form\Field\OrderStatusMapping</frontend_model>
+                    <backend_model>Yespo\Cdp\Model\Config\Backend\OrderStatusMapping</backend_model>
                 </field>
             </group>
         </section>
@@ -196,6 +222,42 @@
                         only if Yespo support confirms a higher ceiling for your account.</comment>
                 </field>
 
+                <field id="queue_backlog_threshold" translate="label comment" type="text" sortOrder="110"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Queue Backlog Alert Threshold (messages)</label>
+                    <comment>Ready-message count on any single Yespo CDP queue (yespo.contact.sync/delete/
+                        bulk_batch, yespo.order.sync/bulk_batch) above which an admin notification is
+                        raised - a sign the consumer has stalled or can't keep up. Checked by the
+                        "Check Queue Backlog" cron job below. Only supported for the default "db" queue
+                        backend; if the queue backend is switched to amqp via env.php, this check is
+                        skipped (use RabbitMQ's own monitoring instead). Default: 500.</comment>
+                </field>
+
+                <field id="stuck_message_threshold_minutes" translate="label comment" type="text" sortOrder="115"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Stuck Queue Message Threshold (minutes)</label>
+                    <comment>Minutes a single Yespo CDP queue message can sit "in progress" with no
+                        activity before it's considered orphaned (the consumer process that took it
+                        died or hung without raising any error). Checked by the "Check Stuck Messages"
+                        cron job below: the first time past this threshold the message is pushed back
+                        for one retry; if it gets stuck again after that, it's marked as failed and
+                        left alone (for the two bulk-sync batch queues, this also flips the Data sync
+                        row to error state). Only supported for the default "db" queue backend.
+                        Default: 15.</comment>
+                </field>
+
+                <field id="amqp_no_consumer_threshold_minutes" translate="label comment" type="text" sortOrder="116"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Amqp No-Consumer Alert Threshold (minutes)</label>
+                    <comment><![CDATA[Minutes a Yespo CDP amqp queue can have zero registered consumers before
+                        an admin notification is raised - a sign nobody is actually listening, even
+                        if a <code>queue:consumers:start</code> process still looks alive in the
+                        process list. Checked by the "Check Amqp Queues" cron job below. Only applies
+                        when the queue backend is amqp (resolved per-topic, matching whatever
+                        env.php/queue_publisher.xml actually configure - no code change needed to
+                        switch backends). Default: 5.]]></comment>
+                </field>
+
             </group>
             <group id="contacts_advanced" translate="label" sortOrder="55"
                    showInDefault="1" showInWebsite="0" showInStore="0">
@@ -217,6 +279,49 @@
                     <comment>Customers per Yespo API request during a bulk/historical sync. Default
                         and maximum: 2000 - Yespo's bulk contacts endpoint rejects larger batches,
                         so values above 2000 are capped.</comment>
+                </field>
+            </group>
+
+            <group id="orders_advanced" translate="label" sortOrder="57"
+                   showInDefault="1" showInWebsite="0" showInStore="0">
+                <label>Advanced: Order Sync</label>
+
+                <field id="bulk_batch_size" translate="label comment" type="text" sortOrder="30"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Bulk Sync Batch Size</label>
+                    <comment>Orders per Yespo API request during a bulk/historical sync. Default
+                        and maximum: 1000 - Yespo's orders endpoint rejects larger batches, so
+                        values above 1000 are capped.</comment>
+                </field>
+            </group>
+
+            <group id="sync_advanced" translate="label comment" sortOrder="58"
+                   showInDefault="1" showInWebsite="0" showInStore="0">
+                <label>Advanced: Retry Handling</label>
+                <comment>Applies to both Contact Sync and Order Sync, on HTTP 429 and 5xx responses.</comment>
+
+                <field id="retry_max_attempts" translate="label comment" type="text" sortOrder="10"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Max Retry Attempts</label>
+                    <comment>How many times a failed batch or record is retried in the background
+                        before the Data sync row is put into the error state and Try again is
+                        shown. Default: 5.</comment>
+                </field>
+
+                <field id="bulk_retry_schedule" translate="label comment" type="text" sortOrder="20"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Bulk Import Retry Schedule (minutes)</label>
+                    <comment>Comma-separated per-attempt delay for a failed historical-import batch,
+                        e.g. 1,5,10 - wait 1 minute before the first retry, 5 before the second, 10
+                        before each one after that. Default: 1,5,10.</comment>
+                </field>
+
+                <field id="realtime_retry_schedule" translate="label comment" type="text" sortOrder="30"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Real-time Event Retry Schedule (minutes)</label>
+                    <comment>Comma-separated per-attempt delay for a failed real-time single contact
+                        or order transfer. Shorter than the bulk schedule - losing one record is
+                        less costly than losing a batch. Default: 1,2,5.</comment>
                 </field>
             </group>
 
@@ -246,10 +351,11 @@
 
                 <field id="retry_contact_sync_schedule" translate="label comment" type="text" sortOrder="10"
                        showInDefault="1" showInWebsite="0" showInStore="0">
-                    <label>Retry Contact Sync</label>
+                    <label>Retry Contact/Order Sync</label>
                     <backend_model>Yespo\Cdp\Model\Config\Backend\CronExpression</backend_model>
-                    <comment>Default: */2 * * * * (every 2 minutes). Republishes due rows from the
-                        internal contact sync retry queue.</comment>
+                    <comment>Default: * * * * * (every minute) - so a 1-minute first retry in the
+                        retry schedule is honoured. Republishes due rows from the internal contact
+                        and order sync retry queue.</comment>
                 </field>
 
                 <field id="check_bulk_sessions_schedule" translate="label comment" type="text" sortOrder="15"
@@ -259,6 +365,42 @@
                     <comment>Default: * * * * * (every minute). Checks Yespo's import status for
                         historical-import batches sent since the last check, and updates the
                         Data sync section's Successful/Failed counters once each resolves.</comment>
+                </field>
+            </group>
+
+            <group id="queue_cron" translate="label comment" sortOrder="67"
+                   showInDefault="1" showInWebsite="0" showInStore="0">
+                <label>Cron Schedule: Queue Monitoring</label>
+                <comment>Standard cron expression (minute hour day month weekday). Leave empty to use the
+                    module default. Jobs run in their own "yespo_cdp" cron group, isolated from
+                    Magento's default cron group.</comment>
+
+                <field id="check_queue_backlog_schedule" translate="label comment" type="text" sortOrder="10"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Check Queue Backlog</label>
+                    <backend_model>Yespo\Cdp\Model\Config\Backend\CronExpression</backend_model>
+                    <comment>Default: */5 * * * * (every 5 minutes). Counts ready messages on every
+                        Yespo CDP queue and raises an admin notification once the Queue Backlog Alert
+                        Threshold above is exceeded.</comment>
+                </field>
+
+                <field id="check_stuck_messages_schedule" translate="label comment" type="text" sortOrder="20"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Check Stuck Messages</label>
+                    <backend_model>Yespo\Cdp\Model\Config\Backend\CronExpression</backend_model>
+                    <comment>Default: */5 * * * * (every 5 minutes). Finds Yespo CDP queue messages
+                        stuck "in progress" past the Stuck Queue Message Threshold above and recovers
+                        them (see that field's comment for the retry-then-fail behavior).</comment>
+                </field>
+
+                <field id="check_amqp_queues_schedule" translate="label comment" type="text" sortOrder="30"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Check Amqp Queues</label>
+                    <backend_model>Yespo\Cdp\Model\Config\Backend\CronExpression</backend_model>
+                    <comment>Default: */5 * * * * (every 5 minutes). For any Yespo CDP topic currently
+                        resolved to the amqp connection: checks for zero registered consumers (see the
+                        Amqp No-Consumer Alert Threshold above) and for message backlog past the Queue
+                        Backlog Alert Threshold above.</comment>
                 </field>
             </group>
         </section>

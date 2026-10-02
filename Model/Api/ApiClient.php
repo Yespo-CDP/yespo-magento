@@ -64,11 +64,18 @@ class ApiClient implements ApiClientInterface
         try {
             return $this->httpClient->post('/api/v1/site/webpush/domain', $data);
         } catch (ApiException $e) {
-            if (stripos($this->httpClient->getLastResponseBody(), 'already in use') !== false) {
+            $body   = $this->httpClient->getLastResponseBody();
+            $status = $e->getCode();
+            $isSuccessHttp = $status >= 200 && $status < 300;
+            $alreadyOwned  = stripos($body, 'already in use') !== false
+                || stripos($body, 'already registered') !== false;
+            $foreignOrg    = preg_match('/(another|different)\s+organi[sz]ation/i', $body) === 1;
+
+            if ($isSuccessHttp && $alreadyOwned && !$foreignOrg) {
                 return [
                     'success' => [[
                         'domain'  => (string) ($data['domain'] ?? ''),
-                        'message' => $this->httpClient->getLastResponseBody(),
+                        'message' => $body,
                         'status'  => 'already_registered',
                     ]],
                 ];
@@ -142,6 +149,16 @@ class ApiClient implements ApiClientInterface
     public function getImportSessionStatus(string $sessionId): array
     {
         return (array) $this->httpClient->get('/api/v1/importstatus/' . $sessionId);
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     * @return array<string, mixed>
+     * @throws ApiException
+     */
+    public function ordersBulkUpdate(array $payload): array
+    {
+        return $this->httpClient->post('/api/v1/orders', $payload);
     }
 
     /**

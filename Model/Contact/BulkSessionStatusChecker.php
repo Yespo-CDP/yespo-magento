@@ -13,6 +13,9 @@ use Yespo\Cdp\Model\Api\ApiClient;
 use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
+use Yespo\Cdp\Model\Queue\Publisher;
+use Magento\Sales\Model\ResourceModel\Order\CollectionFactory as OrderCollectionFactory;
+use Magento\Store\Model\StoreManagerInterface;
 
 /**
  * Class BulkSessionStatusChecker
@@ -29,6 +32,9 @@ class BulkSessionStatusChecker
      * @param DataSyncState $dataSyncState
      * @param MonitoringLogger $monitoringLogger
      * @param Logger $logger
+     * @param Publisher $publisher
+     * @param OrderCollectionFactory $orderCollectionFactory
+     * @param StoreManagerInterface $storeManager
      */
     public function __construct(
         private readonly BulkSessionTracker $bulkSessionTracker,
@@ -36,7 +42,10 @@ class BulkSessionStatusChecker
         private readonly Config $config,
         private readonly DataSyncState $dataSyncState,
         private readonly MonitoringLogger $monitoringLogger,
-        private readonly Logger $logger
+        private readonly Logger $logger,
+        private readonly Publisher $publisher,
+        private readonly OrderCollectionFactory $orderCollectionFactory,
+        private readonly StoreManagerInterface $storeManager
     ) {
     }
 
@@ -237,12 +246,54 @@ class BulkSessionStatusChecker
 
         $this->dataSyncState->save([
             'contacts_row_state'       => Config::DATA_SYNC_STATE_SUCCESS,
-            'data_sync_state'          => Config::DATA_SYNC_STATE_SUCCESS,
             'contacts_import_complete' => '1',
         ]);
         $this->monitoringLogger->logInfo(
             EventCode::SEND_CONTACTS_BULK_SUCCESS,
             $this->monitoringLogger->buildData(['total' => $this->config->getContactsTotal()])
+        );
+
+        $this->startOrderImport();
+    }
+
+    /**
+     * @return void
+     */
+    private function startOrderImport(): void
+    {
+        if ($this->config->isOrdersImportComplete()) {
+            return;
+        }
+
+        $websiteId = $this->config->getConnectedWebsiteId();
+        $total     = 0;
+        if ($websiteId !== null) {
+            try {
+                $website = $this->storeManager->getWebsite($websiteId);
+                /** @var \Magento\Store\Model\Website $website */
+                $storeIds = array_map('intval', $website->getStoreIds());
+                if ($storeIds !== []) {
+                    $collection = $this->orderCollectionFactory->create();
+                    $collection->addFieldToFilter('store_id', ['in' => $storeIds]);
+                    $total = (int) $collection->getSize();
+                }
+            } catch (\Throwable) {
+                $total = 0;
+            }
+        }
+
+        $this->dataSyncState->save([
+            'orders_row_state'  => Config::DATA_SYNC_STATE_LOADING,
+            'orders_total'      => $total,
+            'orders_error_type' => Config::CONTACTS_ERROR_TYPE_NONE,
+        ]);
+        $this->publisher->publish('yespo.order.bulk_batch', [
+            'batch'  => $this->config->getOrdersNextBatch(),
+            'run_id' => $this->config->getDataSyncRunId(),
+        ]);
+        $this->monitoringLogger->logInfo(
+            EventCode::SEND_ORDERS_BULK_STARTED,
+            $this->monitoringLogger->buildData(['total' => $total])
         );
     }
 }

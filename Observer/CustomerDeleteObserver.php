@@ -71,7 +71,7 @@ class CustomerDeleteObserver implements ObserverInterface
             $storeId = $customerData instanceof Customer ? (int) $customerData->getStoreId() : 0;
 
             if (!$this->config->isDataSyncEnabled()) {
-                if (!$this->config->isContactsImportComplete()) {
+                if (!$this->config->isOrdersImportComplete()) {
                     $this->pendingDeleteTracker->record($customerId, $erase, $storeId);
                 }
                 return;

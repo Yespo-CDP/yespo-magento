@@ -102,7 +102,7 @@ class CustomerRegisterObserverTest extends TestCase
     {
         $this->config->method('isEnabled')->willReturn(true);
         $this->config->method('isDataSyncEnabled')->willReturn(false);
-        $this->config->method('isContactsImportComplete')->willReturn(false);
+        $this->config->method('isOrdersImportComplete')->willReturn(false);
         $this->websiteScopeValidator->method('isWebsiteAllowed')->willReturn(true);
 
         $this->publisher->expects($this->never())->method('publish');
@@ -115,11 +115,31 @@ class CustomerRegisterObserverTest extends TestCase
     {
         $this->config->method('isEnabled')->willReturn(true);
         $this->config->method('isDataSyncEnabled')->willReturn(false);
-        $this->config->method('isContactsImportComplete')->willReturn(true);
+        $this->config->method('isOrdersImportComplete')->willReturn(true);
         $this->websiteScopeValidator->method('isWebsiteAllowed')->willReturn(true);
 
         $this->publisher->expects($this->never())->method('publish');
         $this->pendingResyncTracker->expects($this->never())->method('record');
+
+        $this->observer->execute($this->makeObserver($this->makeCustomer(5)));
+    }
+
+    /**
+     * The C9 case: contacts finished but the order import is still running when Data sync is
+     * disabled. Re-enabling then resumes (does not re-export contacts), so a contact created
+     * during the pause must still be recorded for replay.
+     *
+     * @return void
+     */
+    public function testExecuteRecordsPendingWhenContactsCompleteButOrderImportIsNot(): void
+    {
+        $this->config->method('isEnabled')->willReturn(true);
+        $this->config->method('isDataSyncEnabled')->willReturn(false);
+        $this->config->method('isContactsImportComplete')->willReturn(true);
+        $this->config->method('isOrdersImportComplete')->willReturn(false);
+        $this->websiteScopeValidator->method('isWebsiteAllowed')->willReturn(true);
+
+        $this->pendingResyncTracker->expects($this->once())->method('record')->with(5);
 
         $this->observer->execute($this->makeObserver($this->makeCustomer(5)));
     }

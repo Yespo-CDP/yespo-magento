@@ -53,18 +53,71 @@ class DataSyncStateTest extends TestCase
         $this->config->method('getContactsFailed')->willReturn(2);
         $this->config->method('isContactsImportComplete')->willReturn(false);
         $this->config->method('getContactsErrorType')->willReturn(Config::CONTACTS_ERROR_TYPE_NONE);
+        $this->config->method('getOrdersRowState')->willReturn(Config::DATA_SYNC_STATE_DEFAULT);
+        $this->config->method('getOrdersTotal')->willReturn(0);
+        $this->config->method('getOrdersSynchronized')->willReturn(0);
+        $this->config->method('getOrdersSuccess')->willReturn(0);
+        $this->config->method('getOrdersFailed')->willReturn(0);
+        $this->config->method('isOrdersImportComplete')->willReturn(false);
+        $this->config->method('getOrdersErrorType')->willReturn(Config::CONTACTS_ERROR_TYPE_NONE);
 
         $this->assertSame([
-            'dataSyncEnabled'  => true,
-            'sectionState'     => Config::DATA_SYNC_STATE_LOADING,
-            'contactsRowState' => Config::DATA_SYNC_STATE_LOADING,
-            'total'            => 100,
-            'synchronized'     => 40,
-            'successCount'     => 38,
-            'failed'           => 2,
-            'importComplete'   => false,
-            'errorType'        => Config::CONTACTS_ERROR_TYPE_NONE,
+            'dataSyncEnabled'      => true,
+            'sectionState'         => Config::DATA_SYNC_STATE_LOADING,
+            'contactsRowState'     => Config::DATA_SYNC_STATE_LOADING,
+            'total'                => 100,
+            'synchronized'         => 40,
+            'successCount'         => 38,
+            'failed'               => 2,
+            'importComplete'       => false,
+            'errorType'            => Config::CONTACTS_ERROR_TYPE_NONE,
+            'ordersRowState'       => Config::DATA_SYNC_STATE_DEFAULT,
+            'ordersTotal'          => 0,
+            'ordersSynchronized'   => 0,
+            'ordersSuccessCount'   => 0,
+            'ordersFailed'         => 0,
+            'ordersImportComplete' => false,
+            'ordersErrorType'      => Config::CONTACTS_ERROR_TYPE_NONE,
         ], $this->dataSyncState->getSnapshot());
+    }
+
+    public function testGetLiveSnapshotReadsStateFieldsFromRawConfigGetters(): void
+    {
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(true);
+        $this->config->method('getDataSyncStateRaw')->willReturn(Config::DATA_SYNC_STATE_LOADING);
+        $this->config->method('getContactsRowStateRaw')->willReturn(Config::DATA_SYNC_STATE_LOADING);
+        $this->config->method('getContactsTotalRaw')->willReturn(100);
+        $this->config->method('getContactsSynchronized')->willReturn(40);
+        $this->config->method('getContactsSuccess')->willReturn(38);
+        $this->config->method('getContactsFailed')->willReturn(2);
+        $this->config->method('isContactsImportCompleteRaw')->willReturn(false);
+        $this->config->method('getContactsErrorTypeRaw')->willReturn(Config::CONTACTS_ERROR_TYPE_NONE);
+        $this->config->method('getOrdersRowStateRaw')->willReturn(Config::DATA_SYNC_STATE_DEFAULT);
+        $this->config->method('getOrdersTotalRaw')->willReturn(0);
+        $this->config->method('getOrdersSynchronized')->willReturn(0);
+        $this->config->method('getOrdersSuccess')->willReturn(0);
+        $this->config->method('getOrdersFailed')->willReturn(0);
+        $this->config->method('isOrdersImportCompleteRaw')->willReturn(false);
+        $this->config->method('getOrdersErrorTypeRaw')->willReturn(Config::CONTACTS_ERROR_TYPE_NONE);
+
+        $this->assertSame([
+            'dataSyncEnabled'      => true,
+            'sectionState'         => Config::DATA_SYNC_STATE_LOADING,
+            'contactsRowState'     => Config::DATA_SYNC_STATE_LOADING,
+            'total'                => 100,
+            'synchronized'         => 40,
+            'successCount'         => 38,
+            'failed'               => 2,
+            'importComplete'       => false,
+            'errorType'            => Config::CONTACTS_ERROR_TYPE_NONE,
+            'ordersRowState'       => Config::DATA_SYNC_STATE_DEFAULT,
+            'ordersTotal'          => 0,
+            'ordersSynchronized'   => 0,
+            'ordersSuccessCount'   => 0,
+            'ordersFailed'         => 0,
+            'ordersImportComplete' => false,
+            'ordersErrorType'      => Config::CONTACTS_ERROR_TYPE_NONE,
+        ], $this->dataSyncState->getLiveSnapshot());
     }
 
     public function testSaveWritesEachValueAtDefaultScopeAndFlushesConfigCacheOnce(): void

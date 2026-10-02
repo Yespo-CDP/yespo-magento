@@ -56,7 +56,7 @@ class BulkSyncService
      * @param int|null $batchSizeOverride
      * @return array{status: 'not-connected'|'empty'|'started'|'failed', sessionId: string|null,
      *     total: int, error: ApiException|null}
-     * @throws \InvalidArgumentException
+     * @throws \InvalidArgumentException|\Magento\Framework\Exception\LocalizedException
      */
     public function run(?int $batchSizeOverride = null): array
     {

@@ -37,7 +37,7 @@ class DataSyncLockedField extends BaseField
      */
     protected function _getElementHtml(AbstractElement $element): string
     {
-        if ($this->yespoConfig->isDataSyncEnabled()) {
+        if ($this->yespoConfig->isDataSyncEnabled() || $this->yespoConfig->wasDataSyncEverStarted()) {
             $element->setData('disabled', true);
             $element->setData('readonly', true);
         }

@@ -17,6 +17,7 @@
         <arguments>
             <argument name="commands" xsi:type="array">
                 <item name="yespoCdpSyncCustomers" xsi:type="object">Yespo\Cdp\Console\Command\SyncCustomersCommand</item>
+                <item name="yespoCdpSyncOrders" xsi:type="object">Yespo\Cdp\Console\Command\SyncOrdersCommand</item>
             </argument>
         </arguments>
     </type>

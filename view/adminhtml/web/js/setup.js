@@ -1,8 +1,9 @@
 define([
     'jquery',
     'mage/translate',
-    'Yespo_Cdp/js/runner'
-], function ($, $t, createRunner) {
+    'Yespo_Cdp/js/runner',
+    'Magento_Ui/js/modal/confirm'
+], function ($, $t, createRunner, confirmModal) {
     'use strict';
 
     return function (config, element) {
@@ -66,7 +67,7 @@ define([
                 $icon.text('');
             }
 
-            var $msg = $step.find('.step-error');
+            var $msg = $step.find('.step-error, .step-success');
             if ((state === 'error' || state === 'skipped' || state === 'loading' || state === 'invalid-key' || state === 'done') && msg) {
                 $msg.empty();
                 if (msg && msg.jquery) {
@@ -74,9 +75,11 @@ define([
                 } else {
                     $msg.text(msg);
                 }
-                $msg.show();
+
+                $msg.removeClass('step-error step-success yespo-hidden')
+                    .addClass(state === 'done' ? 'step-success' : 'step-error');
             } else {
-                $msg.hide();
+                $msg.addClass('yespo-hidden');
             }
 
             var showRetryAndSupport = state === 'error' || state === 'skipped';
@@ -204,14 +207,18 @@ define([
                     $t('API key validation failed.'),
                     function (response) {
                         var orgName = (response && response.orgName) || '';
-                        var text = $t('Connection successfully established %1').replace('%1', orgName);
+                        var parts = $t('Connection successfully established %1').split('%1');
+                        var $msg = $('<span></span>')
+                            .append(document.createTextNode(parts[0] || ''))
+                            .append($('<strong></strong>').addClass('yespo-account-name').text(orgName))
+                            .append(document.createTextNode(parts[1] || ''));
                         var websiteName = isWebsiteRequired()
                             ? $el.find('#esputnik-website-id option:selected').text()
                             : '';
                         if (websiteName) {
-                            text += ' - ' + $t('Store: %1').replace('%1', websiteName);
+                            $msg.append(document.createTextNode(' - ' + $t('Store: %1').replace('%1', websiteName)));
                         }
-                        return text;
+                        return $msg;
                     }
                 )
             }]
@@ -393,11 +400,32 @@ define([
         });
 
         $el.find('#esputnik-disconnect-btn').on('click', function () {
-            if (!confirm($t('This permanently deletes all Yespo CDP data this module has written: the API key and every other config value, the domain/Web Push registration, the self-healing status cron schedule, the service worker file, the uploaded PWA icon, and the local log file. Business data already sent to Yespo is not affected. This cannot be undone. Continue?'))) {
-                return;
-            }
-            post(urls.disconnect, {}).then(function () {
-                window.location.reload();
+            confirmModal({
+                title: $t('Disconnect Yespo CDP'),
+                content: $t('This permanently deletes all Yespo CDP data this module has written: the API key and every other config value, the domain/Web Push registration, the self-healing status cron schedule, the service worker file, the uploaded PWA icon, and the local log file. Business data already sent to Yespo is not affected. This cannot be undone. Continue?'),
+                buttons: [
+                    {
+                        text: $t('Cancel'),
+                        class: 'action-secondary action-dismiss',
+                        click: function (event) {
+                            this.closeModal(event);
+                        }
+                    },
+                    {
+                        text: $t('Disconnect'),
+                        class: 'action-primary action-accept',
+                        click: function (event) {
+                            this.closeModal(event, true);
+                        }
+                    }
+                ],
+                actions: {
+                    confirm: function () {
+                        post(urls.disconnect, {}).then(function () {
+                            window.location.reload();
+                        });
+                    }
+                }
             });
         });
     };

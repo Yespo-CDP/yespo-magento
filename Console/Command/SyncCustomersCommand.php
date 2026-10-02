@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Yespo\Cdp\Console\Command;
 
+use Magento\Framework\Exception\LocalizedException;
 use Yespo\Cdp\Model\Contact\BulkSyncService;
 use Magento\Framework\Console\Cli;
 use Symfony\Component\Console\Command\Command;
@@ -53,6 +54,7 @@ class SyncCustomersCommand extends Command
      * @param InputInterface $input
      * @param OutputInterface $output
      * @return int
+     * @throws LocalizedException
      */
     protected function execute(InputInterface $input, OutputInterface $output): int
     {

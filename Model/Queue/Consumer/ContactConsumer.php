@@ -13,6 +13,7 @@ use Yespo\Cdp\Logger\Logger;
 use Yespo\Cdp\Logger\ThrowableFormatter;
 use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Contact\CustomerMapper;
+use Yespo\Cdp\Model\Contact\DataSyncState;
 use Yespo\Cdp\Model\Contact\DeleteEraseRateLimiter;
 use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
@@ -39,6 +40,7 @@ class ContactConsumer
      * @param Logger $logger
      * @param DeleteEraseRateLimiter $deleteEraseRateLimiter
      * @param MonitoringLogger $monitoringLogger
+     * @param DataSyncState $dataSyncState
      */
     public function __construct(
         private readonly SerializerInterface $serializer,
@@ -49,7 +51,8 @@ class ContactConsumer
         private readonly Config $config,
         private readonly Logger $logger,
         private readonly DeleteEraseRateLimiter $deleteEraseRateLimiter,
-        private readonly MonitoringLogger $monitoringLogger
+        private readonly MonitoringLogger $monitoringLogger,
+        private readonly DataSyncState $dataSyncState
     ) {
     }
 
@@ -71,7 +74,7 @@ class ContactConsumer
             return;
         }
 
-        if (!$this->config->isDataSyncEnabled()) {
+        if (!$this->config->isDataSyncEnabledRaw()) {
             return;
         }
 
@@ -113,7 +116,7 @@ class ContactConsumer
             return;
         }
 
-        if (!$this->config->isDataSyncEnabled()) {
+        if (!$this->config->isDataSyncEnabledRaw()) {
             return;
         }
 
@@ -182,6 +185,7 @@ class ContactConsumer
             if ($retryId !== null) {
                 $this->retryQueue->delete($retryId);
             }
+            $this->markInvalidKey($eventCode, $customerId);
             return;
         }
 
@@ -202,13 +206,37 @@ class ContactConsumer
                 $retryId,
                 $eventCode,
                 ThrowableFormatter::describe($e),
-                ['customerId' => $customerId]
+                ['customerId' => $customerId],
+                RetryQueue::PROFILE_REALTIME
             );
             return;
         }
 
         unset($payload['_retry_id']);
-        $this->retryQueue->createFirstFailure($topic, $payload);
+        $this->retryQueue->createFirstFailure($topic, $payload, RetryQueue::PROFILE_REALTIME);
+    }
+
+    /**
+     * @param string $eventCode
+     * @param int $customerId
+     * @return void
+     */
+    private function markInvalidKey(string $eventCode, int $customerId): void
+    {
+        if ($this->config->getContactsErrorTypeRaw() === Config::CONTACTS_ERROR_TYPE_INVALID_KEY) {
+            return;
+        }
+
+        $this->dataSyncState->save([
+            'contacts_row_state'  => Config::DATA_SYNC_STATE_ERROR,
+            'data_sync_state'     => Config::DATA_SYNC_STATE_ERROR,
+            'contacts_error_type' => Config::CONTACTS_ERROR_TYPE_INVALID_KEY,
+        ]);
+        $this->monitoringLogger->logError(
+            $eventCode,
+            'Invalid API key detected during ongoing contact sync.',
+            $this->monitoringLogger->buildData(['customerId' => $customerId])
+        );
     }
 
     /**

@@ -7,6 +7,7 @@
                 <enabled>0</enabled>
                 <domain_registered>0</domain_registered>
                 <webpush_domain_registered>0</webpush_domain_registered>
+                <webpush_domain_created>0</webpush_domain_created>
             </integration>
         </yespo_cdp>
         <yespo_cdp_options>
@@ -23,13 +24,17 @@
                 <rate_limit_event_v3>350</rate_limit_event_v3>
                 <rate_limit_tracker>50</rate_limit_tracker>
                 <connection_failure_threshold>5</connection_failure_threshold>
+                <queue_backlog_threshold>500</queue_backlog_threshold>
             </advanced>
             <contacts_advanced>
                 <options_cache_lifetime>3600</options_cache_lifetime>
-                <contact_retry_max_attempts>5</contact_retry_max_attempts>
-                <contact_retry_interval_minutes>2</contact_retry_interval_minutes>
                 <bulk_session_ttl_hours>48</bulk_session_ttl_hours>
             </contacts_advanced>
+            <sync_advanced>
+                <retry_max_attempts>5</retry_max_attempts>
+                <bulk_retry_schedule>1,5,10</bulk_retry_schedule>
+                <realtime_retry_schedule>1,2,5</realtime_retry_schedule>
+            </sync_advanced>
         </yespo_cdp_options>
         <yespo_cdp_web>
             <pwa>
@@ -47,5 +52,47 @@
                 <contact_delete_mode>1</contact_delete_mode>
             </sync>
         </yespo_cdp_contacts>
+        <yespo_cdp_orders>
+            <sync>
+                <order_status_mapping>
+                    <pending>
+                        <magento_status>pending</magento_status>
+                        <yespo_status>INITIALIZED</yespo_status>
+                    </pending>
+                    <pending_payment>
+                        <magento_status>pending_payment</magento_status>
+                        <yespo_status>INITIALIZED</yespo_status>
+                    </pending_payment>
+                    <holded>
+                        <magento_status>holded</magento_status>
+                        <yespo_status>INITIALIZED</yespo_status>
+                    </holded>
+                    <payment_review>
+                        <magento_status>payment_review</magento_status>
+                        <yespo_status>INITIALIZED</yespo_status>
+                    </payment_review>
+                    <processing>
+                        <magento_status>processing</magento_status>
+                        <yespo_status>IN_PROGRESS</yespo_status>
+                    </processing>
+                    <complete>
+                        <magento_status>complete</magento_status>
+                        <yespo_status>DELIVERED</yespo_status>
+                    </complete>
+                    <closed>
+                        <magento_status>closed</magento_status>
+                        <yespo_status>DELIVERED</yespo_status>
+                    </closed>
+                    <canceled>
+                        <magento_status>canceled</magento_status>
+                        <yespo_status>CANCELLED</yespo_status>
+                    </canceled>
+                    <fraud>
+                        <magento_status>fraud</magento_status>
+                        <yespo_status>CANCELLED</yespo_status>
+                    </fraud>
+                </order_status_mapping>
+            </sync>
+        </yespo_cdp_orders>
     </default>
 </config>

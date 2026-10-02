@@ -1,77 +1,136 @@
-"API key is required.","API ключ обов'язковий."
-"Store is required.","Магазин обов'язковий."
-"-- Select Store --","-- Виберіть магазин --"
-"Store: %1","Магазин: %1"
-"Already connected. Select ""Disable integration"" first to connect a different key or Website.","Вже підключено. Спочатку натисніть Disable integration, щоб підключити інший ключ або магазин."
+"Invalid API key. Disable integration and try again using a valid API key with Full access permissions. The configuration will restart, but any data already transferred will not be lost.","Недійсний API ключ. Вимкніть модуль і спробуйте ще раз з дійсним API ключем із повним доступом (Full access permissions). Налаштування почнеться заново, але вже передані дані не буде втрачено."
+"Unable to load orders. Try again. If the problem persists, contact support.","Не вдалося завантажити замовлення. Спробуйте ще раз. Якщо проблема не зникає, зверніться до служби підтримки."
+"Unable to load contacts and orders. Try again. If the problem persists, contact support.","Не вдалося завантажити контакти та замовлення. Спробуйте ще раз. Якщо проблема не зникає, зверніться до служби підтримки."
+"Customer Attribute","Атрибут клієнта"
+"Yespo Field ID","ID поля Yespo"
+"Add Mapping","Додати відповідність"
+"Magento Order Status","Статус замовлення Magento"
+"Yespo Order Status","Статус замовлення Yespo"
+"Locked because the historical import has been started. Reconnect the integration from scratch to change the mapping.","Заблоковано, оскільки історичний імпорт вже розпочато. Щоб змінити відповідність статусів, перепідключіть інтеграцію з нуля."
+"Field #%1 (not in current Yespo list - click Refresh Options above)","Поле #%1 (відсутнє в поточному списку Yespo - натисніть Refresh Options вище)"
 "Could not resolve store domain.","Не вдалося визначити домен магазину."
+"Site script installation failed.","Не вдалося встановити скрипт сайту."
 "Failed to save site script.","Не вдалося зберегти скрипт сайту."
+"Please flush the cache (System > Cache Management > Flush Magento Cache, or at least Full Page Cache) so previously cached storefront pages reflect this change.","Будь ласка, скиньте кеш (System > Cache Management > Flush Magento Cache, або принаймні Full Page Cache), щоб раніше закешовані сторінки магазину відображали цю зміну."
+"Web Push domain registration failed.","Не вдалося зареєструвати домен Web Push."
 "Failed to write service worker file.","Не вдалося записати файл service worker."
 "Failed to save web push script.","Не вдалося зберегти скрипт web push."
-"Requires a public HTTPS domain and Web Push enabled in Yespo.","Потрібен публічний HTTPS домен і увімкнений Web Push у Yespo."
-"API Key","API ключ"
+"Data sync is already being updated. Please refresh the page in a moment.","Синхронізація даних зараз оновлюється. Оновіть сторінку за мить."
+"Could not disable Data sync. Please try again.","Не вдалося вимкнути синхронізацію даних. Спробуйте ще раз."
+"Disconnect did not fully complete. Check file/database permissions and try again.","Відключення не завершилося повністю. Перевірте права доступу до файлів/бази даних і спробуйте ще раз."
+"Please flush the cache (System > Cache Management > Flush Magento Cache, or at least Full Page Cache) so previously cached storefront pages stop showing the old Yespo script.","Будь ласка, скиньте кеш (System > Cache Management > Flush Magento Cache, або принаймні Full Page Cache), щоб раніше закешовані сторінки магазину припинили показувати старий скрипт Yespo."
+"Disconnect failed. Please try again later.","Не вдалося відключити. Спробуйте пізніше."
+"Connect the integration first.","Спочатку підключіть інтеграцію."
+"Could not enable Data sync. Please try again.","Не вдалося увімкнути синхронізацію даних. Спробуйте ще раз."
+"Data sync is disabled.","Синхронізація даних вимкнена."
+"Reconnect the integration with a valid API key first.","Спочатку перепідключіть інтеграцію з дійсним API-ключем."
+"API key is required.","API ключ обов'язковий."
+"Already connected. Select ""Disable integration"" first to connect a different key or Website.","Вже підключено. Спочатку натисніть Disable integration, щоб підключити інший ключ або магазин."
+"Store is required.","Магазин обов'язковий."
+"Invalid API key. Try again using a valid API key with Full access permissions.","Недійсний API ключ. Спробуйте ще раз з дійсним API ключем із повним доступом (Full access permissions)."
+"API key validation failed. Please check the key and try again.","Перевірка API ключа не вдалася. Перевірте ключ і спробуйте ще раз."
+"Unexpected error while saving the API key. Please try again later.","Неочікувана помилка під час збереження API ключа. Спробуйте пізніше."
+"%1 must be a standard 5-field cron expression (minute hour day month weekday), got ""%2"".","%1 повинен бути стандартним cron-виразом з 5 полів (хвилина година день місяць день_тижня), отримано ""%2""."
+"%1 has an invalid cron field ""%2"": %3","%1 містить недійсне поле cron ""%2"": %3"
+"Default Billing Address","Платіжна адреса за замовчуванням"
+"Default Shipping Address","Адреса доставки за замовчуванням"
+"-- None --","-- Немає --"
+"Manual Delete (soft, recoverable)","Ручне видалення (м'яке, відновлюване)"
+"GDPR Erase (permanent, anonymizes orders)","GDPR-видалення (незворотне, знеособлює замовлення)"
+"List loaded from Yespo (contact additional fields defined in your account). Enable the integration and save credentials, then click Refresh Options above to load available fields.","Список завантажується з Yespo (додаткові поля контакту, визначені у вашому обліковому записі). Увімкніть інтеграцію та збережіть облікові дані, потім натисніть Refresh Options вище, щоб завантажити доступні поля."
+"-- Use Billing Address Telephone --","-- Використати телефон із платіжної адреси --"
+"List loaded from Yespo (Contacts > Segments). Enable the integration and save credentials, then click Refresh Options above to load available groups.","Список завантажується з Yespo (Contacts > Segments). Увімкніть інтеграцію та збережіть облікові дані, потім натисніть Refresh Options вище, щоб завантажити доступні групи."
+"Initialized","Ініціалізовано"
+"In Progress","В обробці"
+"Delivered","Доставлено"
+"Cancelled","Скасовано"
+"Abandoned Shopping Cart","Покинутий кошик"
+"Yespo CDP integration has been disabled due to an invalid or expired API key. <a href=""%1"">Go to Yespo CDP Settings</a> to reconnect.","Інтеграцію Yespo CDP вимкнено через недійсний або прострочений API ключ. <a href=""%1"">Перейдіть до налаштувань Yespo CDP</a> щоб повторно підключитися."
+"Yespo CDP integration has been paused after repeated connection failures to the Yespo API. <a href=""%1"">Go to Yespo CDP Settings</a> to check connectivity and reconnect.","Інтеграцію Yespo CDP призупинено через повторні збої з'єднання з Yespo API. <a href=""%1"">Перейдіть до налаштувань Yespo CDP</a>, щоб перевірити з'єднання та перепідключитися."
+"Account connection","Підключення акаунту"
+"Connection successfully established <strong class=""yespo-account-name"">%1</strong>","З'єднання успішно встановлено <strong class=""yespo-account-name"">%1</strong>"
+"Connection successfully established %1","З'єднання успішно встановлено %1"
+"Store: %1","Магазин: %1"
+"Disable integration","Вимкнути інтеграцію"
+"Synchronize contacts and orders for subsequent analysis and efficient data utilization using Yespo marketing automation tools","Синхронізуйте контакти та замовлення для подальшого аналізу й ефективного використання даних за допомогою інструментів маркетингової автоматизації Yespo"
+"Web tracking setup","Налаштування веб-трекінгу"
+"Web tracking is successfully configured.","Веб-трекінг успішно налаштовано."
+"Unable to install the site script. Please contact support","Не вдалося встановити скрипт сайту. Зверніться в підтримку"
+"Contact Support","Звернутися в підтримку"
+"Try again","Спробувати ще раз"
+"Web push setup","Налаштування Web push"
+"Web Push is successfully configured. Manage notifications in your Yespo account.","Web Push успішно налаштовано. Керуйте сповіщеннями у вашому акаунті Yespo."
+"Unable to install the Web push script. Please contact support","Не вдалося встановити скрипт web push. Зверніться в підтримку"
+"-- Select Store --","-- Виберіть магазин --"
 "Enter your Yespo API key","Введіть ваш API ключ Yespo"
 "Connect","Підключити"
 "To connect your Yespo account, enter a Full Access API key. You can create one by the %1.","Щоб підключити ваш обліковий запис Yespo, введіть API ключ з повним доступом (Full Access). Створити його можна за %1."
-"link","посиланням"
 "Select the Magento website you want to connect.","Оберіть сайт (Website) Magento, який потрібно підключити."
-"Try Again","Спробувати ще раз"
-"Site script installation failed.","Не вдалося встановити скрипт сайту."
+"Data sync","Синхронізація даних"
+"Enabled","Увімкнено"
+"Disabled","Вимкнено"
+"You can configure additional contact and order field mappings in Advanced Settings. When you are ready, click Enable to transfer historical contacts and orders and start ongoing data synchronization. Transferring historical data will take some time.","Ви можете налаштувати додаткові відповідності полів контактів і замовлень у розширених налаштуваннях. Коли будете готові, натисніть Увімкнути, щоб перенести наявні контакти та замовлення і запустити постійну синхронізацію даних. Перенесення історичних даних займе певний час."
+"Data is successfully synchronized.","Дані успішно синхронізовано."
+"Contact support","Служба підтримки"
+"Disable","Вимкнути"
+"Enable","Увімкнути"
+"Total","Всього"
+"Synchronized","Оброблено"
+"Successful","Успішно"
+"Failed","Помилки"
+"Contacts","Контакти"
+"Orders","Замовлення"
+"Refresh from Yespo","Оновити з Yespo"
+"Disable data synchronization","Вимкнути синхронізацію даних"
+"Cancel","Скасувати"
+"Could not start data sync.","Не вдалося запустити синхронізацію даних."
+"Could not retry data sync.","Не вдалося повторити синхронізацію даних."
+"Refreshing…","Оновлення…"
+"Could not refresh options.","Не вдалося оновити список."
+"Loaded %1 groups, %2 custom fields. Reload the page to see them in the list.","Завантажено %1 груп, %2 користувацьких полів. Перезавантажте сторінку, щоб побачити їх у списку."
 "API key validation failed.","Перевірка API ключа не вдалася."
+"Validating your API key…","Перевірка вашого API-ключа…"
+"Try Again","Спробувати ще раз"
+"Disconnect Yespo CDP","Відключити Yespo CDP"
+"This permanently deletes all Yespo CDP data this module has written: the API key and every other config value, the domain/Web Push registration, the self-healing status cron schedule, the service worker file, the uploaded PWA icon, and the local log file. Business data already sent to Yespo is not affected. This cannot be undone. Continue?","Це незворотно видалить усі дані Yespo CDP, які записав цей модуль: API-ключ і всі інші налаштування, реєстрацію домену/Web Push, cron-розклад самовідновлення, файл service worker, завантажену PWA-іконку та локальний лог-файл. Бізнес-дані, вже передані в Yespo, не постраждають. Скасувати неможливо. Продовжити?"
+"Disconnect","Відключити"
 "Yespo CDP","Yespo CDP"
-"Connection","Підключення"
-"API Connection","API підключення"
-"Advanced","Розширені"
-"Advanced: API & Logging","Розширені: API та логування"
-"Advanced: Contact Sync","Розширені: Синхронізація контактів"
+"Data synchronization","Синхронізація даних"
+"Yespo Customer Data Platform","Yespo Customer Data Platform"
+"API Key","API ключ"
+"Contact Sync","Синхронізація контактів"
+"Sync Settings","Налаштування синхронізації"
+"Real-time sync on customer register/update, plus the historical bulk import
+                    started from the Data sync section on the Connection tab.","Синхронізація в реальному часі при реєстрації/оновленні клієнта, а також історичний масовий імпорт, що запускається із секції Data sync на вкладці Connection."
+"Phone Attribute","Атрибут телефону"
+"Customer attribute used as the phone number. Falls back to the
+                        default billing address telephone. Locked once the historical import has
+                        started - reconnect the integration from scratch to change it.","Атрибут клієнта, що використовується як номер телефону. Якщо не вказано - використовується телефон із платіжної адреси за замовчуванням. Заблоковано після початку історичного імпорту - щоб змінити, перепідключіть інтеграцію з нуля."
+"Default Calling Code","Код країни за замовчуванням"
+"Used when the phone number has no country prefix. Locked once the
+                        historical import has started - reconnect the integration from scratch to
+                        change it.","Використовується, коли номер телефону не має коду країни. Заблоковано після початку історичного імпорту - щоб змінити, перепідключіть інтеграцію з нуля."
+"Address Type","Тип адреси"
+"Which of the customer's default addresses to send. Default: Billing.
+                        Locked once the historical import has started - reconnect the integration
+                        from scratch to change it.","Яку з адрес клієнта за замовчуванням надсилати. За замовчуванням: Billing. Заблоковано після початку історичного імпорту - щоб змінити, перепідключіть інтеграцію з нуля."
+"Contact Delete Mode","Режим видалення контакту"
+"GDPR Erase by default - permanently removes the contact's personal
+                        data from Yespo and anonymizes their orders. Switch to Manual Delete to
+                        instead only mark the contact as deleted in Yespo (recoverable, still
+                        linked to orders). GDPR Erase is subject to Yespo's own per-hour rate
+                        limit on permanent deletions - see Rate Limit: Contact Delete with GDPR
+                        Erase under System Options > Advanced: Contact Sync. Manual Delete is
+                        not affected by that limit.","За замовчуванням - GDPR Erase: незворотно видаляє персональні дані контакту з Yespo та знеособлює його замовлення. Перемкніть на Manual Delete, щоб натомість лише позначати контакт як видалений у Yespo (відновлюване, зв'язок із замовленнями зберігається). GDPR Erase підпадає під власний погодинний ліміт Yespo на незворотні видалення - див. Rate Limit: Contact Delete with GDPR Erase у System Options > Advanced: Contact Sync. На Manual Delete цей ліміт не поширюється."
+"Order Sync","Синхронізація замовлень"
+"Order Status Mapping","Відповідність статусів замовлень"
+"Maps a Magento order status to one of Yespo's order statuses (INITIALIZED,
+                    IN_PROGRESS, DELIVERED, CANCELLED, ABANDONED_SHOPPING_CART). Any Magento status
+                    not listed here falls back to a built-in default (pending/pending_payment/
+                    holded/payment_review > Initialized, processing > In Progress, complete/closed
+                    > Delivered, canceled/fraud > Cancelled). Locked once the historical import has
+                    started - reconnect the integration from scratch to change it.","Зіставляє статус замовлення Magento з одним зі статусів замовлення Yespo (INITIALIZED, IN_PROGRESS, DELIVERED, CANCELLED, ABANDONED_SHOPPING_CART). Будь-який статус Magento, не вказаний тут, використовує вбудоване значення за замовчуванням (pending/pending_payment/holded/payment_review > Initialized, processing > In Progress, complete/closed > Delivered, canceled/fraud > Cancelled). Заблоковано після початку історичного імпорту - щоб змінити, перепідключіть інтеграцію з нуля."
 "Web Tracking","Веб-трекінг"
-"Yespo CDP integration has been disabled due to an invalid or expired API key. <a href=""%1"">Go to Yespo CDP Settings</a> to reconnect.","Інтеграцію Yespo CDP вимкнено через недійсний або прострочений API ключ. <a href=""%1"">Перейдіть до налаштувань Yespo CDP</a> щоб повторно підключитися."
-"Yespo CDP integration has been paused after repeated connection failures to the Yespo API. <a href=""%1"">Go to Yespo CDP Settings</a> to check connectivity and reconnect.","Інтеграцію Yespo CDP призупинено через повторні збої з'єднання з Yespo API. <a href=""%1"">Перейдіть до налаштувань Yespo CDP</a>, щоб перевірити з'єднання та перепідключитися."
-"Web Push domain registration failed.","Не вдалося зареєструвати домен Web Push."
-"API key validation failed. Please check the key and try again.","Перевірка API ключа не вдалася. Перевірте ключ і спробуйте ще раз."
-"Unexpected error while saving the API key. Please try again later.","Неочікувана помилка під час збереження API ключа. Спробуйте пізніше."
-"Disconnect failed. Please try again later.","Не вдалося відключити. Спробуйте пізніше."
-"%1 must be a standard 5-field cron expression (minute hour day month weekday), got ""%2"".","%1 повинен бути стандартним cron-виразом з 5 полів (хвилина година день місяць день_тижня), отримано ""%2""."
-"%1 has an invalid cron field ""%2"": %3","%1 містить недійсне поле cron ""%2"": %3"
-"Required - every API call this module makes (domain registration, Web Push,
-                        account lookup) authenticates with this key. Without it the integration cannot
-                        function. Select a Store and enter a key, then click Connect to validate it and
-                        register the store domain with Yespo in one step. Once connected, the Store and
-                        key cannot be changed - select Disable integration first to connect a different
-                        one. Stored encrypted and never rendered back to the browser.","Обов'язково - кожен API-запит цього модуля (реєстрація домену, Web Push, пошук облікового запису) автентифікується цим ключем. Без нього інтеграція не функціонуватиме. Виберіть магазин, введіть ключ і натисніть Підключити, щоб одразу перевірити його та зареєструвати домен магазину в Yespo. Після підключення магазин і ключ змінити не можна - спочатку натисніть Disable integration, щоб підключити інший. Зберігається в зашифрованому вигляді і ніколи не повертається до браузера."
-"Enable Debug Logging","Увімкнути детальне логування"
-"Logs every outbound API request (store scope + a masked key fingerprint, no
-                        secrets) to var/log/yespo_cdp.log. Off by default to keep the log quiet in
-                        production; turn on temporarily when diagnosing a connection issue. While on, API
-                        error logs also include Yespo's full response body, which can echo back submitted
-                        values (e.g. an email address in a validation error) - this file has no admin-role
-                        restriction, so turn this off again once you're done troubleshooting.","Записує кожен вихідний API-запит (область магазину + замаскований відбиток ключа, без секретів) у var/log/yespo_cdp.log. За замовчуванням вимкнено, щоб не захаращувати журнал у продакшні; вмикайте тимчасово під час діагностики проблем зі з'єднанням. Коли увімкнено, журнали помилок API також містять повне тіло відповіді Yespo, яке може повертати надіслані значення (наприклад, email у повідомленні про помилку валідації) - цей файл не має обмежень за роллю адміністратора, тож вимкніть цю опцію знову після завершення діагностики."
-"Rate Limit: Contacts/Orders/Subscriptions (req/sec)","Ліміт швидкості: Контакти/Замовлення/Підписки (запитів/с)"
-"Maximum requests per second to the contact, order and subscription
-                        endpoints. Yespo documents a shared default pool of 200 req/sec for any
-                        endpoint not listed individually - lower this only if Yespo confirms a
-                        stricter limit for your account.","Максимальна кількість запитів за секунду до ендпоінтів контактів, замовлень і підписок. Yespo документує спільний пул за замовчуванням у 200 запитів/с для будь-якого ендпоінта, не перерахованого окремо - знижуйте це значення лише якщо Yespo підтвердив суворіший ліміт для вашого облікового запису."
-"Rate Limit: Generate Event API (req/sec)","Ліміт швидкості: API генерації подій (запитів/с)"
-"Maximum requests per second to /api/v3/event. Yespo documents this
-                        endpoint's own limit as 350 req/sec.","Максимальна кількість запитів за секунду до /api/v3/event. Yespo документує власний ліміт цього ендпоінта як 350 запитів/с."
-"Rate Limit: Web Tracking API (req/sec)","Ліміт швидкості: API веб-трекінгу (запитів/с)"
-"Maximum requests per second to tracker.yespo.io (StatusCart/
-                        PurchasedItems/CustomerData tracking events). Yespo does not document a
-                        limit for this endpoint; 50 req/sec is a conservative default - raise it
-                        only if Yespo support confirms a higher ceiling for your account.","Максимальна кількість запитів за секунду до tracker.yespo.io (події трекінгу StatusCart/PurchasedItems/CustomerData). Yespo не документує ліміт для цього ендпоінта; 50 запитів/с - консервативне значення за замовчуванням - підвищуйте його лише якщо служба підтримки Yespo підтвердила вищу межу для вашого облікового запису."
-"Options Cache Lifetime (s)","Час життя кешу опцій (с)"
-"How long the Address Books/Groups/Custom Fields dropdown options
-                        (fetched from the Yespo API for this config page) are cached before being
-                        refetched.","Як довго опції випадаючих списків Адресних книг/Груп/Користувацьких полів (отримані з API Yespo для цієї сторінки налаштувань) кешуються перед повторним завантаженням."
-"Cron Schedule","Розклад Cron"
-"Cron Schedule: Domain & Web Push","Розклад Cron: Домен та Web Push"
-"Cron Schedule: Contact Sync","Розклад Cron: Синхронізація контактів"
-"Standard cron expression (minute hour day month weekday). Leave empty to use the
-                    module default. Jobs run in their own ""yespo_cdp"" cron group, isolated from
-                    Magento's default cron group.","Стандартний cron-вираз (хвилина година день місяць день_тижня). Залиште порожнім, щоб використовувати значення модуля за замовчуванням. Завдання виконуються у власній cron-групі ""yespo_cdp"", ізольованій від стандартної cron-групи Magento."
-"Sync Domain/Web Push Status","Синхронізація статусу домену/Web Push"
-"Default: */30 * * * * (every 30 minutes). Re-checks domain and Web Push
-                        registration against Yespo and corrects the status shown on the Integration
-                        Settings page (e.g. after a manual unlink in the Yespo panel).","За замовчуванням: */30 * * * * (кожні 30 хвилин). Повторно звіряє реєстрацію домену та Web Push з Yespo і виправляє статус, що показується на сторінці налаштувань інтеграції (наприклад, після ручного відв'язування в кабінеті Yespo)."
 "PWA Manifest (Web Push on iOS/iPadOS)","PWA Manifest (Web Push на iOS/iPadOS)"
 "Required by Yespo to enable Web Push on iOS/iPadOS. Serves a Web App Manifest at
                     /manifest.json.","Потрібно Yespo для увімкнення Web Push на iOS/iPadOS. Надає Web App Manifest за адресою /manifest.json."
@@ -91,156 +150,113 @@
 "Background Color","Колір фону"
 "Hex color, e.g. #ffffff. Shown as the splash screen background while the PWA
                         launches.","HEX-колір, напр. #ffffff. Показується як фон заставки під час запуску PWA."
-"Please flush the cache (System > Cache Management > Flush Magento Cache, or at least Full Page Cache) so previously cached storefront pages reflect this change.","Будь ласка, скиньте кеш (System > Cache Management > Flush Magento Cache, або принаймні Full Page Cache), щоб раніше закешовані сторінки магазину відображали цю зміну."
-"Please flush the cache (System > Cache Management > Flush Magento Cache, or at least Full Page Cache) so previously cached storefront pages stop showing the old Yespo script.","Будь ласка, скиньте кеш (System > Cache Management > Flush Magento Cache, або принаймні Full Page Cache), щоб раніше закешовані сторінки магазину припинили показувати старий скрипт Yespo."
-"Account connection","Підключення акаунту"
-"Connection paused after repeated failures reaching Yespo. Please try again once connectivity is restored.","З'єднання призупинено через повторні збої зв'язку з Yespo. Спробуйте ще раз, коли з'єднання відновиться."
-"Connection successfully established %1","З'єднання успішно встановлено %1"
-"Contact Support","Звернутися в підтримку"
-"Disable integration","Вимкнути інтеграцію"
-"Try again","Спробувати ще раз"
-"Unable to install the site script. Please contact support","Не вдалося встановити скрипт сайту. Зверніться в підтримку"
-"Unable to install the Web push script. Please contact support","Не вдалося встановити скрипт web push. Зверніться в підтримку"
-"Web push setup","Налаштування Web push"
-"Web tracking is successfully configured.","Веб-трекінг успішно налаштовано."
-"Web tracking setup","Налаштування веб-трекінгу"
-"Invalid API key. Deactivate the module and try again using a valid API key with Full access permissions. The configuration will restart, but any data already transferred will not be lost.","Недійсний API ключ. Вимкніть модуль і спробуйте ще раз з дійсним API ключем із повним доступом (Full access permissions). Налаштування почнеться заново, але вже передані дані не буде втрачено."
-"Web Push is successfully configured. Manage notifications in your Yespo account.","Web Push успішно налаштовано. Керуйте сповіщеннями у вашому акаунті Yespo."
-"Don't forget: activate it in your Yespo account (Settings > Web Push > Activate) and flush the cache so storefront pages pick up the change.","Не забудьте: активуйте його у вашому акаунті Yespo (Settings > Web Push > Activate) та скиньте кеш, щоб сторінки магазину підхопили зміну."
-"Invalid API key. Try again using a valid API key with Full access permissions.","Недійсний API ключ. Спробуйте ще раз з дійсним API ключем із повним доступом (Full access permissions)."
-"This permanently deletes all Yespo CDP data this module has written: the API key and every other config value, the domain/Web Push registration, the self-healing status cron schedule, the service worker file, the uploaded PWA icon, and the local log file. Business data already sent to Yespo is not affected. This cannot be undone. Continue?","Це незворотно видалить усі дані Yespo CDP, які записав цей модуль: API-ключ і всі інші налаштування, реєстрацію домену/Web Push, cron-розклад самовідновлення, файл service worker, завантажену PWA-іконку та локальний лог-файл. Бізнес-дані, вже передані в Yespo, не постраждають. Скасувати неможливо. Продовжити?"
 "System Options","Системні налаштування"
-"Contact Sync","Синхронізація контактів"
-"Total","Всього"
-"Synchronized","Оброблено"
-"Successful","Успішно"
-"Failed","Помилки"
-"Data sync","Синхронізація даних"
-"Enable","Увімкнути"
-"Disable","Вимкнути"
-"Enabled","Увімкнено"
-"Disabled","Вимкнено"
-"Contacts","Контакти"
-"Contact support","Служба підтримки"
-"You can configure additional contact and order field mappings in Advanced Settings. When you are ready, click Enable to transfer historical contacts and orders and start ongoing data synchronization. Transferring historical data will take some time.","Ви можете налаштувати додаткові відповідності полів контактів і замовлень у розширених налаштуваннях. Коли будете готові, натисніть Увімкнути, щоб перенести наявні контакти та замовлення і запустити постійну синхронізацію даних. Перенесення історичних даних займе певний час."
-"Unable to load contacts and orders. Try again. If the problem persists, contact support.","Не вдалося завантажити контакти та замовлення. Спробуйте ще раз. Якщо проблема не зникає, зверніться до служби підтримки."
-"Data is successfully synchronized.","Дані успішно синхронізовано."
-"Disable data synchronization? The current export will be paused after the active batch finishes. When you enable synchronization again, only the new and updated data will be transferred. Data already transferred to Yespo will not be deleted.","Вимкнути синхронізацію даних? Поточне перенесення буде призупинено після завершення активного батча. Коли ви знову увімкнете синхронізацію, будуть передані лише нові та оновлені дані. Дані, вже передані в Yespo, не будуть видалені."
-"Disable data synchronization? Ongoing synchronization will stop. Changes made while synchronization is disabled will not be sent to Yespo. When you enable synchronization again, a new full export of contacts and orders will occur. Data already transferred to Yespo will not be deleted.","Вимкнути синхронізацію даних? Поточна синхронізація буде зупинена. Зміни, внесені під час вимкненої синхронізації, не будуть надіслані в Yespo. Коли ви знову увімкнете синхронізацію, відбудеться нове повне перенесення контактів і замовлень. Дані, вже передані в Yespo, не будуть видалені."
-"Data sync is disabled.","Синхронізація даних вимкнена."
-"Reconnect the integration with a valid API key first.","Спочатку перепідключіть інтеграцію з дійсним API-ключем."
-"Could not start data sync.","Не вдалося запустити синхронізацію даних."
-"Could not retry data sync.","Не вдалося повторити синхронізацію даних."
-"Real-time sync on customer register/update, plus the historical bulk import
-                    started from the Data sync section on the Connection tab.","Синхронізація в реальному часі при реєстрації/оновленні клієнта, а також історичний масовий імпорт, що запускається із секції Data sync на вкладці Connection."
-"GDPR Erase by default - permanently removes the contact's personal
-                        data from Yespo and anonymizes their orders. Switch to Manual Delete to
-                        instead only mark the contact as deleted in Yespo (recoverable, still
-                        linked to orders).","За замовчуванням - GDPR Erase: незворотно видаляє персональні дані контакту з Yespo та знеособлює його замовлення. Перемкніть на Manual Delete, щоб натомість лише позначити контакт як видалений у Yespo (відновлювано, все ще пов'язаний із замовленнями)."
-"Sync now","Синхронізувати"
-"Syncing…","Синхронізація…"
-"No customers to sync.","Немає клієнтів для синхронізації."
-"Connect the integration first.","Спочатку підключіть інтеграцію."
-"Could not start the contact sync.","Не вдалося запустити синхронізацію контактів."
-"Could not fetch sync status.","Не вдалося отримати статус синхронізації."
-"No sync in progress.","Синхронізація не виконується."
-"Sync Settings","Налаштування синхронізації"
-"Real-time sync on customer register/update, plus the button-triggered bulk
-                    import on the Connection tab.","Синхронізація в реальному часі при реєстрації/оновленні клієнта, а також масовий імпорт за кнопкою на вкладці Connection."
-"Address Book ID","ID адресної книги"
-"Numeric Yespo address book to import contacts into.","Числовий ID адресної книги Yespo для імпорту контактів."
-"Sync Phone Number","Синхронізувати номер телефону"
-"Send the customer's phone number to Yespo. Enabled by default - not
-                        required for the integration to function, disable if you do not want phone
-                        numbers leaving your store.","Надсилає номер телефону клієнта в Yespo. Увімкнено за замовчуванням - не є обов'язковим для роботи інтеграції, вимкніть, якщо не хочете, щоб номери телефонів залишали ваш магазин."
-"Phone Attribute Code","Код атрибута телефону"
-"Customer attribute code used as the phone number. Falls back to the
-                        default billing address telephone. Only used when Sync Phone Number is
-                        enabled.","Код атрибута клієнта, що використовується як номер телефону. Якщо порожній - використовується телефон із платіжної адреси за замовчуванням. Застосовується лише коли увімкнено Синхронізувати номер телефону."
-"Default Calling Code","Код країни за замовчуванням"
-"Digits only, no leading plus (e.g. 380). Used when the phone number
-                        has no country prefix.","Лише цифри, без плюса на початку (напр. 380). Використовується, коли номер телефону не має коду країни."
-"Sync Address","Синхронізувати адресу"
-"Send the customer's default address (Billing or Shipping, see Address
-                        Type below) to Yespo. Enabled by default - not required for the integration
-                        to function, disable if you do not want postal addresses leaving your
-                        store.","Надсилає адресу клієнта за замовчуванням (Billing або Shipping, див. Address Type нижче) в Yespo. Увімкнено за замовчуванням - не є обов'язковим для роботи інтеграції, вимкніть, якщо не хочете, щоб поштові адреси залишали ваш магазин."
-"Address Type","Тип адреси"
-"Which of the customer's default addresses to send. Default: Billing.","Яку з адрес клієнта за замовчуванням надсилати. За замовчуванням: Billing."
-"Default Billing Address","Платіжна адреса за замовчуванням"
-"Default Shipping Address","Адреса доставки за замовчуванням"
-"Sync Customer on Save","Синхронізувати клієнта при збереженні"
-"Push the contact to Yespo every time the customer record is saved in
-                        Magento, not just on registration. Enabled by default.","Надсилає контакт в Yespo щоразу, коли запис клієнта зберігається в Magento, а не лише при реєстрації. Увімкнено за замовчуванням."
-"Contact Delete Mode","Режим видалення контакту"
-"Off by default - a deliberate, separate decision from syncing data.
-                        Manual Delete marks the contact as deleted in Yespo (recoverable, still
-                        linked to orders). GDPR Erase permanently removes the contact's data from
-                        Yespo and anonymizes their orders - use only for an actual GDPR erasure
-                        request, not routine cleanup.","За замовчуванням вимкнено - окреме, свідоме рішення від синхронізації даних. Ручне видалення позначає контакт як видалений у Yespo (відновлюване, все ще пов'язане із замовленнями). GDPR-видалення незворотно видаляє дані контакту з Yespo та знеособлює його замовлення - використовуйте лише для реального запиту на видалення за GDPR, а не для рутинного очищення."
-"Event Key for New Contacts","Ключ події для нових контактів"
-"Optional Yespo event key to trigger on first import of a new
-                        contact.","Необов'язковий ключ події Yespo, що запускається при першому імпорті нового контакту."
+"Advanced","Розширені"
+"Enable Debug Logging","Увімкнути детальне логування"
+"Logs every outbound API request's method and URL (never the request body)
+                        to var/log/yespo_cdp.log. Off by default to keep the log quiet in production;
+                        turn on temporarily when diagnosing a connection issue. While on, API error logs
+                        also include Yespo's full response body, which can echo back submitted values
+                        (e.g. an email address in a validation error) - this file has no admin-role
+                        restriction, so turn this off again once you're done troubleshooting.","Записує метод і URL кожного вихідного API-запиту (ніколи тіло запиту) у var/log/yespo_cdp.log. За замовчуванням вимкнено, щоб не захаращувати лог у продакшені; вмикайте тимчасово під час діагностики проблем із підключенням. Коли ввімкнено, логи помилок API також містять повне тіло відповіді Yespo, яке може повертати надіслані значення (напр. адресу email у помилці валідації) - цей файл не має обмеження за роллю адміністратора, тож вимкніть це знову, коли завершите діагностику."
+"Rate Limit: Contacts/Orders/Subscriptions (req/sec)","Ліміт швидкості: Контакти/Замовлення/Підписки (запитів/с)"
+"Maximum requests per second to the contact, order and subscription
+                        endpoints. Yespo documents a shared default pool of 200 req/sec for any
+                        endpoint not listed individually - lower this only if Yespo confirms a
+                        stricter limit for your account.","Максимальна кількість запитів за секунду до ендпоінтів контактів, замовлень і підписок. Yespo документує спільний пул за замовчуванням у 200 запитів/с для будь-якого ендпоінта, не перерахованого окремо - знижуйте це значення лише якщо Yespo підтвердив суворіший ліміт для вашого облікового запису."
+"Rate Limit: Generate Event API (req/sec)","Ліміт швидкості: API генерації подій (запитів/с)"
+"Maximum requests per second to /api/v3/event. Yespo documents this
+                        endpoint's own limit as 350 req/sec.","Максимальна кількість запитів за секунду до /api/v3/event. Yespo документує власний ліміт цього ендпоінта як 350 запитів/с."
+"Rate Limit: Web Tracking API (req/sec)","Ліміт швидкості: API веб-трекінгу (запитів/с)"
+"Maximum requests per second to tracker.yespo.io (StatusCart/
+                        PurchasedItems/CustomerData tracking events). Yespo does not document a
+                        limit for this endpoint; 50 req/sec is a conservative default - raise it
+                        only if Yespo support confirms a higher ceiling for your account.","Максимальна кількість запитів за секунду до tracker.yespo.io (події трекінгу StatusCart/PurchasedItems/CustomerData). Yespo не документує ліміт для цього ендпоінта; 50 запитів/с - консервативне значення за замовчуванням - підвищуйте його лише якщо служба підтримки Yespo підтвердила вищу межу для вашого облікового запису."
+"Advanced: Contact Sync","Розширені: Синхронізація контактів"
+"Rate Limit: Contact Delete with GDPR Erase (per hour)","Ліміт на видалення контактів з GDPR Erase (за годину)"
+"Yespo enforces its own strict limit on permanent (GDPR erase) contact
+                        deletions - 13 per hour for this account. Only applies when Contact Delete
+                        Mode above is GDPR Erase; Manual Delete uses the regular API rate limit
+                        instead. Deletes beyond this hourly cap are queued and sent automatically
+                        once the next window opens - nothing is lost. Default: 13.","Yespo встановлює власний суворий ліміт на незворотні (GDPR erase) видалення контактів - 13 на годину для цього облікового запису. Застосовується лише коли Contact Delete Mode вище - GDPR Erase; Manual Delete використовує звичайний ліміт API. Видалення понад цей погодинний ліміт ставляться в чергу та надсилаються автоматично щойно відкриється наступне вікно - нічого не втрачається. За замовчуванням: 13."
 "Bulk Sync Batch Size","Розмір пакету масової синхронізації"
 "Customers per Yespo API request during a bulk/historical sync. Default
                         and maximum: 2000 - Yespo's bulk contacts endpoint rejects larger batches,
                         so values above 2000 are capped.","Кількість клієнтів на один запит до API Yespo під час масової/історичної синхронізації. За замовчуванням і максимум: 2000 - ендпоінт масового імпорту Yespo відхиляє більші пакети, тож значення понад 2000 обмежуються."
-"Retry: Max Attempts","Повтори: максимум спроб"
-"How many times a failed real-time contact sync/delete is retried before
-                        the record is dropped and the failure is reported to Yespo's monitoring
-                        endpoint. Default: 5.","Скільки разів повторюється невдала синхронізація/видалення контакту в реальному часі, перш ніж запис буде відкинуто, а помилка - надіслана на моніторинговий ендпоінт Yespo. За замовчуванням: 5."
-"Retry: Interval (minutes)","Повтори: інтервал (хв)"
-"Fixed delay between retry attempts. Default: 2.","Фіксована затримка між спробами повтору. За замовчуванням: 2."
-"Retry Contact Sync","Повтор синхронізації контактів"
-"Default: */2 * * * * (every 2 minutes). Republishes due rows from the
-                        internal contact sync retry queue.","За замовчуванням: */2 * * * * (кожні 2 хвилини). Повторно надсилає прострочені записи із внутрішньої черги повтору синхронізації контактів."
+"Advanced: Order Sync","Розширені: Синхронізація замовлень"
+"Orders per Yespo API request during a bulk/historical sync. Default
+                        and maximum: 1000 - Yespo's orders endpoint rejects larger batches, so
+                        values above 1000 are capped.","Кількість замовлень на один запит до API Yespo під час масової/історичної синхронізації. За замовчуванням і максимум: 1000 - ендпоінт замовлень Yespo відхиляє більші пакети, тож значення понад 1000 обмежуються."
+"Advanced: Retry Handling","Розширені: Обробка повторів"
+"Applies to both Contact Sync and Order Sync, on HTTP 429 and 5xx responses.","Застосовується і до Синхронізації контактів, і до Синхронізації замовлень, на відповіді HTTP 429 та 5xx."
+"Max Retry Attempts","Максимальна кількість спроб повтору"
+"How many times a failed batch or record is retried in the background
+                        before the Data sync row is put into the error state and Try again is
+                        shown. Default: 5.","Скільки разів невдалий пакет або запис повторюється у фоні, перш ніж рядок Data sync переходить у стан помилки й показується Спробувати ще раз. За замовчуванням: 5."
+"Bulk Import Retry Schedule (minutes)","Розклад повтору масового імпорту (хвилини)"
+"Comma-separated per-attempt delay for a failed historical-import batch,
+                        e.g. 1,5,10 - wait 1 minute before the first retry, 5 before the second, 10
+                        before each one after that. Default: 1,5,10.","Розділені комами затримки за спробами для невдалого пакета історичного імпорту, напр. 1,5,10 - зачекати 1 хвилину перед першим повтором, 5 перед другим, 10 перед кожним наступним. За замовчуванням: 1,5,10."
+"Real-time Event Retry Schedule (minutes)","Розклад повтору подій у реальному часі (хвилини)"
+"Comma-separated per-attempt delay for a failed real-time single contact
+                        or order transfer. Shorter than the bulk schedule - losing one record is
+                        less costly than losing a batch. Default: 1,2,5.","Розділені комами затримки за спробами для невдалого передавання одного контакту чи замовлення в реальному часі. Коротший за розклад масового імпорту - втрата одного запису менш критична, ніж втрата пакета. За замовчуванням: 1,2,5."
+"Cron Schedule: Domain & Web Push","Розклад Cron: Домен та Web Push"
+"Standard cron expression (minute hour day month weekday). Leave empty to use the
+                    module default. Jobs run in their own ""yespo_cdp"" cron group, isolated from
+                    Magento's default cron group.","Стандартний cron-вираз (хвилина година день місяць день_тижня). Залиште порожнім, щоб використовувати значення модуля за замовчуванням. Завдання виконуються у власній cron-групі ""yespo_cdp"", ізольованій від стандартної cron-групи Magento."
+"Sync Domain/Web Push Status","Синхронізація статусу домену/Web Push"
+"Default: */30 * * * * (every 30 minutes). Re-checks domain and Web Push
+                        registration against Yespo and corrects the status shown on the Integration
+                        Settings page (e.g. after a manual unlink in the Yespo panel).","За замовчуванням: */30 * * * * (кожні 30 хвилин). Повторно звіряє реєстрацію домену та Web Push з Yespo і виправляє статус, що показується на сторінці налаштувань інтеграції (наприклад, після ручного відв'язування в кабінеті Yespo)."
+"Cron Schedule: Contact Sync","Розклад Cron: Синхронізація контактів"
+"Retry Contact/Order Sync","Повтор синхронізації контактів/замовлень"
+"Default: * * * * * (every minute) - so a 1-minute first retry in the
+                        retry schedule is honoured. Republishes due rows from the internal contact
+                        and order sync retry queue.","За замовчуванням: * * * * * (щохвилини) - щоб дотримувався 1-хвилинний перший повтор із розкладу повторів. Повторно надсилає прострочені записи із внутрішньої черги повтору синхронізації контактів і замовлень."
 "Check Bulk Import Sessions","Перевірка сесій масового імпорту"
 "Default: * * * * * (every minute). Checks Yespo's import status for
                         historical-import batches sent since the last check, and updates the
                         Data sync section's Successful/Failed counters once each resolves.","За замовчуванням: * * * * * (щохвилини). Перевіряє статус імпорту в Yespo для батчів історичного імпорту, надісланих з моменту останньої перевірки, і оновлює лічильники Successful/Failed секції Data sync, щойно кожен з них завершується."
-"Off","Вимкнено"
-"Manual Delete (soft, recoverable)","Ручне видалення (м'яке, відновлюване)"
-"GDPR Erase (permanent, anonymizes orders)","GDPR-видалення (незворотне, знеособлює замовлення)"
-"Customer Attribute","Атрибут клієнта"
-"Yespo Field ID","ID поля Yespo"
-"Add Mapping","Додати відповідність"
-"-- Default Address Book --","-- Адресна книга за замовчуванням --"
-"-- None --","-- Немає --"
-"List loaded from Yespo (fields defined on your address books/catalogs). Enable the integration and save credentials, then flush the cache to refresh available fields.","Список завантажено з Yespo (поля, визначені у ваших адресних книгах/каталогах). Увімкніть інтеграцію та збережіть облікові дані, потім скиньте кеш, щоб оновити доступні поля."
-"-- Use Billing Address Telephone --","-- Використати телефон із платіжної адреси --"
-"List loaded from Yespo (Contacts > Segments). Enable the integration and save credentials, then flush the cache to refresh available groups.","Список завантажено з Yespo (Contacts > Segments). Увімкніть інтеграцію та збережіть облікові дані, потім скиньте кеш, щоб оновити доступні групи."
-"Address Book","Адресна книга"
-"Yespo address book to import contacts into.","Адресна книга Yespo для імпорту контактів."
-"Phone Attribute","Атрибут телефону"
-"Customer attribute used as the phone number. Falls back to the
-                        default billing address telephone. Only used when Sync Phone Number is
-                        enabled.","Атрибут клієнта, що використовується як номер телефону. Якщо не вказано - використовується телефон із платіжної адреси за замовчуванням. Застосовується лише коли увімкнено Синхронізувати номер телефону."
-"Used when the phone number has no country prefix.","Використовується, коли номер телефону не має коду країни."
-"Subscription Group Names","Назви груп підписки"
-"Yespo groups/segments to
-                        assign new contacts to on sync.","Групи/сегменти Yespo, до яких додаються нові контакти під час синхронізації."
-"Contact Fields Mapping","Мапінг полів контакту"
-"Explicit allowlist: only customer attributes listed here are sent to Yespo,
-                        as custom fields. Pick a Magento customer attribute (left) and the Yespo field it
-                        maps to (right, loaded from Yespo - see Refresh Options above if a field you
-                        expect is missing) - e.g. attribute ""dob"" mapped to field ID 5 sends the
-                        customer's date of birth to Yespo custom field 5. Empty means no extra attributes
-                        are sent.","Явний білий список: лише атрибути клієнта, перелічені тут, надсилаються в Yespo як користувацькі поля. Виберіть атрибут клієнта Magento (зліва) та поле Yespo, якому він відповідає (справа, список завантажується з Yespo - див. Refresh Options вище, якщо потрібного поля немає) - напр. атрибут dob, зіставлений з ID поля 5, надсилає дату народження клієнта в поле 5 Yespo. Порожньо означає, що додаткові атрибути не надсилаються."
-"Enable Nightly Sync Cron","Увімкнути нічний cron синхронізації"
-"Off by default. When enabled, every customer in the store is exported to
-                        Yespo on the nightly schedule below - a separate, explicit opt-in from real-time
-                        sync, since it exports the full customer base, not just new activity. The admin
-                        ""Sync now"" button and `bin/magento yespo:sync:customers` do the same thing
-                        on demand regardless of this setting.","За замовчуванням вимкнено. Коли увімкнено, кожен клієнт магазину експортується в Yespo за нічним розкладом нижче - окремий, свідомий opt-in від синхронізації в реальному часі, оскільки експортується вся база клієнтів, а не лише нова активність. Кнопка Sync now в адмінці та `bin/magento yespo:sync:customers` роблять те саме за запитом незалежно від цього налаштування."
-"Refresh Options","Оновити списки"
-"Reload the Subscription Group Names list above and the Yespo Field ID
-                        options used by Contact Fields Mapping below, from Yespo right now, instead
-                        of waiting for the cache to expire or flushing the whole cache
-                        manually.","Перезавантажити список Subscription Group Names вище та опції Yespo Field ID, які використовує Contact Fields Mapping нижче, з Yespo прямо зараз, не чекаючи закінчення терміну кешу і не скидаючи весь кеш вручну."
-"Refresh from Yespo","Оновити з Yespo"
-"Refreshing…","Оновлення…"
-"Could not refresh options.","Не вдалося оновити список."
-"Loaded %1 groups, %2 custom fields. Reload the page to see them in the list.","Завантажено %1 груп, %2 користувацьких полів. Перезавантажте сторінку, щоб побачити їх у списку."
-"Nightly Sync Cron Schedule","Розклад нічного cron синхронізації"
-"Default: 0 2 * * * (daily at 2am). Only runs when Enable Nightly Sync
-                        Cron above is on.","За замовчуванням: 0 2 * * * (щодня о 2:00). Виконується лише коли увімкнено Enable Nightly Sync Cron вище."
+"Invalid API key. Deactivate the module and try again using a valid API key with Full access permissions. The configuration will restart, but any data already transferred will not be lost.","Недійсний API ключ. Вимкніть модуль і спробуйте ще раз з дійсним API ключем із повним доступом (Full access permissions). Налаштування почнеться заново, але вже передані дані не буде втрачено."
+"Yespo CDP amqp queue ""%1"" has more than %2 ready message(s) - the consumer may have stalled or can't keep up with the load. Check that the consumer process is running and consider adding more consumer workers. <a href=""%3"">Go to Yespo CDP Settings</a>.","Черга amqp Yespo CDP ""%1"" має більше ніж %2 повідомлень, готових до обробки - консюмер, можливо, зупинився або не встигає за навантаженням. Перевірте, чи запущений процес-консюмер, і розгляньте додавання ще воркерів. <a href=""%3"">Перейдіть до налаштувань Yespo CDP</a>."
+"Yespo CDP amqp queue ""%1"" has had no consumer listening for over %2 minute(s) - even if a <code>queue:consumers:start</code> process looks alive in the process list, it is not actually registered with RabbitMQ. Restart that specific consumer process. <a href=""%3"">Go to Yespo CDP Settings</a>.","Чергу amqp Yespo CDP ""%1"" вже понад %2 хв. ніхто не слухає - навіть якщо процес <code>queue:consumers:start</code> виглядає живим у списку процесів, він фактично не зареєстрований у RabbitMQ. Перезапустіть саме цей процес-консюмер. <a href=""%3"">Перейдіть до налаштувань Yespo CDP</a>."
+"Yespo CDP queue ""%1"" has more than %2 ready messages - the sync consumer may have stalled or can't keep up with the load. Check that the consumer process is running (<code>bin/magento queue:consumers:start &lt;name&gt;</code> / <code>cron_consumers_runner</code>) and consider adding more consumer workers. <a href=""%3"">Go to Yespo CDP Settings</a>.","Черга Yespo CDP ""%1"" має більше ніж %2 повідомлень, готових до обробки - консюмер синхронізації, можливо, зупинився або не встигає за навантаженням. Перевірте, чи запущений процес-консюмер (<code>bin/magento queue:consumers:start &lt;name&gt;</code> / <code>cron_consumers_runner</code>), і розгляньте додавання ще воркерів. <a href=""%3"">Перейдіть до налаштувань Yespo CDP</a>."
+"Queue Backlog Alert Threshold (messages)","Поріг сповіщення про затор у черзі (повідомлення)"
+"Ready-message count on any single Yespo CDP queue (yespo.contact.sync/delete/
+                        bulk_batch, yespo.order.sync/bulk_batch) above which an admin notification is
+                        raised - a sign the consumer has stalled or can't keep up. Checked by the
+                        ""Check Queue Backlog"" cron job below. Only supported for the default ""db"" queue
+                        backend; if the queue backend is switched to amqp via env.php, this check is
+                        skipped (use RabbitMQ's own monitoring instead). Default: 500.","Кількість повідомлень, готових до обробки, у будь-якій одній черзі Yespo CDP (yespo.contact.sync/delete/bulk_batch, yespo.order.sync/bulk_batch), перевищення якої викликає сповіщення адміністратора - ознака того, що консюмер зупинився або не встигає. Перевіряється cron-завданням ""Check Queue Backlog"" нижче. Підтримується лише для стандартного бекенду черги ""db""; якщо бекенд черги перемкнено на amqp через env.php, ця перевірка пропускається (використовуйте власний моніторинг RabbitMQ). За замовчуванням: 500."
+"Stuck Queue Message Threshold (minutes)","Поріг застряглого повідомлення в черзі (хвилини)"
+"Minutes a single Yespo CDP queue message can sit ""in progress"" with no
+                        activity before it's considered orphaned (the consumer process that took it
+                        died or hung without raising any error). Checked by the ""Check Stuck Messages""
+                        cron job below: the first time past this threshold the message is pushed back
+                        for one retry; if it gets stuck again after that, it's marked as failed and
+                        left alone (for the two bulk-sync batch queues, this also flips the Data sync
+                        row to error state). Only supported for the default ""db"" queue backend.
+                        Default: 15.","Скільки хвилин одне повідомлення в черзі Yespo CDP може лишатися в статусі ""в процесі"" без жодної активності, перш ніж вважатися осиротілим (процес-консюмер, що його забрав, впав або завис без жодної помилки). Перевіряється cron-завданням ""Check Stuck Messages"" нижче: перший раз після перевищення порогу повідомлення повертається на одну повторну спробу; якщо воно знову застрягне - позначається як провалене і залишається так (для двох bulk-черг синхронізації це також переводить рядок Data sync у статус помилки). Підтримується лише для стандартного бекенду черги ""db"". За замовчуванням: 15."
+"Amqp No-Consumer Alert Threshold (minutes)","Поріг сповіщення про відсутність консюмера amqp (хвилини)"
+"Minutes a Yespo CDP amqp queue can have zero registered consumers before
+                        an admin notification is raised - a sign nobody is actually listening, even
+                        if a <code>queue:consumers:start</code> process still looks alive in the
+                        process list. Checked by the ""Check Amqp Queues"" cron job below. Only applies
+                        when the queue backend is amqp (resolved per-topic, matching whatever
+                        env.php/queue_publisher.xml actually configure - no code change needed to
+                        switch backends). Default: 5.","Скільки хвилин amqp-черга Yespo CDP може мати нуль зареєстрованих консюмерів, перш ніж буде викликано сповіщення адміністратора - ознака того, що насправді ніхто не слухає чергу, навіть якщо процес <code>queue:consumers:start</code> усе ще виглядає живим у списку процесів. Перевіряється cron-завданням ""Check Amqp Queues"" нижче. Застосовується лише коли бекенд черги - amqp (визначається окремо для кожного топіка, відповідно до того, що фактично налаштовано в env.php/queue_publisher.xml - зміна коду для перемикання бекенду не потрібна). За замовчуванням: 5."
+"Cron Schedule: Queue Monitoring","Розклад Cron: Моніторинг черг"
+"Check Queue Backlog","Перевірка затору черги"
+"Default: */5 * * * * (every 5 minutes). Counts ready messages on every
+                        Yespo CDP queue and raises an admin notification once the Queue Backlog Alert
+                        Threshold above is exceeded.","За замовчуванням: */5 * * * * (кожні 5 хвилин). Рахує повідомлення, готові до обробки, у кожній черзі Yespo CDP і викликає сповіщення адміністратора, щойно перевищено поріг сповіщення про затор у черзі, вказаний вище."
+"Check Stuck Messages","Перевірка застряглих повідомлень"
+"Default: */5 * * * * (every 5 minutes). Finds Yespo CDP queue messages
+                        stuck ""in progress"" past the Stuck Queue Message Threshold above and recovers
+                        them (see that field's comment for the retry-then-fail behavior).","За замовчуванням: */5 * * * * (кожні 5 хвилин). Знаходить повідомлення черги Yespo CDP, застряглі в статусі ""в процесі"" довше за поріг застряглого повідомлення в черзі, вказаний вище, і відновлює їх (див. коментар до цього поля щодо поведінки ""повтор, потім провал"")."
+"Check Amqp Queues","Перевірка amqp-черг"
+"Default: */5 * * * * (every 5 minutes). For any Yespo CDP topic currently
+                        resolved to the amqp connection: checks for zero registered consumers (see the
+                        Amqp No-Consumer Alert Threshold above) and for message backlog past the Queue
+                        Backlog Alert Threshold above.","За замовчуванням: */5 * * * * (кожні 5 хвилин). Для будь-якого топіка Yespo CDP, який наразі визначено на з'єднання amqp: перевіряє відсутність зареєстрованих консюмерів (див. поріг сповіщення про відсутність консюмера amqp вище) і затор повідомлень понад поріг сповіщення про затор у черзі, вказаний вище."

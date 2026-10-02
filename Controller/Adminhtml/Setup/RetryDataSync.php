@@ -25,9 +25,10 @@ class RetryDataSync extends Action implements HttpPostActionInterface
 {
     public const ADMIN_RESOURCE = 'Yespo_Cdp::config_general';
 
-    private const TOPIC        = 'yespo.contact.bulk_batch';
-    private const LOCK_NAME    = 'yespo_cdp_data_sync';
-    private const LOCK_TIMEOUT = 10;
+    private const TOPIC_CONTACT_BULK_BATCH = 'yespo.contact.bulk_batch';
+    private const TOPIC_ORDER_BULK_BATCH   = 'yespo.order.bulk_batch';
+    private const LOCK_NAME                = 'yespo_cdp_data_sync';
+    private const LOCK_TIMEOUT             = 10;
 
     /**
      * RetryDataSync constructor.
@@ -65,7 +66,9 @@ class RetryDataSync extends Action implements HttpPostActionInterface
             ]);
         }
 
-        if ($this->config->getContactsErrorType() === Config::CONTACTS_ERROR_TYPE_INVALID_KEY) {
+        if ($this->config->getContactsErrorType() === Config::CONTACTS_ERROR_TYPE_INVALID_KEY
+            || $this->config->getOrdersErrorType() === Config::CONTACTS_ERROR_TYPE_INVALID_KEY
+        ) {
             return $result->setData([
                 'success' => false,
                 'error'   => (string) __('Reconnect the integration with a valid API key first.'),
@@ -80,17 +83,29 @@ class RetryDataSync extends Action implements HttpPostActionInterface
         }
 
         try {
-            $this->dataSyncState->save([
-                'data_sync_state'     => Config::DATA_SYNC_STATE_LOADING,
-                'contacts_row_state'  => Config::DATA_SYNC_STATE_LOADING,
-                'contacts_error_type' => Config::CONTACTS_ERROR_TYPE_NONE,
-            ]);
-
-            $runId = $this->dataSyncState->startNewRun();
-            $this->publisher->publish(
-                self::TOPIC,
-                ['batch' => $this->config->getContactsNextBatch(), 'run_id' => $runId]
-            );
+            if ($this->config->getOrdersErrorType() !== Config::CONTACTS_ERROR_TYPE_NONE) {
+                $this->dataSyncState->save([
+                    'data_sync_state'   => Config::DATA_SYNC_STATE_LOADING,
+                    'orders_row_state'  => Config::DATA_SYNC_STATE_LOADING,
+                    'orders_error_type' => Config::CONTACTS_ERROR_TYPE_NONE,
+                ]);
+                $runId = $this->dataSyncState->startNewRun();
+                $this->publisher->publish(
+                    self::TOPIC_ORDER_BULK_BATCH,
+                    ['batch' => $this->config->getOrdersNextBatch(), 'run_id' => $runId]
+                );
+            } else {
+                $this->dataSyncState->save([
+                    'data_sync_state'     => Config::DATA_SYNC_STATE_LOADING,
+                    'contacts_row_state'  => Config::DATA_SYNC_STATE_LOADING,
+                    'contacts_error_type' => Config::CONTACTS_ERROR_TYPE_NONE,
+                ]);
+                $runId = $this->dataSyncState->startNewRun();
+                $this->publisher->publish(
+                    self::TOPIC_CONTACT_BULK_BATCH,
+                    ['batch' => $this->config->getContactsNextBatch(), 'run_id' => $runId]
+                );
+            }
         } finally {
             $this->lockManager->unlock(self::LOCK_NAME);
         }

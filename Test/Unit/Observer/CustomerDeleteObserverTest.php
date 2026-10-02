@@ -149,7 +149,7 @@ class CustomerDeleteObserverTest extends TestCase
     {
         $this->config->method('isEnabled')->willReturn(true);
         $this->config->method('isDataSyncEnabled')->willReturn(false);
-        $this->config->method('isContactsImportComplete')->willReturn(true);
+        $this->config->method('isOrdersImportComplete')->willReturn(true);
         $this->config->method('getContactDeleteMode')->willReturn(Config::CONTACT_DELETE_MODE_GDPR);
         $this->websiteScopeValidator->method('isWebsiteAllowed')->willReturn(true);
         $this->publisher->expects($this->never())->method('publish');

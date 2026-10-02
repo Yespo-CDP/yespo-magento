@@ -17,6 +17,9 @@ define([
     var TEXT_ERROR_BATCH = $t(
         'Unable to load contacts and orders. Try again. If the problem persists, contact support.'
     );
+    var TEXT_ERROR_ORDERS = $t(
+        'Unable to load orders. Try again. If the problem persists, contact support.'
+    );
     var TEXT_ERROR_INVALID_KEY = $t(
         'Invalid API key. Deactivate the module and try again using a valid API key with Full ' +
         'access permissions. The configuration will restart, but any data already transferred ' +
@@ -60,6 +63,7 @@ define([
         var $toggleBtn       = $el.find('#data-sync-toggle-btn');
         var $statsTable      = $el.find('#data-sync-stats');
         var $contactsRowIcon = $el.find('#contacts-row-icon');
+        var $ordersRowIcon   = $el.find('#orders-row-icon');
 
         /**
          * @param {string} url
@@ -100,7 +104,10 @@ define([
          * @return {void}
          */
         function render(snapshot) {
-            $el.data('import-complete', snapshot.importComplete === true);
+            $el.data(
+                'import-complete',
+                snapshot.importComplete === true && snapshot.ordersImportComplete === true
+            );
 
             $flag
                 .removeClass('yespo-flag--enabled yespo-flag--disabled')
@@ -119,8 +126,13 @@ define([
             } else {
                 renderIcon($icon, snapshot.sectionState);
                 if (snapshot.sectionState === STATE_ERROR) {
-                    var isInvalidKey = snapshot.errorType === ERROR_INVALID_KEY;
-                    var errorText = isInvalidKey ? TEXT_ERROR_INVALID_KEY : TEXT_ERROR_BATCH;
+                    var isInvalidKey = snapshot.errorType === ERROR_INVALID_KEY || snapshot.ordersErrorType === ERROR_INVALID_KEY;
+                    var errorText = TEXT_ERROR_BATCH;
+                    if (isInvalidKey) {
+                        errorText = TEXT_ERROR_INVALID_KEY;
+                    } else if (snapshot.ordersRowState === STATE_ERROR) {
+                        errorText = TEXT_ERROR_ORDERS;
+                    }
                     $error.text(errorText).removeClass('yespo-hidden');
                     $success.addClass('yespo-hidden').text('');
                     $contactSupport.removeClass('yespo-hidden');
@@ -144,6 +156,12 @@ define([
             $el.find('#contacts-synchronized').text(snapshot.synchronized);
             $el.find('#contacts-success').text(snapshot.successCount);
             $el.find('#contacts-failed').text(snapshot.failed);
+
+            renderIcon($ordersRowIcon, snapshot.ordersRowState);
+            $el.find('#orders-total').text(snapshot.ordersTotal);
+            $el.find('#orders-synchronized').text(snapshot.ordersSynchronized);
+            $el.find('#orders-success').text(snapshot.ordersSuccessCount);
+            $el.find('#orders-failed').text(snapshot.ordersFailed);
         }
 
         /**

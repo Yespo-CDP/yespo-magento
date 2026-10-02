@@ -16,6 +16,11 @@ use Yespo\Cdp\Model\Contact\BulkSessionTracker;
 use Yespo\Cdp\Model\Contact\DataSyncState;
 use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
+use Yespo\Cdp\Model\Queue\Publisher;
+use Magento\Sales\Model\ResourceModel\Order\Collection as OrderCollection;
+use Magento\Sales\Model\ResourceModel\Order\CollectionFactory as OrderCollectionFactory;
+use Magento\Store\Model\StoreManagerInterface;
+use Magento\Store\Model\Website;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
@@ -27,6 +32,9 @@ class BulkSessionStatusCheckerTest extends TestCase
     private DataSyncState&MockObject $dataSyncState;
     private MonitoringLogger&MockObject $monitoringLogger;
     private Logger&MockObject $logger;
+    private Publisher&MockObject $publisher;
+    private OrderCollectionFactory&MockObject $orderCollectionFactory;
+    private StoreManagerInterface&MockObject $storeManager;
     private BulkSessionStatusChecker $checker;
 
     /**
@@ -34,12 +42,15 @@ class BulkSessionStatusCheckerTest extends TestCase
      */
     protected function setUp(): void
     {
-        $this->bulkSessionTracker = $this->createMock(BulkSessionTracker::class);
-        $this->apiClient          = $this->createMock(ApiClient::class);
-        $this->config              = $this->createMock(Config::class);
-        $this->dataSyncState       = $this->createMock(DataSyncState::class);
-        $this->monitoringLogger    = $this->createMock(MonitoringLogger::class);
-        $this->logger              = $this->createMock(Logger::class);
+        $this->bulkSessionTracker    = $this->createMock(BulkSessionTracker::class);
+        $this->apiClient             = $this->createMock(ApiClient::class);
+        $this->config                = $this->createMock(Config::class);
+        $this->dataSyncState         = $this->createMock(DataSyncState::class);
+        $this->monitoringLogger      = $this->createMock(MonitoringLogger::class);
+        $this->logger                = $this->createMock(Logger::class);
+        $this->publisher             = $this->createMock(Publisher::class);
+        $this->orderCollectionFactory = $this->createMock(OrderCollectionFactory::class);
+        $this->storeManager          = $this->createMock(StoreManagerInterface::class);
 
         $this->monitoringLogger->method('buildData')->willReturnCallback(
             static fn (array $context = []): string => (string) json_encode($context)
@@ -47,13 +58,24 @@ class BulkSessionStatusCheckerTest extends TestCase
 
         $this->config->method('isContactsAllBatchesDispatched')->willReturn(false);
 
-        $this->checker = new BulkSessionStatusChecker(
+        $this->checker = $this->buildChecker();
+    }
+
+    /**
+     * @return BulkSessionStatusChecker
+     */
+    private function buildChecker(): BulkSessionStatusChecker
+    {
+        return new BulkSessionStatusChecker(
             $this->bulkSessionTracker,
             $this->apiClient,
             $this->config,
             $this->dataSyncState,
             $this->monitoringLogger,
-            $this->logger
+            $this->logger,
+            $this->publisher,
+            $this->orderCollectionFactory,
+            $this->storeManager
         );
     }
 
@@ -211,32 +233,57 @@ class BulkSessionStatusCheckerTest extends TestCase
         $this->checker->run();
     }
 
-    public function testRunMarksImportCompleteWhenDispatchDoneAndNoSessionsPending(): void
+    public function testRunMarksContactsCompleteAndStartsOrderImportWhenDispatchDoneAndNoSessionsPending(): void
     {
         $this->bulkSessionTracker->method('getPending')->willReturn([]);
         $this->config = $this->createMock(Config::class);
         $this->config->method('isContactsAllBatchesDispatched')->willReturn(true);
         $this->config->method('getContactsRowState')->willReturn(Config::DATA_SYNC_STATE_LOADING);
         $this->config->method('getContactsTotal')->willReturn(1000);
+        $this->config->method('isOrdersImportComplete')->willReturn(false);
+        $this->config->method('getConnectedWebsiteId')->willReturn(1);
+        $this->config->method('getOrdersNextBatch')->willReturn(1);
+        $this->config->method('getDataSyncRunId')->willReturn(3);
         $this->bulkSessionTracker->method('countPending')->willReturn(0);
-        $this->checker = new BulkSessionStatusChecker(
-            $this->bulkSessionTracker,
-            $this->apiClient,
-            $this->config,
-            $this->dataSyncState,
-            $this->monitoringLogger,
-            $this->logger
+
+        $website = $this->getMockBuilder(Website::class)->disableOriginalConstructor()->getMock();
+        $website->method('getStoreIds')->willReturn([1]);
+        $this->storeManager->method('getWebsite')->with(1)->willReturn($website);
+        $orderCollection = $this->createMock(OrderCollection::class);
+        $orderCollection->method('addFieldToFilter')->willReturnSelf();
+        $orderCollection->method('getSize')->willReturn(25);
+        $this->orderCollectionFactory->method('create')->willReturn($orderCollection);
+
+        $this->checker = $this->buildChecker();
+
+        $saves = [];
+        $this->dataSyncState->expects($this->exactly(2))->method('save')->willReturnCallback(
+            function (array $values) use (&$saves): void {
+                $saves[] = $values;
+            }
+        );
+        $this->publisher->expects($this->once())->method('publish')
+            ->with('yespo.order.bulk_batch', ['batch' => 1, 'run_id' => 3]);
+
+        $loggedInfoCodes = [];
+        $this->monitoringLogger->expects($this->exactly(2))->method('logInfo')->willReturnCallback(
+            function (string $eventCode) use (&$loggedInfoCodes): void {
+                $loggedInfoCodes[] = $eventCode;
+            }
         );
 
-        $this->dataSyncState->expects($this->once())->method('save')->with([
-            'contacts_row_state'       => Config::DATA_SYNC_STATE_SUCCESS,
-            'data_sync_state'          => Config::DATA_SYNC_STATE_SUCCESS,
-            'contacts_import_complete' => '1',
-        ]);
-        $this->monitoringLogger->expects($this->once())->method('logInfo')
-            ->with(EventCode::SEND_CONTACTS_BULK_SUCCESS, $this->anything());
-
         $this->checker->run();
+
+        $this->assertSame([EventCode::SEND_CONTACTS_BULK_SUCCESS, EventCode::SEND_ORDERS_BULK_STARTED], $loggedInfoCodes);
+        $this->assertSame([
+            'contacts_row_state'       => Config::DATA_SYNC_STATE_SUCCESS,
+            'contacts_import_complete' => '1',
+        ], $saves[0]);
+        $this->assertSame([
+            'orders_row_state'  => Config::DATA_SYNC_STATE_LOADING,
+            'orders_total'      => 25,
+            'orders_error_type' => Config::CONTACTS_ERROR_TYPE_NONE,
+        ], $saves[1]);
     }
 
     public function testRunDoesNotMarkCompleteWhenSessionsStillPending(): void
@@ -267,14 +314,7 @@ class BulkSessionStatusCheckerTest extends TestCase
         $this->bulkSessionTracker->method('getPending')->willReturn([]);
         $this->config = $this->createMock(Config::class);
         $this->config->method('isContactsImportComplete')->willReturn(true);
-        $this->checker = new BulkSessionStatusChecker(
-            $this->bulkSessionTracker,
-            $this->apiClient,
-            $this->config,
-            $this->dataSyncState,
-            $this->monitoringLogger,
-            $this->logger
-        );
+        $this->checker = $this->buildChecker();
 
         $this->config->expects($this->never())->method('isContactsAllBatchesDispatched');
         $this->dataSyncState->expects($this->never())->method('save');
@@ -290,14 +330,7 @@ class BulkSessionStatusCheckerTest extends TestCase
         $this->config->method('isContactsAllBatchesDispatched')->willReturn(true);
         $this->config->method('getContactsRowState')->willReturn(Config::DATA_SYNC_STATE_ERROR);
         $this->bulkSessionTracker->method('countPending')->willReturn(0);
-        $this->checker = new BulkSessionStatusChecker(
-            $this->bulkSessionTracker,
-            $this->apiClient,
-            $this->config,
-            $this->dataSyncState,
-            $this->monitoringLogger,
-            $this->logger
-        );
+        $this->checker = $this->buildChecker();
 
         $this->dataSyncState->expects($this->never())->method('save');
         $this->monitoringLogger->expects($this->never())->method('logInfo');

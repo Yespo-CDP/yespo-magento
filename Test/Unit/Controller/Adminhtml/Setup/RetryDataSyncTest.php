@@ -93,6 +93,44 @@ class RetryDataSyncTest extends TestCase
         $this->controller->execute();
     }
 
+    public function testExecuteReturnsErrorWhenOrdersErrorTypeIsInvalidKey(): void
+    {
+        $json = $this->makeJson();
+        $this->config->method('isDataSyncEnabled')->willReturn(true);
+        $this->config->method('getContactsErrorType')->willReturn(Config::CONTACTS_ERROR_TYPE_NONE);
+        $this->config->method('getOrdersErrorType')->willReturn(Config::CONTACTS_ERROR_TYPE_INVALID_KEY);
+        $this->dataSyncState->expects($this->never())->method('save');
+        $this->publisher->expects($this->never())->method('publish');
+
+        $json->expects($this->once())->method('setData')
+            ->with(['success' => false, 'error' => 'Reconnect the integration with a valid API key first.']);
+
+        $this->controller->execute();
+    }
+
+    public function testExecuteRetriesTheOrdersRowWhenOrdersAreInError(): void
+    {
+        $json = $this->makeJson();
+        $this->config->method('isDataSyncEnabled')->willReturn(true);
+        $this->config->method('getContactsErrorType')->willReturn(Config::CONTACTS_ERROR_TYPE_NONE);
+        $this->config->method('getOrdersErrorType')->willReturn(Config::CONTACTS_ERROR_TYPE_BATCH);
+        $this->config->method('getOrdersNextBatch')->willReturn(12);
+        $this->dataSyncState->method('getSnapshot')->willReturn(['sectionState' => 'loading']);
+
+        $this->dataSyncState->expects($this->once())->method('save')->with([
+            'data_sync_state'   => Config::DATA_SYNC_STATE_LOADING,
+            'orders_row_state'  => Config::DATA_SYNC_STATE_LOADING,
+            'orders_error_type' => Config::CONTACTS_ERROR_TYPE_NONE,
+        ]);
+        $this->publisher->expects($this->once())->method('publish')
+            ->with('yespo.order.bulk_batch', ['batch' => 12, 'run_id' => 5]);
+
+        $json->expects($this->once())->method('setData')
+            ->with(['success' => true, 'sectionState' => 'loading']);
+
+        $this->controller->execute();
+    }
+
     public function testExecuteResumesAtCurrentNextBatch(): void
     {
         $json = $this->makeJson();

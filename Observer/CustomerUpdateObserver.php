@@ -76,7 +76,7 @@ class CustomerUpdateObserver implements ObserverInterface
             self::$processing[$customerId] = true;
 
             if (!$this->config->isDataSyncEnabled()) {
-                if (!$this->config->isContactsImportComplete()) {
+                if (!$this->config->isOrdersImportComplete()) {
                     $this->pendingResyncTracker->record($customerId);
                 }
                 return;

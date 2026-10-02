@@ -23,8 +23,9 @@ $isEnabled   = $block->isIntegrationEnabled();
                 <div class="yespo-row__body">
                     <div class="yespo-row__title"><?= $escaper->escapeHtml(__('Account connection')) ?></div>
                     <div class="yespo-row__subtitle">
-                        <?= $escaper->escapeHtml(
-                            __('Connection successfully established %1', $block->getOrganisationName())
+                        <?= /* @noEscape */ __(
+                            'Connection successfully established <strong class="yespo-account-name">%1</strong>',
+                            $escaper->escapeHtml($block->getOrganisationName())
                         ) ?>
                     </div>
                     <div class="yespo-row__hint">
@@ -43,7 +44,7 @@ $isEnabled   = $block->isIntegrationEnabled();
                     <div class="yespo-row__subtitle step-error">
                         <?php if ($block->isInvalidKeyError()): ?>
                             <?= $escaper->escapeHtml(
-                                __('Invalid API key. Deactivate the module and try again using a valid API key with Full access permissions. The configuration will restart, but any data already transferred will not be lost.')
+                                __('Invalid API key. Disable integration and try again using a valid API key with Full access permissions. The configuration will restart, but any data already transferred will not be lost.')
                             ) ?>
                         <?php else: ?>
                             <?= $escaper->escapeHtml(
@@ -61,7 +62,7 @@ $isEnabled   = $block->isIntegrationEnabled();
         </div>
 
         <div class="yespo-row" id="step-domain-standalone">
-            <?php if ($block->isDomainRegistered()): ?>
+            <?php if ($block->isSiteTrackingInstalled()): ?>
                 <span class="yespo-row__icon yespo-row__icon--success step-indicator">&#10003;</span>
                 <div class="yespo-row__body">
                     <div class="yespo-row__title"><?= $escaper->escapeHtml(__('Web tracking setup')) ?></div>
@@ -75,7 +76,7 @@ $isEnabled   = $block->isIntegrationEnabled();
                     <div class="yespo-row__title"><?= $escaper->escapeHtml(__('Web tracking setup')) ?></div>
                     <div class="yespo-row__subtitle step-error">
                         <?= $escaper->escapeHtml(
-                            __('Invalid API key. Deactivate the module and try again using a valid API key with Full access permissions. The configuration will restart, but any data already transferred will not be lost.')
+                            __('Invalid API key. Disable integration and try again using a valid API key with Full access permissions. The configuration will restart, but any data already transferred will not be lost.')
                         ) ?>
                     </div>
                 </div>
@@ -119,7 +120,7 @@ $isEnabled   = $block->isIntegrationEnabled();
                     <div class="yespo-row__title"><?= $escaper->escapeHtml(__('Web push setup')) ?></div>
                     <div class="yespo-row__subtitle step-error">
                         <?= $escaper->escapeHtml(
-                            __('Invalid API key. Deactivate the module and try again using a valid API key with Full access permissions. The configuration will restart, but any data already transferred will not be lost.')
+                            __('Invalid API key. Disable integration and try again using a valid API key with Full access permissions. The configuration will restart, but any data already transferred will not be lost.')
                         ) ?>
                     </div>
                 </div>
@@ -250,9 +251,10 @@ $isEnabled   = $block->isIntegrationEnabled();
     $dsEnabled     = (bool) $dataSync['dataSyncEnabled'];
     $dsSectionIcon = $block->getDataSyncIconRender($dsEnabled ? $dataSync['sectionState'] : '');
     $dsRowIcon     = $block->getDataSyncIconRender($dsEnabled ? $dataSync['contactsRowState'] : '');
-    $dsShowError   = $block->isDataSyncSectionError();
-    $dsShowSuccess = $block->isDataSyncSectionSuccess();
-    $dsInvalidKey  = $block->isDataSyncInvalidKeyError();
+    $dsShowError    = $block->isDataSyncSectionError();
+    $dsShowSuccess  = $block->isDataSyncSectionSuccess();
+    $dsInvalidKey   = $block->isDataSyncInvalidKeyError();
+    $ordersRowIcon  = $block->getDataSyncIconRender($dsEnabled ? $dataSync['ordersRowState'] : '');
     ?>
     <div class="yespo-data-sync<?= $isConnected ? '' : ' yespo-hidden' ?>" id="yespo-data-sync"
          data-enable-url="<?= $escaper->escapeHtmlAttr($block->getEnableDataSyncUrl()) ?>"
@@ -260,7 +262,7 @@ $isEnabled   = $block->isIntegrationEnabled();
          data-status-url="<?= $escaper->escapeHtmlAttr($block->getDataSyncStatusUrl()) ?>"
          data-retry-url="<?= $escaper->escapeHtmlAttr($block->getRetryDataSyncUrl()) ?>"
          data-initial="<?= $escaper->escapeHtmlAttr((string) json_encode($dataSync)) ?>"
-         data-import-complete="<?= $dataSync['importComplete'] ? '1' : '0' ?>">
+         data-import-complete="<?= ($dataSync['importComplete'] && $dataSync['ordersImportComplete']) ? '1' : '0' ?>">
 
         <div class="yespo-row" id="data-sync-section">
             <span class="yespo-row__icon <?= $escaper->escapeHtmlAttr($dsSectionIcon['class']) ?>"
@@ -284,7 +286,7 @@ $isEnabled   = $block->isIntegrationEnabled();
                 </div>
                 <div class="yespo-row__subtitle step-error<?= $dsShowError ? '' : ' yespo-hidden' ?>"
                      id="data-sync-error"><?= $dsShowError ? $escaper->escapeHtml($block->getDataSyncErrorText()) : '' ?></div>
-                <div class="yespo-row__subtitle<?= $dsShowSuccess ? '' : ' yespo-hidden' ?>"
+                <div class="yespo-row__subtitle step-success<?= $dsShowSuccess ? '' : ' yespo-hidden' ?>"
                      id="data-sync-success"><?= $dsShowSuccess
                         ? $escaper->escapeHtml(__('Data is successfully synchronized.'))
                         : '' ?></div>
@@ -318,10 +320,12 @@ $isEnabled   = $block->isIntegrationEnabled();
             </thead>
             <tbody>
                 <tr id="contacts-row">
-                    <td class="yespo-data-sync__stats-name">
-                        <span class="yespo-row__icon <?= $escaper->escapeHtmlAttr($dsRowIcon['class']) ?>"
-                              id="contacts-row-icon"><?= /* @noEscape */ $dsRowIcon['symbol'] ?></span>
-                        <?= $escaper->escapeHtml(__('Contacts')) ?>
+                    <td>
+                        <span class="yespo-data-sync__stats-name">
+                            <span class="yespo-row__icon <?= $escaper->escapeHtmlAttr($dsRowIcon['class']) ?>"
+                                  id="contacts-row-icon"><?= /* @noEscape */ $dsRowIcon['symbol'] ?></span>
+                            <?= $escaper->escapeHtml(__('Contacts')) ?>
+                        </span>
                     </td>
                     <td id="contacts-total"><?= (int) $dataSync['total'] ?></td>
                     <td id="contacts-synchronized"><?= (int) $dataSync['synchronized'] ?></td>
@@ -329,14 +333,17 @@ $isEnabled   = $block->isIntegrationEnabled();
                     <td id="contacts-failed"><?= (int) $dataSync['failed'] ?></td>
                 </tr>
                 <tr id="orders-row">
-                    <td class="yespo-data-sync__stats-name">
-                        <span class="yespo-row__icon yespo-hidden" id="orders-row-icon"></span>
-                        <?= $escaper->escapeHtml(__('Orders')) ?>
+                    <td>
+                        <span class="yespo-data-sync__stats-name">
+                            <span class="yespo-row__icon <?= $escaper->escapeHtmlAttr($ordersRowIcon['class']) ?>"
+                                  id="orders-row-icon"><?= /* @noEscape */ $ordersRowIcon['symbol'] ?></span>
+                            <?= $escaper->escapeHtml(__('Orders')) ?>
+                        </span>
                     </td>
-                    <td id="orders-total">&mdash;</td>
-                    <td id="orders-synchronized">&mdash;</td>
-                    <td id="orders-success">&mdash;</td>
-                    <td id="orders-failed">&mdash;</td>
+                    <td id="orders-total"><?= (int) $dataSync['ordersTotal'] ?></td>
+                    <td id="orders-synchronized"><?= (int) $dataSync['ordersSynchronized'] ?></td>
+                    <td id="orders-success"><?= (int) $dataSync['ordersSuccessCount'] ?></td>
+                    <td id="orders-failed"><?= (int) $dataSync['ordersFailed'] ?></td>
                 </tr>
             </tbody>
         </table>

@@ -35,7 +35,14 @@ class DisconnectService
     private const CONTACT_BULK_SESSION_TABLE = 'yespo_cdp_contact_bulk_session';
     private const PENDING_RESYNC_TABLE = 'yespo_cdp_pending_resync';
     private const PENDING_DELETE_TABLE = 'yespo_cdp_pending_delete';
-    private const QUEUE_TOPICS = ['yespo.contact.sync', 'yespo.contact.delete', 'yespo.contact.bulk_batch'];
+    private const PENDING_ORDER_RESYNC_TABLE = 'yespo_cdp_pending_order_resync';
+    private const QUEUE_TOPICS = [
+        'yespo.contact.sync',
+        'yespo.contact.delete',
+        'yespo.contact.bulk_batch',
+        'yespo.order.sync',
+        'yespo.order.bulk_batch',
+    ];
 
     /**
      * DisconnectService constructor.
@@ -61,7 +68,7 @@ class DisconnectService
     }
 
     /**
-     * @return list<string> artifacts still present after cleanup ([] means a clean disconnect)
+     * @return string[]
      */
     public function reset(): array
     {
@@ -73,6 +80,7 @@ class DisconnectService
         $this->purgeContactBulkSessions();
         $this->purgePendingResync();
         $this->purgePendingDelete();
+        $this->purgePendingOrderResync();
         $this->purgeQueueMessages();
         $this->deleteServiceWorker($websiteId);
         $this->deleteIcon();
@@ -150,7 +158,9 @@ class DisconnectService
             . ' OR '
             . $connection->quoteInto('path LIKE ?', 'yespo\_cdp\_options/%')
             . ' OR '
-            . $connection->quoteInto('path LIKE ?', 'yespo\_cdp\_contacts/%');
+            . $connection->quoteInto('path LIKE ?', 'yespo\_cdp\_contacts/%')
+            . ' OR '
+            . $connection->quoteInto('path LIKE ?', 'yespo\_cdp\_orders/%');
     }
 
     /**
@@ -210,6 +220,19 @@ class DisconnectService
     {
         $connection = $this->resourceConnection->getConnection();
         $table      = $this->resourceConnection->getTableName(self::PENDING_DELETE_TABLE);
+
+        if ($connection->isTableExists($table)) {
+            $connection->delete($table);
+        }
+    }
+
+    /**
+     * @return void
+     */
+    private function purgePendingOrderResync(): void
+    {
+        $connection = $this->resourceConnection->getConnection();
+        $table      = $this->resourceConnection->getTableName(self::PENDING_ORDER_RESYNC_TABLE);
 
         if ($connection->isTableExists($table)) {
             $connection->delete($table);
