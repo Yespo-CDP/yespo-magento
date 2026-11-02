@@ -10,13 +10,11 @@ namespace Yespo\Cdp\Cron;
 use Yespo\Cdp\Model\Queue\StuckMessageRecovery;
 
 /**
- * Class CheckStuckMessages
- * @package Yespo\Cdp\Cron
+ * Cron job: recovers queue messages left locked by a crashed consumer.
  */
 class CheckStuckMessages
 {
     /**
-     * CheckStuckMessages constructor.
      * @param StuckMessageRecovery $stuckMessageRecovery
      */
     public function __construct(

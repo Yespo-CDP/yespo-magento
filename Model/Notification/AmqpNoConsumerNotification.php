@@ -12,13 +12,11 @@ use Magento\Framework\Notification\MessageInterface;
 use Magento\Framework\UrlInterface;
 
 /**
- * Class AmqpNoConsumerNotification
- * @package Yespo\Cdp\Model\Notification
+ * Admin notice shown when a Yespo AMQP queue has no running consumer.
  */
 class AmqpNoConsumerNotification implements MessageInterface
 {
     /**
-     * AmqpNoConsumerNotification constructor.
      * @param Config $config
      * @param UrlInterface $url
      */
@@ -41,7 +39,7 @@ class AmqpNoConsumerNotification implements MessageInterface
      */
     public function isDisplayed(): bool
     {
-        return $this->config->getAmqpNoConsumerDetectedQueue() !== '';
+        return $this->config->getAmqpNoConsumerDetectedQueueRaw() !== '';
     }
 
     /**
@@ -55,7 +53,7 @@ class AmqpNoConsumerNotification implements MessageInterface
             . '<code>queue:consumers:start</code> process looks alive in the process list, it is not '
             . 'actually registered with RabbitMQ. Restart that specific consumer process. '
             . '<a href="%3">Go to Yespo CDP Settings</a>.',
-            $this->config->getAmqpNoConsumerDetectedQueue(),
+            $this->config->getAmqpNoConsumerDetectedQueueRaw(),
             $this->config->getAmqpNoConsumerThresholdMinutes(),
             $url
         );

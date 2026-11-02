@@ -11,6 +11,7 @@ use Yespo\Cdp\Logger\Logger;
 use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
+use Yespo\Cdp\Model\Queue\Topics;
 use Yespo\Cdp\Model\ServiceWorker\Writer as ServiceWorkerWriter;
 use Magento\Framework\App\Cache\TypeListInterface;
 use Magento\Framework\App\Filesystem\DirectoryList;
@@ -20,32 +21,36 @@ use Magento\Framework\Filesystem;
 use Magento\Framework\MessageQueue\PoisonPill\PoisonPillPutInterface;
 
 /**
- * Class DisconnectService
- * @package Yespo\Cdp\Model\Setup
+ * Removes the local integration data: config, queues, tables, files and logs.
  */
 class DisconnectService
 {
-    private const ICON_MEDIA_DIR = 'yespo_cdp/pwa';
-
     private const LOG_FILENAME = 'yespo_cdp.log';
 
     private const CRON_JOB_CODE_PREFIX = 'yespo_cdp_';
 
-    private const CONTACT_RETRY_TABLE = 'yespo_cdp_contact_retry';
-    private const CONTACT_BULK_SESSION_TABLE = 'yespo_cdp_contact_bulk_session';
-    private const PENDING_RESYNC_TABLE = 'yespo_cdp_pending_resync';
-    private const PENDING_DELETE_TABLE = 'yespo_cdp_pending_delete';
-    private const PENDING_ORDER_RESYNC_TABLE = 'yespo_cdp_pending_order_resync';
-    private const QUEUE_TOPICS = [
-        'yespo.contact.sync',
-        'yespo.contact.delete',
-        'yespo.contact.bulk_batch',
-        'yespo.order.sync',
-        'yespo.order.bulk_batch',
+    private const CONFIG_PATH_PATTERNS = [
+        'yespo\_cdp/%',
+        'yespo\_cdp\_web/%',
+        'yespo\_cdp\_options/%',
+        'yespo\_cdp\_contacts/%',
+        'yespo\_cdp\_orders/%',
     ];
 
     /**
-     * DisconnectService constructor.
+     * @var string[]
+     */
+    private const DATA_TABLES = [
+        'yespo_cdp_contact_retry',
+        'yespo_cdp_contact_bulk_session',
+        'yespo_cdp_pending_resync',
+        'yespo_cdp_pending_delete',
+        'yespo_cdp_pending_order_resync',
+        'yespo_cdp_tracked_order',
+        'yespo_cdp_cart_guid',
+    ];
+
+    /**
      * @param ServiceWorkerWriter $serviceWorkerWriter
      * @param Config $config
      * @param TypeListInterface $cacheTypeList
@@ -54,6 +59,7 @@ class DisconnectService
      * @param PoisonPillPutInterface $poisonPillPut
      * @param Logger $logger
      * @param MonitoringLogger $monitoringLogger
+     * @param AmqpQueuePurger $amqpQueuePurger
      */
     public function __construct(
         private readonly ServiceWorkerWriter $serviceWorkerWriter,
@@ -63,7 +69,8 @@ class DisconnectService
         private readonly ResourceConnection $resourceConnection,
         private readonly PoisonPillPutInterface $poisonPillPut,
         private readonly Logger $logger,
-        private readonly MonitoringLogger $monitoringLogger
+        private readonly MonitoringLogger $monitoringLogger,
+        private readonly AmqpQueuePurger $amqpQueuePurger
     ) {
     }
 
@@ -76,14 +83,10 @@ class DisconnectService
 
         $this->purgeConfig();
         $this->purgeCronSchedule();
-        $this->purgeContactRetryQueue();
-        $this->purgeContactBulkSessions();
-        $this->purgePendingResync();
-        $this->purgePendingDelete();
-        $this->purgePendingOrderResync();
+        $this->purgeDataTables();
         $this->purgeQueueMessages();
+        $this->amqpQueuePurger->purge(Topics::ALL);
         $this->deleteServiceWorker($websiteId);
-        $this->deleteIcon();
         $this->deleteLog();
         $this->cacheTypeList->cleanType('config');
         $this->cacheTypeList->cleanType('full_page');
@@ -152,15 +155,10 @@ class DisconnectService
     {
         $connection = $this->resourceConnection->getConnection();
 
-        return $connection->quoteInto('path LIKE ?', 'yespo\_cdp/%')
-            . ' OR '
-            . $connection->quoteInto('path LIKE ?', 'yespo\_cdp\_web/%')
-            . ' OR '
-            . $connection->quoteInto('path LIKE ?', 'yespo\_cdp\_options/%')
-            . ' OR '
-            . $connection->quoteInto('path LIKE ?', 'yespo\_cdp\_contacts/%')
-            . ' OR '
-            . $connection->quoteInto('path LIKE ?', 'yespo\_cdp\_orders/%');
+        return implode(' OR ', array_map(
+            static fn (string $pattern): string => $connection->quoteInto('path LIKE ?', $pattern),
+            self::CONFIG_PATH_PATTERNS
+        ));
     }
 
     /**
@@ -177,65 +175,14 @@ class DisconnectService
     /**
      * @return void
      */
-    private function purgeContactRetryQueue(): void
+    private function purgeDataTables(): void
     {
         $connection = $this->resourceConnection->getConnection();
-        $table      = $this->resourceConnection->getTableName(self::CONTACT_RETRY_TABLE);
-
-        if ($connection->isTableExists($table)) {
-            $connection->delete($table);
-        }
-    }
-
-    /**
-     * @return void
-     */
-    private function purgeContactBulkSessions(): void
-    {
-        $connection = $this->resourceConnection->getConnection();
-        $table      = $this->resourceConnection->getTableName(self::CONTACT_BULK_SESSION_TABLE);
-
-        if ($connection->isTableExists($table)) {
-            $connection->delete($table);
-        }
-    }
-
-    /**
-     * @return void
-     */
-    private function purgePendingResync(): void
-    {
-        $connection = $this->resourceConnection->getConnection();
-        $table      = $this->resourceConnection->getTableName(self::PENDING_RESYNC_TABLE);
-
-        if ($connection->isTableExists($table)) {
-            $connection->delete($table);
-        }
-    }
-
-    /**
-     * @return void
-     */
-    private function purgePendingDelete(): void
-    {
-        $connection = $this->resourceConnection->getConnection();
-        $table      = $this->resourceConnection->getTableName(self::PENDING_DELETE_TABLE);
-
-        if ($connection->isTableExists($table)) {
-            $connection->delete($table);
-        }
-    }
-
-    /**
-     * @return void
-     */
-    private function purgePendingOrderResync(): void
-    {
-        $connection = $this->resourceConnection->getConnection();
-        $table      = $this->resourceConnection->getTableName(self::PENDING_ORDER_RESYNC_TABLE);
-
-        if ($connection->isTableExists($table)) {
-            $connection->delete($table);
+        foreach (self::DATA_TABLES as $name) {
+            $table = $this->resourceConnection->getTableName($name);
+            if ($connection->isTableExists($table)) {
+                $connection->delete($table);
+            }
         }
     }
 
@@ -257,12 +204,12 @@ class DisconnectService
         }
 
         $queueIds = $connection->fetchCol(
-            $connection->select()->from($queueTable, 'id')->where('name IN (?)', self::QUEUE_TOPICS)
+            $connection->select()->from($queueTable, 'id')->where('name IN (?)', Topics::ALL)
         );
         if ($queueIds !== []) {
             $connection->delete($statusTable, ['queue_id IN (?)' => $queueIds]);
         }
-        $connection->delete($messageTable, ['topic_name IN (?)' => self::QUEUE_TOPICS]);
+        $connection->delete($messageTable, ['topic_name IN (?)' => Topics::ALL]);
     }
 
     /**
@@ -290,21 +237,6 @@ class DisconnectService
                 $e->getMessage(),
                 $this->monitoringLogger->buildData()
             );
-        }
-    }
-
-    /**
-     * @return void
-     */
-    private function deleteIcon(): void
-    {
-        try {
-            $mediaDir = $this->filesystem->getDirectoryWrite(DirectoryList::MEDIA);
-            if ($mediaDir->isExist(self::ICON_MEDIA_DIR)) {
-                $mediaDir->delete(self::ICON_MEDIA_DIR);
-            }
-        } catch (FileSystemException $e) {
-            $this->logger->error('Yespo Cdp: disconnect - failed to remove PWA icon directory: ' . $e->getMessage());
         }
     }
 

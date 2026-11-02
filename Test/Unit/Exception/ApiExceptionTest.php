@@ -1,8 +1,6 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
- * This module is developed for Magento® by Yespo.
- * Magento® is a trademark of Adobe Inc.
  */
 
 declare(strict_types=1);

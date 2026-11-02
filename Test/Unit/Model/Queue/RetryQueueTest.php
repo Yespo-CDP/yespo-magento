@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Yespo\Cdp\Test\Unit\Model\Queue;
 
+use Yespo\Cdp\Logger\Logger;
 use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
 use Yespo\Cdp\Model\Queue\RetryQueue;
@@ -28,6 +29,7 @@ class RetryQueueTest extends TestCase
     private DateTime&MockObject $dateTime;
     private Config&MockObject $config;
     private MonitoringLogger&MockObject $monitoringLogger;
+    private Logger&MockObject $logger;
     private Select&MockObject $select;
     private RetryQueue $retryQueue;
 
@@ -43,6 +45,7 @@ class RetryQueueTest extends TestCase
         $this->dateTime           = $this->createMock(DateTime::class);
         $this->config             = $this->createMock(Config::class);
         $this->monitoringLogger   = $this->createMock(MonitoringLogger::class);
+        $this->logger             = $this->createMock(Logger::class);
         $this->select             = $this->createMock(Select::class);
 
         $this->resourceConnection->method('getConnection')->willReturn($this->connection);
@@ -67,7 +70,8 @@ class RetryQueueTest extends TestCase
             $this->serializer,
             $this->dateTime,
             $this->config,
-            $this->monitoringLogger
+            $this->monitoringLogger,
+            $this->logger
         );
     }
 
@@ -185,9 +189,6 @@ class RetryQueueTest extends TestCase
     }
 
     /**
-     * The bulk schedule (1, 5, 10, hold) drives the delay: first deferral 1 min, then 5, then 10,
-     * then 10 for every further attempt.
-     *
      * @return void
      */
     public function testBulkScheduleDrivesThePerAttemptDelay(): void
@@ -201,9 +202,7 @@ class RetryQueueTest extends TestCase
         );
         $this->connection->method('update')->willReturn(1);
 
-        // createFirstFailure -> attempt 1 -> schedule[0] = 1
         $this->retryQueue->createFirstFailure('yespo.order.bulk_batch', ['batch' => 1], RetryQueue::PROFILE_BULK);
-        // recordAttemptFailure bumping 1->2 -> schedule[1] = 5
         $this->connection->method('fetchOne')->willReturn(1);
         $this->retryQueue->recordAttemptFailure(7, 'SEND_ORDERS_BULK_FAILED', 'boom', [], RetryQueue::PROFILE_BULK);
 
@@ -317,6 +316,34 @@ class RetryQueueTest extends TestCase
     /**
      * @return void
      */
+    public function testGetDueRowsDropsAnUnreadableRowAndKeepsTheRest(): void
+    {
+        $this->connection->method('fetchAll')->willReturn([
+            ['retry_id' => '1', 'topic' => 'yespo.contact.sync', 'payload' => 'broken'],
+            ['retry_id' => '2', 'topic' => 'yespo.contact.sync', 'payload' => 'enc-blob-2'],
+        ]);
+        $this->encryptor->method('decrypt')->willReturnMap([
+            ['broken', ''],
+            ['enc-blob-2', '{"customer_id":9}'],
+        ]);
+        $this->serializer->method('unserialize')->willReturnCallback(
+            static fn (string $value): array => $value === ''
+                ? throw new \InvalidArgumentException('Unable to unserialize value.')
+                : ['customer_id' => 9]
+        );
+        $this->connection->expects($this->once())->method('delete')
+            ->with($this->anything(), ['retry_id = ?' => 1]);
+        $this->logger->expects($this->once())->method('error');
+
+        $this->assertSame(
+            [['retry_id' => 2, 'topic' => 'yespo.contact.sync', 'payload' => ['customer_id' => 9]]],
+            $this->retryQueue->getDueRows(100)
+        );
+    }
+
+    /**
+     * @return void
+     */
     public function testGetDueRowsReturnsEmptyArrayWhenNoRowsDue(): void
     {
         $this->connection->method('fetchAll')->willReturn([]);
@@ -345,5 +372,33 @@ class RetryQueueTest extends TestCase
         $this->assertSame('yespo_cdp_contact_retry', $updatedTable);
         $this->assertSame(['next_attempt_at' => '2026-08-14 10:05:00'], $updatedData);
         $this->assertSame(['retry_id = ?' => 7], $updatedWhere);
+    }
+
+    /**
+     * @return void
+     */
+    public function testRetryAfterStretchesButNeverShortensTheScheduledDelay(): void
+    {
+        $capturedMinutes = [];
+        $dateTime        = $this->createMock(DateTime::class);
+        $dateTime->method('gmtDate')->willReturnCallback(
+            function (string $format, $timestamp) use (&$capturedMinutes): string {
+                $capturedMinutes[] = (int) round(((int) $timestamp - time()) / 60);
+                return '2026-08-14 10:05:00';
+            }
+        );
+        $connection = $this->createMock(AdapterInterface::class);
+        $connection->method('select')->willReturn($this->select);
+        $connection->method('fetchOne')->willReturn(1);
+        $resource = $this->createMock(ResourceConnection::class);
+        $resource->method('getConnection')->willReturn($connection);
+        $resource->method('getTableName')->willReturnArgument(0);
+        $retryQueue = new RetryQueue($resource, $this->encryptor, $this->serializer, $dateTime, $this->config, $this->monitoringLogger, $this->logger);
+
+        $retryQueue->createFirstFailure('yespo.contact.sync', ['customer_id' => 1], RetryQueue::PROFILE_REALTIME, 600);
+        $retryQueue->createFirstFailure('yespo.contact.sync', ['customer_id' => 2], RetryQueue::PROFILE_REALTIME, 20);
+        $retryQueue->recordAttemptFailure(7, 'SEND_CONTACT_FAILED', 'HTTP 429', [], RetryQueue::PROFILE_REALTIME, 181);
+
+        $this->assertSame([10, 1, 4], $capturedMinutes);
     }
 }

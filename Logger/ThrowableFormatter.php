@@ -10,10 +10,9 @@ namespace Yespo\Cdp\Logger;
 use Yespo\Cdp\Exception\ApiException;
 
 /**
- * Class ThrowableFormatter
- * @package Yespo\Cdp\Logger
+ * Formats an exception into a one-line log message.
  */
-final class ThrowableFormatter
+class ThrowableFormatter
 {
     /**
      * @param \Throwable $e

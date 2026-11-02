@@ -1,8 +1,6 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
- * This module is developed for Magento® by Yespo.
- * Magento® is a trademark of Adobe Inc.
  */
 
 declare(strict_types=1);
@@ -54,7 +52,7 @@ class QueueBacklogNotificationTest extends TestCase
      */
     public function testIsDisplayedWhenBacklogQueueIsSet(): void
     {
-        $this->config->method('getQueueBacklogDetectedQueue')->willReturn('yespo.order.sync');
+        $this->config->method('getQueueBacklogDetectedQueueRaw')->willReturn('yespo.order.sync');
 
         $this->assertTrue($this->notification->isDisplayed());
     }
@@ -64,7 +62,7 @@ class QueueBacklogNotificationTest extends TestCase
      */
     public function testNotDisplayedWhenNoBacklogDetected(): void
     {
-        $this->config->method('getQueueBacklogDetectedQueue')->willReturn('');
+        $this->config->method('getQueueBacklogDetectedQueueRaw')->willReturn('');
 
         $this->assertFalse($this->notification->isDisplayed());
     }
@@ -74,7 +72,7 @@ class QueueBacklogNotificationTest extends TestCase
      */
     public function testGetTextContainsQueueNameThresholdAndSettingsLink(): void
     {
-        $this->config->method('getQueueBacklogDetectedQueue')->willReturn('yespo.order.sync');
+        $this->config->method('getQueueBacklogDetectedQueueRaw')->willReturn('yespo.order.sync');
         $this->config->method('getQueueBacklogThreshold')->willReturn(500);
         $this->url->method('getUrl')->with('adminhtml/system_config/edit', ['section' => 'yespo_cdp'])
             ->willReturn('http://example.com/admin/system_config/edit/section/yespo_cdp');

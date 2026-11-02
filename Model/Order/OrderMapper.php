@@ -7,13 +7,20 @@ declare(strict_types=1);
 
 namespace Yespo\Cdp\Model\Order;
 
+use Yespo\Cdp\Logger\Logger;
+use Yespo\Cdp\Model\Pricing\ShopperPrice;
+use Yespo\Cdp\Model\Product\BundleSplitter;
+use Yespo\Cdp\Model\Product\ProductKeyResolver;
+use Magento\Framework\App\Area;
+use Magento\Framework\App\State;
+use Magento\Framework\Exception\LocalizedException;
 use Magento\Framework\Exception\NoSuchEntityException;
 use Magento\Sales\Model\Order;
 use Magento\Sales\Model\Order\Item as OrderItem;
+use Magento\Sales\Model\Order\Payment;
 
 /**
- * Class OrderMapper
- * @package Yespo\Cdp\Model\Order
+ * Maps a Magento order to a Yespo order.
  */
 class OrderMapper
 {
@@ -22,27 +29,43 @@ class OrderMapper
     private const TYPE_GROUPED      = 'grouped';
 
     /**
-     * OrderMapper constructor.
+     * @var array<int, array<string, string>>
+     */
+    private array $statusLabels = [];
+
+    /**
      * @param OrderStatusMapper $orderStatusMapper
      * @param OrderProductDataResolver $productDataResolver
      * @param DownloadablePurchasedLinksResolver $downloadableLinksResolver
+     * @param ProductKeyResolver $productKeyResolver
+     * @param BundleSplitter $bundleSplitter
+     * @param ShopperPrice $shopperPrice
+     * @param State $appState
+     * @param Logger $logger
      */
     public function __construct(
         private readonly OrderStatusMapper $orderStatusMapper,
         private readonly OrderProductDataResolver $productDataResolver,
-        private readonly DownloadablePurchasedLinksResolver $downloadableLinksResolver
+        private readonly DownloadablePurchasedLinksResolver $downloadableLinksResolver,
+        private readonly ProductKeyResolver $productKeyResolver,
+        private readonly BundleSplitter $bundleSplitter,
+        private readonly ShopperPrice $shopperPrice,
+        private readonly State $appState,
+        private readonly Logger $logger
     ) {
     }
 
     /**
      * @param Order $order
      * @return array<string, mixed>
+     * @throws LocalizedException
      * @throws NoSuchEntityException
      */
     public function map(Order $order): array
     {
         $storeId = (int) $order->getStoreId();
-        $lines   = $this->buildLineItems($order, $storeId);
+        $withTax = $this->shopperPrice->ordersIncludeTax($storeId);
+        $lines   = $this->buildLineItems($order, $storeId, $withTax);
 
         $data = [
             'externalOrderId'   => (string) $order->getIncrementId(),
@@ -52,7 +75,7 @@ class OrderMapper
             'date'              => $this->formatDate((string) $order->getCreatedAt()),
             'currency'          => (string) $order->getOrderCurrencyCode(),
             'email'             => (string) $order->getCustomerEmail(),
-            'shipping'          => (float) $order->getShippingAmount(),
+            'shipping'          => $withTax ? (float) $order->getShippingInclTax() : (float) $order->getShippingAmount(),
             'discount'          => abs((float) $order->getDiscountAmount()),
             'taxes'             => (float) $order->getTaxAmount(),
         ];
@@ -92,15 +115,53 @@ class OrderMapper
     }
 
     /**
+     * @return void
+     */
+    public function resetCaches(): void
+    {
+        $this->productDataResolver->reset();
+        $this->downloadableLinksResolver->reset();
+    }
+
+    /**
      * @param Order $order
      * @param int $storeId
-     * @return array[]
-     * @throws \Magento\Framework\Exception\NoSuchEntityException
+     * @param bool $withTax
+     * @return array{items: list<array<string, mixed>>}
+     * @throws NoSuchEntityException
      */
-    private function buildLineItems(Order $order, int $storeId): array
+    private function buildLineItems(Order $order, int $storeId, bool $withTax): array
     {
         $visibleItems = $order->getAllVisibleItems();
 
+        $this->productDataResolver->prime($this->collectProductIds($visibleItems), $storeId);
+        $this->downloadableLinksResolver->prime([(int) $order->getId()], $storeId);
+
+        $items = [];
+
+        foreach ($visibleItems as $visible) {
+            /** @var OrderItem $visible */
+            $type       = (string) $visible->getProductType();
+            $selectText = $this->selectionsToText($this->collectSelections($visible));
+
+            if ($type === self::TYPE_CONFIGURABLE) {
+                $items[] = $this->configurableItem($visible, $selectText, $withTax);
+            } elseif ($type === self::TYPE_BUNDLE && $visible->getChildrenItems() !== []) {
+                array_push($items, ...$this->bundleItems($visible, $selectText, $withTax));
+            } else {
+                $items[] = $this->plainItem($visible, $selectText, $withTax);
+            }
+        }
+
+        return ['items' => $items];
+    }
+
+    /**
+     * @param OrderItem[] $visibleItems
+     * @return int[]
+     */
+    private function collectProductIds(array $visibleItems): array
+    {
         $productIds = [];
         foreach ($visibleItems as $visible) {
             $productIds[] = (int) $visible->getProductId();
@@ -112,83 +173,91 @@ class OrderMapper
                 $productIds[] = $groupedParentId;
             }
         }
-        $this->productDataResolver->prime($productIds, $storeId);
-        $this->downloadableLinksResolver->prime([(int) $order->getId()], $storeId);
 
-        $items = [];
+        return $productIds;
+    }
 
-        foreach ($visibleItems as $visible) {
-            /** @var OrderItem $visible */
-            $type       = (string) $visible->getProductType();
-            $parentId   = (int) $visible->getProductId();
-            $selectText = $this->selectionsToText($this->collectSelections($visible));
+    /**
+     * @param OrderItem $visible
+     * @param string $selectText
+     * @param bool $withTax
+     * @return array<string, mixed>
+     */
+    private function configurableItem(OrderItem $visible, string $selectText, bool $withTax): array
+    {
+        $parentId = (int) $visible->getProductId();
+        $simpleId = (int) $this->productKeyResolver->resolveFromOrderItem($visible);
 
-            if ($type === self::TYPE_CONFIGURABLE) {
-                $children = $visible->getChildrenItems();
-                $child    = $children === [] ? null : reset($children);
-                $simpleId = $child instanceof OrderItem ? (int) $child->getProductId() : $parentId;
+        return $this->makeItem(
+            $simpleId,
+            $this->configurableVariantName($visible),
+            (float) $visible->getQtyOrdered(),
+            OrderItemNetPrice::unitPrice($visible, $withTax),
+            $this->productDataResolver->category($simpleId, $parentId),
+            $this->productDataResolver->url($parentId),
+            $this->productDataResolver->imageUrl($simpleId) ?? $this->productDataResolver->imageUrl($parentId),
+            $this->descriptionFor($selectText, $simpleId, $parentId)
+        );
+    }
 
-                $items[] = $this->makeItem(
-                    $simpleId,
-                    $this->configurableVariantName($visible),
-                    (float) $visible->getQtyOrdered(),
-                    (float) $visible->getPrice(),
-                    $this->productDataResolver->category($simpleId, $parentId),
-                    $this->productDataResolver->url($parentId),
-                    $this->productDataResolver->imageUrl($simpleId) ?? $this->productDataResolver->imageUrl($parentId),
-                    $this->descriptionFor($selectText, $simpleId, $parentId)
-                );
-                continue;
-            }
-
-            if ($type === self::TYPE_BUNDLE && $visible->getChildrenItems() !== []) {
-                foreach ($visible->getChildrenItems() as $child) {
-                    /** @var OrderItem $child */
-                    $childId = (int) $child->getProductId();
-                    $items[] = $this->makeItem(
-                        $childId,
-                        (string) $child->getName(),
-                        (float) $child->getQtyOrdered(),
-                        (float) $child->getPrice(),
-                        $this->productDataResolver->category($childId, $parentId),
-                        $this->productDataResolver->url($childId) ?? $this->productDataResolver->url($parentId),
-                        $this->productDataResolver->imageUrl($childId) ?? $this->productDataResolver->imageUrl($parentId),
-                        $this->descriptionFor($selectText, $childId, $parentId)
-                    );
-                }
-                continue;
-            }
-
-            $groupedParentId = $this->groupedParentId($visible);
-            $downloads       = $this->downloadableLinksResolver->forOrderItem((int) $visible->getItemId());
-
-            if ($downloads !== []) {
-                $downloadTitles = array_values(array_filter(array_map(
-                    static fn (array $link): string => $link['title'],
-                    $downloads
-                )));
-                if ($downloadTitles !== []) {
-                    $selectText = $selectText === ''
-                        ? 'Downloads: ' . implode(', ', $downloadTitles)
-                        : $selectText . '; Downloads: ' . implode(', ', $downloadTitles);
-                }
-            }
-
+    /**
+     * @param OrderItem $visible
+     * @param string $selectText
+     * @param bool $withTax
+     * @return list<array<string, mixed>>
+     */
+    private function bundleItems(OrderItem $visible, string $selectText, bool $withTax): array
+    {
+        $parentId   = (int) $visible->getProductId();
+        $bundleNote = sprintf('Part of bundle "%s"', (string) $visible->getName());
+        $items      = [];
+        foreach ($this->bundleSplitter->fromOrderItem($visible, $withTax) as $line) {
+            $childId = $line->productId;
             $items[] = $this->makeItem(
-                $parentId,
-                (string) $visible->getName(),
-                (float) $visible->getQtyOrdered(),
-                (float) $visible->getPrice(),
-                $this->productDataResolver->category($parentId, $groupedParentId),
-                $this->productDataResolver->url($parentId)
-                    ?? ($groupedParentId !== null ? $this->productDataResolver->url($groupedParentId) : null),
-                $this->productDataResolver->imageUrl($parentId)
-                    ?? ($groupedParentId !== null ? $this->productDataResolver->imageUrl($groupedParentId) : null),
-                $this->descriptionFor($selectText, $parentId, $groupedParentId)
+                $childId,
+                $line->name,
+                $line->qty,
+                $line->unitPrice,
+                $this->productDataResolver->category($childId, $parentId),
+                $this->productDataResolver->url($childId) ?? $this->productDataResolver->url($parentId),
+                $this->productDataResolver->imageUrl($childId) ?? $this->productDataResolver->imageUrl($parentId),
+                $selectText !== '' ? $bundleNote . '; ' . $selectText : $bundleNote
             );
         }
 
-        return ['items' => $items];
+        return $items;
+    }
+
+    /**
+     * @param OrderItem $visible
+     * @param string $selectText
+     * @param bool $withTax
+     * @return array<string, mixed>
+     */
+    private function plainItem(OrderItem $visible, string $selectText, bool $withTax): array
+    {
+        $parentId        = (int) $visible->getProductId();
+        $groupedParentId = $this->groupedParentId($visible);
+        $downloadTitles  = array_values(array_filter(array_map(
+            static fn (array $link): string => $link['title'],
+            $this->downloadableLinksResolver->forOrderItem((int) $visible->getItemId())
+        )));
+        if ($downloadTitles !== []) {
+            $selectText = ($selectText === '' ? '' : $selectText . '; ') . 'Downloads: ' . implode(', ', $downloadTitles);
+        }
+
+        return $this->makeItem(
+            $parentId,
+            (string) $visible->getName(),
+            (float) $visible->getQtyOrdered(),
+            OrderItemNetPrice::unitPrice($visible, $withTax),
+            $this->productDataResolver->category($parentId, $groupedParentId),
+            $this->productDataResolver->url($parentId)
+                ?? ($groupedParentId !== null ? $this->productDataResolver->url($groupedParentId) : null),
+            $this->productDataResolver->imageUrl($parentId)
+                ?? ($groupedParentId !== null ? $this->productDataResolver->imageUrl($groupedParentId) : null),
+            $this->descriptionFor($selectText, $parentId, $groupedParentId)
+        );
     }
 
     /**
@@ -248,6 +317,19 @@ class OrderMapper
             return $result;
         }
 
+        $result['variant'] = $this->variantSelections($options);
+        $result['bundle']  = $this->bundleSelections($options);
+
+        return $result;
+    }
+
+    /**
+     * @param array<string, mixed> $options
+     * @return array<string, string>
+     */
+    private function variantSelections(array $options): array
+    {
+        $variant = [];
         /** @var array<int, array<string, mixed>> $attributesInfo */
         $attributesInfo = is_array($options['attributes_info'] ?? null) ? $options['attributes_info'] : [];
         foreach ($attributesInfo as $attribute) {
@@ -257,10 +339,20 @@ class OrderMapper
             $label = trim((string) ($attribute['label'] ?? ''));
             $value = trim((string) ($attribute['value'] ?? ''));
             if ($label !== '' && $value !== '') {
-                $result['variant'][$label] = $value;
+                $variant[$label] = $value;
             }
         }
 
+        return $variant;
+    }
+
+    /**
+     * @param array<string, mixed> $options
+     * @return array<string, list<string>>
+     */
+    private function bundleSelections(array $options): array
+    {
+        $bundle = [];
         /** @var array<int, array<string, mixed>> $bundleOptions */
         $bundleOptions = is_array($options['bundle_options'] ?? null) ? $options['bundle_options'] : [];
         foreach ($bundleOptions as $option) {
@@ -268,23 +360,32 @@ class OrderMapper
                 continue;
             }
             $label  = trim((string) ($option['label'] ?? ''));
-            $values = [];
-            /** @var array<int, array<string, mixed>> $optionValues */
-            $optionValues = is_array($option['value'] ?? null) ? $option['value'] : [];
-            foreach ($optionValues as $value) {
-                if (is_array($value) && isset($value['title'])) {
-                    $title = trim((string) $value['title']);
-                    if ($title !== '') {
-                        $values[] = $title;
-                    }
-                }
-            }
+            $values = $this->optionTitles($option);
             if ($label !== '' && $values !== []) {
-                $result['bundle'][$label] = $values;
+                $bundle[$label] = $values;
             }
         }
 
-        return $result;
+        return $bundle;
+    }
+
+    /**
+     * @param array<string, mixed> $option
+     * @return list<string>
+     */
+    private function optionTitles(array $option): array
+    {
+        $titles = [];
+        /** @var array<int, array<string, mixed>> $optionValues */
+        $optionValues = is_array($option['value'] ?? null) ? $option['value'] : [];
+        foreach ($optionValues as $value) {
+            $title = is_array($value) && isset($value['title']) ? trim((string) $value['title']) : '';
+            if ($title !== '') {
+                $titles[] = $title;
+            }
+        }
+
+        return $titles;
     }
 
     /**
@@ -377,12 +478,34 @@ class OrderMapper
     /**
      * @param Order $order
      * @return string
-     * @throws \Magento\Framework\Exception\LocalizedException
+     */
+    private function statusLabel(Order $order): string
+    {
+        try {
+            return (string) $order->getStatusLabel();
+        } catch (LocalizedException) {
+            return (string) $this->appState->emulateAreaCode(
+                Area::AREA_FRONTEND,
+                static fn (): mixed => $order->getStatusLabel()
+            );
+        }
+    }
+
+    /**
+     * @param Order $order
+     * @return string
+     * @throws LocalizedException
      */
     private function resolveStatusDescription(Order $order): string
     {
-        $label = trim((string) $order->getStatusLabel());
-        return $label !== '' ? $label : (string) $order->getStatus();
+        $status  = (string) $order->getStatus();
+        $storeId = (int) $order->getStoreId();
+        if (!isset($this->statusLabels[$storeId][$status])) {
+            $label = trim($this->statusLabel($order));
+            $this->statusLabels[$storeId][$status] = $label !== '' ? $label : $status;
+        }
+
+        return $this->statusLabels[$storeId][$status];
     }
 
     /**
@@ -421,7 +544,7 @@ class OrderMapper
     private function resolvePaymentMethodTitle(Order $order): string
     {
         $payment = $order->getPayment();
-        if (!$payment instanceof \Magento\Sales\Model\Order\Payment) {
+        if (!$payment instanceof Payment) {
             return '';
         }
 
@@ -431,8 +554,8 @@ class OrderMapper
             if ($title !== '') {
                 return $title;
             }
-        } catch (\Throwable) {
-
+        } catch (\Throwable $e) {
+            $this->logger->warning(sprintf('Payment method title of order %s unavailable: %s', $order->getIncrementId(), $e->getMessage()));
         }
 
         return (string) $payment->getMethod();
@@ -440,7 +563,7 @@ class OrderMapper
 
     /**
      * @param string $createdAt
-     * @return string ISO 8601 UTC, e.g. 2026-08-29T13:10:49Z
+     * @return string
      */
     private function formatDate(string $createdAt): string
     {

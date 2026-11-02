@@ -11,8 +11,9 @@ use Magento\Eav\Model\Config as EavConfig;
 use Magento\Framework\Data\OptionSourceInterface;
 
 /**
- * Class CustomerPhoneAttributes
- * @package Yespo\Cdp\Model\Config\Source
+ * Customer attributes that can serve as the contact phone number.
+ *
+ * EAV text attributes and plain-text static attributes, except the excluded ones.
  */
 class CustomerPhoneAttributes implements OptionSourceInterface
 {
@@ -21,9 +22,11 @@ class CustomerPhoneAttributes implements OptionSourceInterface
 
     /**
      * @param EavConfig $eavConfig
+     * @param string[] $excludedStaticCodes
      */
     public function __construct(
-        private readonly EavConfig $eavConfig
+        private readonly EavConfig $eavConfig,
+        private readonly array $excludedStaticCodes = []
     ) {
     }
 
@@ -37,7 +40,7 @@ class CustomerPhoneAttributes implements OptionSourceInterface
         }
 
         $this->options = [
-            ['value' => '', 'label' => (string) __('-- Use Billing Address Telephone --')],
+            ['value' => '', 'label' => (string) __('-- Use Default Address Phone Number --')],
         ];
 
         try {
@@ -45,11 +48,10 @@ class CustomerPhoneAttributes implements OptionSourceInterface
             /** @var \Magento\Eav\Model\Entity\Attribute[] $attributes */
             $attributes = $entityType->getAttributeCollection()->getItems();
             foreach ($attributes as $attribute) {
-                $backendType = (string) $attribute->getBackendType();
-                if (!in_array($backendType, ['varchar', 'int', 'text'], true)) {
+                $code = (string) $attribute->getAttributeCode();
+                if (!$this->isOffered($attribute, $code)) {
                     continue;
                 }
-                $code  = (string) $attribute->getAttributeCode();
                 $label = (string) ($attribute->getData('frontend_label') ?: $code);
                 $this->options[] = [
                     'value' => $code,
@@ -60,5 +62,22 @@ class CustomerPhoneAttributes implements OptionSourceInterface
         }
 
         return $this->options;
+    }
+
+    /**
+     * @param \Magento\Eav\Model\Entity\Attribute $attribute
+     * @param string $code
+     * @return bool
+     */
+    private function isOffered(\Magento\Eav\Model\Entity\Attribute $attribute, string $code): bool
+    {
+        $backendType = (string) $attribute->getBackendType();
+        if (in_array($backendType, ['varchar', 'int', 'text'], true)) {
+            return true;
+        }
+
+        return $backendType === 'static'
+            && (string) $attribute->getFrontendInput() === 'text'
+            && !in_array($code, $this->excludedStaticCodes, true);
     }
 }

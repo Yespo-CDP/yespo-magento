@@ -9,7 +9,8 @@ namespace Yespo\Cdp\Model\Contact;
 
 use Yespo\Cdp\Exception\ApiException;
 use Yespo\Cdp\Logger\Logger;
-use Yespo\Cdp\Model\Api\ApiClient;
+use Yespo\Cdp\Logger\ThrowableFormatter;
+use Yespo\Cdp\Api\ApiClientInterface;
 use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
@@ -18,8 +19,7 @@ use Magento\Sales\Model\ResourceModel\Order\CollectionFactory as OrderCollection
 use Magento\Store\Model\StoreManagerInterface;
 
 /**
- * Class BulkSessionStatusChecker
- * @package Yespo\Cdp\Model\Contact
+ * Checks the result of contact bulk import sessions.
  */
 class BulkSessionStatusChecker
 {
@@ -27,7 +27,7 @@ class BulkSessionStatusChecker
 
     /**
      * @param BulkSessionTracker $bulkSessionTracker
-     * @param ApiClient $apiClient
+     * @param ApiClientInterface $apiClient
      * @param Config $config
      * @param DataSyncState $dataSyncState
      * @param MonitoringLogger $monitoringLogger
@@ -38,7 +38,7 @@ class BulkSessionStatusChecker
      */
     public function __construct(
         private readonly BulkSessionTracker $bulkSessionTracker,
-        private readonly ApiClient $apiClient,
+        private readonly ApiClientInterface $apiClient,
         private readonly Config $config,
         private readonly DataSyncState $dataSyncState,
         private readonly MonitoringLogger $monitoringLogger,
@@ -68,11 +68,11 @@ class BulkSessionStatusChecker
      */
     private function checkLastCliBulkSync(): void
     {
-        if ($this->config->getLastBulkStatus() !== Config::BULK_SYNC_STATUS_RUNNING) {
+        if ($this->config->getLastBulkStatusRaw() !== Config::BULK_SYNC_STATUS_RUNNING) {
             return;
         }
 
-        $sessionId = $this->config->getLastBulkSessionId();
+        $sessionId = $this->config->getLastBulkSessionIdRaw();
         if ($sessionId === '') {
             return;
         }
@@ -80,12 +80,13 @@ class BulkSessionStatusChecker
         try {
             $status = $this->apiClient->getImportSessionStatus($sessionId);
         } catch (ApiException $e) {
-            if ($e->getCode() === 404) {
+            if ($this->isUnknownSession($e)) {
                 $this->dataSyncState->save(['last_bulk_status' => Config::BULK_SYNC_STATUS_FAILED]);
                 $this->logger->warning(sprintf(
                     'Yespo CDP: yespo:sync:customers session %s abandoned - Yespo has no record of it '
-                    . '(HTTP 404).',
-                    $sessionId
+                    . '(HTTP %d).',
+                    $sessionId,
+                    $e->getCode()
                 ));
                 return;
             }
@@ -123,14 +124,15 @@ class BulkSessionStatusChecker
         try {
             $status = $this->apiClient->getImportSessionStatus($session['asyncSessionId']);
         } catch (ApiException $e) {
-            if ($e->getCode() === 404) {
+            if ($this->isUnknownSession($e)) {
                 $this->failBatch($session, sprintf(
                     'Yespo CDP: contact bulk batch #%d abandoned - Yespo has no record of import session %s '
-                    . '(HTTP 404). Counting its %d contact(s) as failed. This usually means the batch was posted '
+                    . '(HTTP %d). Counting its %d contact(s) as failed. This usually means the batch was posted '
                     . 'under a different API key/account - restart the queue consumers after every reconnect. '
                     . 'Re-run Data sync to retry.',
                     $session['batch'],
                     $session['asyncSessionId'],
+                    $e->getCode(),
                     $session['count']
                 ));
                 return;
@@ -153,9 +155,8 @@ class BulkSessionStatusChecker
         }
 
         $total   = (int) ($status['totalCount'] ?? $session['count']);
-        $mapping = is_array($status['mapping'] ?? null) ? $status['mapping'] : [];
-        $synced  = count($mapping);
-        $failed  = max(0, $total - $synced);
+        $synced = $this->mappedCount($status['mapping'] ?? null);
+        $failed = max(0, $total - $synced);
 
         $this->dataSyncState->saveProgress([
             'contacts_success' => (string) ($this->config->getContactsSuccess() + $synced),
@@ -169,6 +170,27 @@ class BulkSessionStatusChecker
             $synced,
             $failed
         ));
+    }
+
+    /**
+     * @param ApiException $e
+     * @return bool
+     */
+    private function isUnknownSession(ApiException $e): bool
+    {
+        return in_array($e->getCode(), [400, 404], true);
+    }
+
+    /**
+     * @param mixed $mapping
+     * @return int
+     */
+    private function mappedCount(mixed $mapping): int
+    {
+        if (!is_array($mapping) || $mapping === []) {
+            return 0;
+        }
+        return isset($mapping['contactId']) || isset($mapping['dedupeValue']) ? 1 : count($mapping);
     }
 
     /**
@@ -210,7 +232,7 @@ class BulkSessionStatusChecker
      */
     private function handleInvalidKey(ApiException $e, int $batch): void
     {
-        if ($this->config->getContactsErrorType() === Config::CONTACTS_ERROR_TYPE_INVALID_KEY) {
+        if ($this->config->getContactsErrorTypeRaw() === Config::CONTACTS_ERROR_TYPE_INVALID_KEY) {
             return;
         }
 
@@ -231,7 +253,7 @@ class BulkSessionStatusChecker
      */
     private function maybeMarkComplete(): void
     {
-        if ($this->config->isContactsImportComplete()) {
+        if ($this->config->isContactsImportCompleteRaw()) {
             return;
         }
         if (!$this->config->isContactsAllBatchesDispatched()) {
@@ -240,7 +262,7 @@ class BulkSessionStatusChecker
         if ($this->bulkSessionTracker->countPending() > 0) {
             return;
         }
-        if ($this->config->getContactsRowState() === Config::DATA_SYNC_STATE_ERROR) {
+        if ($this->config->getContactsRowStateRaw() === Config::DATA_SYNC_STATE_ERROR) {
             return;
         }
 
@@ -250,7 +272,7 @@ class BulkSessionStatusChecker
         ]);
         $this->monitoringLogger->logInfo(
             EventCode::SEND_CONTACTS_BULK_SUCCESS,
-            $this->monitoringLogger->buildData(['total' => $this->config->getContactsTotal()])
+            $this->monitoringLogger->buildData(['total' => $this->config->getContactsTotalRaw()])
         );
 
         $this->startOrderImport();
@@ -261,11 +283,11 @@ class BulkSessionStatusChecker
      */
     private function startOrderImport(): void
     {
-        if ($this->config->isOrdersImportComplete()) {
+        if ($this->config->isOrdersImportCompleteRaw()) {
             return;
         }
 
-        $websiteId = $this->config->getConnectedWebsiteId();
+        $websiteId = $this->config->getConnectedWebsiteIdRaw();
         $total     = 0;
         if ($websiteId !== null) {
             try {
@@ -287,10 +309,26 @@ class BulkSessionStatusChecker
             'orders_total'      => $total,
             'orders_error_type' => Config::CONTACTS_ERROR_TYPE_NONE,
         ]);
-        $this->publisher->publish('yespo.order.bulk_batch', [
-            'batch'  => $this->config->getOrdersNextBatch(),
-            'run_id' => $this->config->getDataSyncRunId(),
-        ]);
+        try {
+            $this->publisher->publish('yespo.order.bulk_batch', [
+                'batch'  => $this->config->getOrdersNextBatch(),
+                'run_id' => $this->config->getDataSyncRunId(),
+            ]);
+        } catch (\Throwable $e) {
+            $this->dataSyncState->save([
+                'orders_row_state'  => Config::DATA_SYNC_STATE_ERROR,
+                'data_sync_state'   => Config::DATA_SYNC_STATE_ERROR,
+                'orders_error_type' => Config::CONTACTS_ERROR_TYPE_BATCH,
+            ]);
+            $message = 'Could not queue the first order bulk batch: ' . ThrowableFormatter::describe($e);
+            $this->logger->error('Yespo CDP: ' . $message);
+            $this->monitoringLogger->logError(
+                EventCode::SEND_ORDERS_BULK_FAILED,
+                $message,
+                $this->monitoringLogger->buildData(['total' => $total])
+            );
+            return;
+        }
         $this->monitoringLogger->logInfo(
             EventCode::SEND_ORDERS_BULK_STARTED,
             $this->monitoringLogger->buildData(['total' => $total])

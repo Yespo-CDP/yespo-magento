@@ -9,136 +9,276 @@ namespace Yespo\Cdp\Test\Unit\Controller\Adminhtml\Setup;
 
 use Yespo\Cdp\Controller\Adminhtml\Setup\ConnectDomain;
 use Yespo\Cdp\Exception\ApiException;
-use Yespo\Cdp\Model\Api\ApiClient;
+use Yespo\Cdp\Api\ApiClientInterface;
 use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
 use Yespo\Cdp\Model\WebsiteResolver;
 use Magento\Backend\App\Action\Context;
 use Magento\Backend\Model\Session;
-use Magento\Framework\App\Cache\TypeListInterface;
 use Magento\Framework\App\Config\Storage\WriterInterface;
 use Magento\Framework\Controller\Result\Json;
 use Magento\Framework\Controller\Result\JsonFactory;
+use Magento\Framework\Message\ManagerInterface;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
 class ConnectDomainTest extends TestCase
 {
-    private ApiClient&MockObject $apiClient;
+    private const SCRIPT = '<script>(function(){ /* Yespo site script */ })();</script>';
+
+    private ApiClientInterface&MockObject $apiClient;
     private Config&MockObject $config;
+    private WriterInterface&MockObject $configWriter;
     private WebsiteResolver&MockObject $websiteResolver;
-    private JsonFactory&MockObject $resultJsonFactory;
-    private ConnectDomain $controller;
+    private MonitoringLogger&MockObject $monitoringLogger;
+    private ManagerInterface&MockObject $messageManager;
+
+    /**
+     * @var array<string, mixed>
+     */
+    private array $response = [];
+
+    /**
+     * @var list<array{0: string, 1: string, 2: string}>
+     */
+    private array $events = [];
+
+    /**
+     * @var array<string, string>
+     */
+    private array $saved = [];
 
     /**
      * @return void
      */
     protected function setUp(): void
     {
+        $this->apiClient        = $this->createMock(ApiClientInterface::class);
+        $this->config           = $this->createMock(Config::class);
+        $this->configWriter     = $this->createMock(WriterInterface::class);
+        $this->websiteResolver  = $this->createMock(WebsiteResolver::class);
+        $this->monitoringLogger = $this->createMock(MonitoringLogger::class);
+        $this->messageManager   = $this->createMock(ManagerInterface::class);
+
+        $this->monitoringLogger->method('buildData')->willReturn('{}');
+        $this->monitoringLogger->method('logInfo')->willReturnCallback(function (string $code): void {
+            $this->events[] = ['info', $code, ''];
+        });
+        $this->monitoringLogger->method('logError')->willReturnCallback(
+            function (string $code, string $error): void {
+                $this->events[] = ['error', $code, $error];
+            }
+        );
+    }
+
+    /**
+     * @param bool $domainRegistered
+     * @param string $domain
+     * @return ConnectDomain
+     */
+    private function makeController(bool $domainRegistered = false, string $domain = 'shop.example.com'): ConnectDomain
+    {
+        $this->config->method('getConnectedWebsiteIdRaw')->willReturn(1);
+        $this->config->method('isDomainRegisteredRaw')->willReturn($domainRegistered);
+        $this->websiteResolver->method('getDomain')->willReturn($domain);
+
         $context = $this->getMockBuilder(Context::class)->disableOriginalConstructor()->getMock();
         $context->method('getSession')->willReturn($this->createMock(Session::class));
-
-        $this->resultJsonFactory = $this->createMock(JsonFactory::class);
-        $this->apiClient         = $this->createMock(ApiClient::class);
-        $this->config            = $this->createMock(Config::class);
-        $this->websiteResolver   = $this->createMock(WebsiteResolver::class);
+        $context->method('getMessageManager')->willReturn($this->messageManager);
 
         $json = $this->createMock(Json::class);
-        $json->method('setData')->willReturnSelf();
-        $this->resultJsonFactory->method('create')->willReturn($json);
+        $json->method('setData')->willReturnCallback(function (array $data) use ($json): Json {
+            $this->response = $data;
+            return $json;
+        });
+        $resultJsonFactory = $this->createMock(JsonFactory::class);
+        $resultJsonFactory->method('create')->willReturn($json);
 
-        $this->config->method('getConnectedWebsiteId')->willReturn(1);
-        $this->websiteResolver->method('getDomain')->willReturn('shop.example.com');
-        // Make the getScript step fail so execute() returns before the success-only session code.
-        $this->apiClient->method('getSiteScript')->willThrowException(new ApiException('boom', true, 500));
-
-        $this->controller = new ConnectDomain(
+        return new ConnectDomain(
             $context,
-            $this->resultJsonFactory,
+            $resultJsonFactory,
             $this->apiClient,
             $this->config,
-            $this->createMock(WriterInterface::class),
-            $this->createMock(TypeListInterface::class),
+            $this->configWriter,
             $this->websiteResolver,
-            $this->createMock(MonitoringLogger::class)
+            $this->monitoringLogger
         );
     }
 
     /**
      * @return void
      */
-    public function testRegistersTheDomainWhenNotYetRegistered(): void
+    private function recordSaves(): void
     {
-        $this->config->method('isDomainRegistered')->willReturn(false);
-
-        $this->apiClient->expects($this->once())->method('registerSiteDomain')->with('shop.example.com')
-            ->willReturn(['siteId' => 'S1']);
-        $this->apiClient->expects($this->once())->method('getSiteScript');
-
-        $this->controller->execute();
+        $this->configWriter->method('save')->willReturnCallback(function (string $path, string $value): void {
+            $this->saved[$path] = $value;
+        });
     }
 
     /**
-     * Try again after a getScript failure must NOT re-POST the already-registered domain.
-     *
+     * @return array{0: string, 1: string, 2: string}
+     */
+    private function lastEvent(): array
+    {
+        $this->assertNotSame([], $this->events);
+        return $this->events[array_key_last($this->events)];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function eventCodes(): array
+    {
+        return array_map(static fn (array $event): string => $event[0] . ':' . $event[1], $this->events);
+    }
+
+    /**
+     * @return void
+     */
+    public function testRegistersTheDomainStoresTheSiteIdAndInstallsTheScript(): void
+    {
+        $this->apiClient->expects($this->once())->method('registerSiteDomain')->with('shop.example.com')
+            ->willReturn(['siteId' => 'S1']);
+        $this->apiClient->method('getSiteScript')->willReturn(self::SCRIPT);
+        $this->recordSaves();
+        $this->messageManager->expects($this->once())->method('addWarningMessage');
+
+        $this->makeController()->execute();
+
+        $this->assertSame(['success' => true, 'domain' => 'shop.example.com'], $this->response);
+        $this->assertSame('S1', $this->saved['yespo_cdp/integration/site_id'] ?? null);
+        $this->assertSame('1', $this->saved['yespo_cdp/integration/domain_registered'] ?? null);
+        $this->assertSame(self::SCRIPT, $this->saved['yespo_cdp/integration/site_script'] ?? null);
+        $this->assertSame([
+            'info:' . EventCode::ADD_DOMAIN_SUCCESS,
+            'info:' . EventCode::GET_SCRIPT_SUCCESS,
+            'info:' . EventCode::INSERT_SITE_SCRIPT_SUCCESS,
+        ], $this->eventCodes());
+    }
+
+    /**
+     * @return void
+     */
+    public function testRegistrationWithoutSiteIdStillFlagsTheDomainRegistered(): void
+    {
+        $this->apiClient->method('registerSiteDomain')->willReturn([]);
+        $this->apiClient->method('getSiteScript')->willReturn(self::SCRIPT);
+        $this->recordSaves();
+
+        $this->makeController()->execute();
+
+        $this->assertArrayNotHasKey('yespo_cdp/integration/site_id', $this->saved);
+        $this->assertSame('1', $this->saved['yespo_cdp/integration/domain_registered'] ?? null);
+    }
+
+    /**
      * @return void
      */
     public function testSkipsTheDomainPostWhenAlreadyRegistered(): void
     {
-        $this->config->method('isDomainRegistered')->willReturn(true);
-
         $this->apiClient->expects($this->never())->method('registerSiteDomain');
-        $this->apiClient->expects($this->once())->method('getSiteScript');
+        $this->apiClient->expects($this->once())->method('getSiteScript')
+            ->willThrowException(new ApiException('boom', true, 500));
 
-        $this->controller->execute();
+        $this->makeController(true)->execute();
     }
 
     /**
-     * A blank site script body must be treated as a failed fetch - no config write, no success log.
-     *
+     * @return void
+     */
+    public function testUnresolvableDomainFailsBeforeAnyApiCall(): void
+    {
+        $this->apiClient->expects($this->never())->method('registerSiteDomain');
+        $this->apiClient->expects($this->never())->method('getSiteScript');
+
+        $this->makeController(false, '')->execute();
+
+        $this->assertFalse($this->response['success']);
+        $this->assertSame(['error:' . EventCode::RESOLVE_DOMAIN_FAILED], $this->eventCodes());
+    }
+
+    /**
+     * @return void
+     */
+    public function testInvalidKeyDuringRegistrationTellsTheAdminToReconnect(): void
+    {
+        $this->apiClient->method('registerSiteDomain')->willThrowException(new ApiException('HTTP 401', false, 401));
+        $this->apiClient->expects($this->never())->method('getSiteScript');
+        $this->recordSaves();
+
+        $this->makeController()->execute();
+
+        $this->assertFalse($this->response['success']);
+        $this->assertTrue($this->response['invalidKey']);
+        $this->assertFalse($this->response['retryable']);
+        $this->assertSame([], $this->saved);
+        $this->assertSame(['error:' . EventCode::ADD_DOMAIN_FAILED], $this->eventCodes());
+    }
+
+    /**
+     * @return void
+     */
+    public function testRejectedRegistrationIsNotRetryable(): void
+    {
+        $this->apiClient->method('registerSiteDomain')->willThrowException(new ApiException('HTTP 400', false, 400));
+
+        $this->makeController()->execute();
+
+        $this->assertFalse($this->response['success']);
+        $this->assertFalse($this->response['retryable']);
+        $this->assertArrayNotHasKey('invalidKey', $this->response);
+        $this->assertSame([['error', EventCode::ADD_DOMAIN_FAILED, 'HTTP 400']], $this->events);
+    }
+
+    /**
+     * @return void
+     */
+    public function testScriptDownloadFailureKeepsTheRegisteredDomainAndIsRetryable(): void
+    {
+        $this->apiClient->method('registerSiteDomain')->willReturn(['siteId' => 'S1']);
+        $this->apiClient->method('getSiteScript')->willThrowException(new ApiException('HTTP 503', true, 503));
+        $this->recordSaves();
+
+        $this->makeController()->execute();
+
+        $this->assertFalse($this->response['success']);
+        $this->assertTrue($this->response['retryable']);
+        $this->assertSame('1', $this->saved['yespo_cdp/integration/domain_registered'] ?? null);
+        $this->assertArrayNotHasKey('yespo_cdp/integration/site_script', $this->saved);
+        $this->assertSame(
+            ['info:' . EventCode::ADD_DOMAIN_SUCCESS, 'error:' . EventCode::GET_SCRIPT_FAILED],
+            $this->eventCodes()
+        );
+    }
+
+    /**
      * @return void
      */
     public function testBlankSiteScriptIsRejectedInsteadOfBeingPersisted(): void
     {
-        $context = $this->getMockBuilder(Context::class)->disableOriginalConstructor()->getMock();
-        $context->method('getSession')->willReturn($this->createMock(Session::class));
+        $this->apiClient->method('getSiteScript')->willReturn("  \n ");
+        $this->configWriter->expects($this->never())->method('save');
 
-        $json = $this->createMock(Json::class);
-        $json->method('setData')->willReturnSelf();
-        $resultJsonFactory = $this->createMock(JsonFactory::class);
-        $resultJsonFactory->method('create')->willReturn($json);
+        $this->makeController(true)->execute();
 
-        $config = $this->createMock(Config::class);
-        $config->method('getConnectedWebsiteId')->willReturn(1);
-        $config->method('isDomainRegistered')->willReturn(true);
+        $this->assertFalse($this->response['success']);
+        $this->assertSame([['error', EventCode::GET_SCRIPT_FAILED, 'Site script response is empty.']], $this->events);
+    }
 
-        $websiteResolver = $this->createMock(WebsiteResolver::class);
-        $websiteResolver->method('getDomain')->willReturn('shop.example.com');
+    /**
+     * @return void
+     */
+    public function testConfigSaveFailureIsReportedAsAScriptInstallFailure(): void
+    {
+        $this->apiClient->method('getSiteScript')->willReturn(self::SCRIPT);
+        $this->configWriter->method('save')->willThrowException(new \RuntimeException('DB is gone'));
+        $this->messageManager->expects($this->never())->method('addWarningMessage');
 
-        $apiClient = $this->createMock(ApiClient::class);
-        $apiClient->method('getSiteScript')->willReturn("  \n ");
-        $apiClient->method('getLastStatusText')->willReturn('200 OK');
+        $this->makeController(true)->execute();
 
-        $configWriter = $this->createMock(WriterInterface::class);
-        $configWriter->expects($this->never())->method('save');
-
-        $monitoringLogger = $this->createMock(MonitoringLogger::class);
-        $monitoringLogger->expects($this->never())->method('logInfo');
-        $monitoringLogger->expects($this->once())->method('logError')
-            ->with(EventCode::GET_SCRIPT_FAILED, 'Site script response is empty.', $this->anything());
-
-        $controller = new ConnectDomain(
-            $context,
-            $resultJsonFactory,
-            $apiClient,
-            $config,
-            $configWriter,
-            $this->createMock(TypeListInterface::class),
-            $websiteResolver,
-            $monitoringLogger
-        );
-
-        $controller->execute();
+        $this->assertFalse($this->response['success']);
+        $this->assertSame(EventCode::INSERT_SITE_SCRIPT_FAILED, $this->lastEvent()[1]);
+        $this->assertStringContainsString('DB is gone', $this->lastEvent()[2]);
     }
 }

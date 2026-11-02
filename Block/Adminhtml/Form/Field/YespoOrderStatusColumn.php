@@ -12,16 +12,14 @@ use Magento\Framework\View\Element\Context;
 use Magento\Framework\View\Element\Html\Select;
 
 /**
- * Class YespoOrderStatusColumn
- * @package Yespo\Cdp\Block\Adminhtml\Form\Field
+ * Yespo order status select column for the order status mapping grid.
  */
 class YespoOrderStatusColumn extends Select
 {
     /**
-     * YespoOrderStatusColumn constructor.
      * @param Context $context
      * @param YespoOrderStatus $yespoOrderStatusSource
-     * @param array $data
+     * @param array<string, mixed> $data
      */
     public function __construct(
         Context $context,

@@ -7,8 +7,11 @@ declare(strict_types=1);
 
 namespace Yespo\Cdp\Controller\Adminhtml\Setup;
 
+use Yespo\Cdp\Logger\ThrowableFormatter;
 use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Contact\DataSyncState;
+use Yespo\Cdp\Model\Logging\EventCode;
+use Yespo\Cdp\Model\Logging\MonitoringLogger;
 use Yespo\Cdp\Model\Queue\Publisher;
 use Magento\Backend\App\Action;
 use Magento\Backend\App\Action\Context;
@@ -18,8 +21,7 @@ use Magento\Framework\Controller\Result\JsonFactory;
 use Magento\Framework\Lock\LockManagerInterface;
 
 /**
- * Class RetryDataSync
- * @package Yespo\Cdp\Controller\Adminhtml\Setup
+ * Restarts a failed contacts or orders import from its next batch.
  */
 class RetryDataSync extends Action implements HttpPostActionInterface
 {
@@ -31,13 +33,13 @@ class RetryDataSync extends Action implements HttpPostActionInterface
     private const LOCK_TIMEOUT             = 10;
 
     /**
-     * RetryDataSync constructor.
      * @param Context $context
      * @param JsonFactory $resultJsonFactory
      * @param Config $config
      * @param DataSyncState $dataSyncState
      * @param Publisher $publisher
      * @param LockManagerInterface $lockManager
+     * @param MonitoringLogger $monitoringLogger
      */
     public function __construct(
         Context $context,
@@ -45,7 +47,8 @@ class RetryDataSync extends Action implements HttpPostActionInterface
         private readonly Config $config,
         private readonly DataSyncState $dataSyncState,
         private readonly Publisher $publisher,
-        private readonly LockManagerInterface $lockManager
+        private readonly LockManagerInterface $lockManager,
+        private readonly MonitoringLogger $monitoringLogger
     ) {
         parent::__construct($context);
     }
@@ -59,15 +62,15 @@ class RetryDataSync extends Action implements HttpPostActionInterface
 
         $result = $this->resultJsonFactory->create();
 
-        if (!$this->config->isDataSyncEnabled()) {
+        if (!$this->config->isDataSyncEnabledRaw()) {
             return $result->setData([
                 'success' => false,
                 'error'   => (string) __('Data sync is disabled.'),
             ]);
         }
 
-        if ($this->config->getContactsErrorType() === Config::CONTACTS_ERROR_TYPE_INVALID_KEY
-            || $this->config->getOrdersErrorType() === Config::CONTACTS_ERROR_TYPE_INVALID_KEY
+        if ($this->config->getContactsErrorTypeRaw() === Config::CONTACTS_ERROR_TYPE_INVALID_KEY
+            || $this->config->getOrdersErrorTypeRaw() === Config::CONTACTS_ERROR_TYPE_INVALID_KEY
         ) {
             return $result->setData([
                 'success' => false,
@@ -82,8 +85,9 @@ class RetryDataSync extends Action implements HttpPostActionInterface
             ]);
         }
 
+        $retriedRow = $this->config->getOrdersErrorTypeRaw() !== Config::CONTACTS_ERROR_TYPE_NONE ? 'orders' : 'contacts';
         try {
-            if ($this->config->getOrdersErrorType() !== Config::CONTACTS_ERROR_TYPE_NONE) {
+            if ($retriedRow === 'orders') {
                 $this->dataSyncState->save([
                     'data_sync_state'   => Config::DATA_SYNC_STATE_LOADING,
                     'orders_row_state'  => Config::DATA_SYNC_STATE_LOADING,
@@ -105,6 +109,19 @@ class RetryDataSync extends Action implements HttpPostActionInterface
                     self::TOPIC_CONTACT_BULK_BATCH,
                     ['batch' => $this->config->getContactsNextBatch(), 'run_id' => $runId]
                 );
+            }
+        } catch (\Throwable $e) {
+            $this->monitoringLogger->logError(
+                EventCode::DATA_SYNC_FAILED,
+                ThrowableFormatter::describe($e),
+                $this->monitoringLogger->buildData(['retry' => $retriedRow])
+            );
+            $error = ['success' => false, 'error' => (string) __('Could not restart Data sync. Please try again.')];
+            try {
+                $this->dataSyncState->markRowFailed($retriedRow);
+                return $result->setData(array_merge($this->dataSyncState->getSnapshot(), $error));
+            } catch (\Throwable) {
+                return $result->setData($error);
             }
         } finally {
             $this->lockManager->unlock(self::LOCK_NAME);

@@ -1,8 +1,6 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
- * This module is developed for Magento® by Yespo.
- * Magento® is a trademark of Adobe Inc.
  */
 
 declare(strict_types=1);
@@ -11,7 +9,7 @@ namespace Yespo\Cdp\Test\Unit\Model\Logging;
 
 use Yespo\Cdp\Exception\ApiException;
 use Yespo\Cdp\Logger\Logger;
-use Yespo\Cdp\Model\Api\HttpClient;
+use Yespo\Cdp\Api\ApiClientInterface;
 use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
 use Magento\Framework\Serialize\Serializer\Json as JsonSerializer;
@@ -22,7 +20,7 @@ use PHPUnit\Framework\TestCase;
 
 class MonitoringLoggerTest extends TestCase
 {
-    private HttpClient&MockObject $httpClient;
+    private ApiClientInterface&MockObject $apiClient;
     private Config&MockObject $config;
     private Logger&MockObject $logger;
     private StoreManagerInterface&MockObject $storeManager;
@@ -30,7 +28,7 @@ class MonitoringLoggerTest extends TestCase
 
     protected function setUp(): void
     {
-        $this->httpClient   = $this->createMock(HttpClient::class);
+        $this->apiClient   = $this->createMock(ApiClientInterface::class);
         $this->config       = $this->createMock(Config::class);
         $this->logger       = $this->createMock(Logger::class);
         $this->storeManager = $this->createMock(StoreManagerInterface::class);
@@ -43,7 +41,7 @@ class MonitoringLoggerTest extends TestCase
         $this->storeManager->method('getStore')->willReturn($store);
 
         $this->monitoringLogger = new MonitoringLogger(
-            $this->httpClient,
+            $this->apiClient,
             $this->config,
             $this->logger,
             $this->storeManager,
@@ -56,18 +54,27 @@ class MonitoringLoggerTest extends TestCase
         $this->config->method('getOrgId')->willReturn('12345');
         $this->config->method('getLogUrl')->willReturn('https://events.yespo.io/logs/v1/plugin');
 
-        $this->httpClient->expects($this->once())->method('post')->with(
+        $this->apiClient->expects($this->once())->method('postLog')->with(
             'https://events.yespo.io/logs/v1/plugin',
             $this->callback(fn(array $p) =>
                 $p['log_level'] === 'INFO'
                 && $p['message'] === 'ADD_API_KEY_SUCCESS'
                 && $p['typeCMS'] === 'Magento'
                 && $p['errorMessage'] === ''
-                && $p['orgId'] === 12345),
-            false
+                && $p['orgId'] === 12345)
         );
 
         $this->monitoringLogger->logInfo('ADD_API_KEY_SUCCESS');
+    }
+
+    public function testLogDeliveryNeverGoesThroughTheMainApiPath(): void
+    {
+        $this->config->method('getLogUrl')->willReturn('https://events.yespo.io/logs/v1/plugin');
+
+        $this->apiClient->expects($this->never())->method('sendTrackingEvent');
+        $this->apiClient->expects($this->once())->method('postLog');
+
+        $this->monitoringLogger->logError('SEND_ORDER_FAILED', 'boom');
     }
 
     public function testLogErrorSendsErrorLevelWithMessage(): void
@@ -75,13 +82,12 @@ class MonitoringLoggerTest extends TestCase
         $this->config->method('getOrgId')->willReturn('99');
         $this->config->method('getLogUrl')->willReturn('https://events.yespo.io/logs/v1/plugin');
 
-        $this->httpClient->expects($this->once())->method('post')->with(
+        $this->apiClient->expects($this->once())->method('postLog')->with(
             $this->anything(),
             $this->callback(fn(array $p) =>
                 $p['log_level'] === 'ERROR'
                 && $p['message'] === 'ADD_DOMAIN_FAILED'
-                && $p['errorMessage'] === 'Invalid domain'),
-            false
+                && $p['errorMessage'] === 'Invalid domain')
         );
 
         $this->monitoringLogger->logError('ADD_DOMAIN_FAILED', 'Invalid domain');
@@ -92,10 +98,9 @@ class MonitoringLoggerTest extends TestCase
         $this->config->method('getOrgId')->willReturn('1');
         $this->config->method('getLogUrl')->willReturn('https://events.yespo.io/logs/v1/plugin');
 
-        $this->httpClient->expects($this->once())->method('post')->with(
+        $this->apiClient->expects($this->once())->method('postLog')->with(
             $this->anything(),
-            $this->callback(fn(array $p) => $p['data'] === '{"domain":"example.com"}'),
-            false
+            $this->callback(fn(array $p) => $p['data'] === '{"domain":"example.com"}')
         );
 
         $this->monitoringLogger->logInfo('ADD_DOMAIN_SUCCESS', '{"domain":"example.com"}');
@@ -122,7 +127,7 @@ class MonitoringLoggerTest extends TestCase
         $storeManager = $this->createMock(StoreManagerInterface::class);
         $storeManager->method('getStore')->willThrowException(new \RuntimeException('no store'));
 
-        $logger = new MonitoringLogger($this->httpClient, $this->config, $this->logger, $storeManager, new JsonSerializer());
+        $logger = new MonitoringLogger($this->apiClient, $this->config, $this->logger, $storeManager, new JsonSerializer());
         $data   = json_decode($logger->buildData(), true);
         $this->assertIsArray($data);
         $this->assertSame('', $data['domain'] ?? null);
@@ -132,7 +137,7 @@ class MonitoringLoggerTest extends TestCase
     {
         $this->config->method('getOrgId')->willReturn('1');
         $this->config->method('getLogUrl')->willReturn('https://events.yespo.io/logs/v1/plugin');
-        $this->httpClient->method('post')->willThrowException(new ApiException('network error', true));
+        $this->apiClient->method('postLog')->willThrowException(new ApiException('network error', true));
 
         $this->logger->expects($this->once())->method('error')
             ->with($this->stringContains('MonitoringLogger failed'));
@@ -209,21 +214,15 @@ class MonitoringLoggerTest extends TestCase
         $this->config->method('getOrgId')->willReturn('23948');
         $this->config->method('getLogUrl')->willReturn('https://events.yespo.io');
 
-        $this->httpClient->expects($this->once())->method('post')->with(
+        $this->apiClient->expects($this->once())->method('postLog')->with(
             $this->anything(),
-            $this->callback(fn(array $p) => $p['orgId'] === 23948),
-            false
+            $this->callback(fn(array $p) => $p['orgId'] === 23948)
         );
 
         $this->monitoringLogger->logInfo('TEST');
     }
 
     /**
-     * Per the Yespo contract (2026-08-31 Q&A): `data` must be an *escaped stringified* JSON value.
-     * buildData() returns a JSON string, and it reaches the payload unchanged -- so once HttpClient
-     * JSON-encodes the payload for the wire, `data` is a quoted, backslash-escaped string, never a
-     * nested object.
-     *
      * @return void
      */
     public function testDataIsSentAsAnEscapedStringifiedJsonValue(): void
@@ -233,10 +232,9 @@ class MonitoringLoggerTest extends TestCase
 
         $data     = $this->monitoringLogger->buildData(['batch' => 7]);
         $captured = null;
-        $this->httpClient->expects($this->once())->method('post')->willReturnCallback(
-            function (string $url, array $payload) use (&$captured): array {
+        $this->apiClient->expects($this->once())->method('postLog')->willReturnCallback(
+            function (string $url, array $payload) use (&$captured): void {
                 $captured = $payload;
-                return [];
             }
         );
 

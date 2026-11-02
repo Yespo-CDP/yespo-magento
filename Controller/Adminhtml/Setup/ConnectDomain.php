@@ -9,7 +9,7 @@ namespace Yespo\Cdp\Controller\Adminhtml\Setup;
 
 use Yespo\Cdp\Exception\ApiException;
 use Yespo\Cdp\Logger\ThrowableFormatter;
-use Yespo\Cdp\Model\Api\ApiClient;
+use Yespo\Cdp\Api\ApiClientInterface;
 use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
@@ -17,38 +17,34 @@ use Yespo\Cdp\Model\WebsiteResolver;
 use Magento\Backend\App\Action;
 use Magento\Backend\App\Action\Context;
 use Magento\Framework\App\Action\HttpPostActionInterface;
-use Magento\Framework\App\Cache\TypeListInterface;
 use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Framework\App\Config\Storage\WriterInterface;
 use Magento\Framework\Controller\Result\Json;
 use Magento\Framework\Controller\Result\JsonFactory;
+use Magento\Framework\Exception\SessionException;
 
 /**
- * Class ConnectDomain
- * @package Yespo\Cdp\Controller\Adminhtml\Setup
+ * Registers the store domain in Yespo and saves the site tracking script.
  */
 class ConnectDomain extends Action implements HttpPostActionInterface
 {
     public const ADMIN_RESOURCE = 'Yespo_Cdp::config_general';
 
     /**
-     * ConnectDomain constructor.
      * @param Context $context
      * @param JsonFactory $resultJsonFactory
-     * @param ApiClient $apiClient
+     * @param ApiClientInterface $apiClient
      * @param Config $config
      * @param WriterInterface $configWriter
-     * @param TypeListInterface $cacheTypeList
      * @param WebsiteResolver $websiteResolver
      * @param MonitoringLogger $monitoringLogger
      */
     public function __construct(
         Context $context,
         private readonly JsonFactory $resultJsonFactory,
-        private readonly ApiClient $apiClient,
+        private readonly ApiClientInterface $apiClient,
         private readonly Config $config,
         private readonly WriterInterface $configWriter,
-        private readonly TypeListInterface $cacheTypeList,
         private readonly WebsiteResolver $websiteResolver,
         private readonly MonitoringLogger $monitoringLogger
     ) {
@@ -57,7 +53,7 @@ class ConnectDomain extends Action implements HttpPostActionInterface
 
     /**
      * @return Json
-     * @throws \Magento\Framework\Exception\SessionException
+     * @throws SessionException
      */
     public function execute(): Json
     {
@@ -65,7 +61,7 @@ class ConnectDomain extends Action implements HttpPostActionInterface
 
         $result = $this->resultJsonFactory->create();
 
-        $websiteId = $this->config->getConnectedWebsiteId();
+        $websiteId = $this->config->getConnectedWebsiteIdRaw();
         $domain    = $websiteId !== null ? $this->websiteResolver->getDomain($websiteId) : '';
         if ($domain === '') {
             $this->monitoringLogger->logError(
@@ -78,7 +74,7 @@ class ConnectDomain extends Action implements HttpPostActionInterface
 
         $requestBody = ['domain' => $domain];
 
-        if (!$this->config->isDomainRegistered()) {
+        if (!$this->config->isDomainRegisteredRaw()) {
             try {
                 $registerResult = $this->apiClient->registerSiteDomain($domain);
                 $siteId         = (string) ($registerResult['siteId'] ?? '');
@@ -149,8 +145,7 @@ class ConnectDomain extends Action implements HttpPostActionInterface
 
         try {
             $this->configWriter->save('yespo_cdp/integration/site_script', $script, ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
-            $this->cacheTypeList->cleanType('config');
-            $this->monitoringLogger->logInfo(
+                $this->monitoringLogger->logInfo(
                 EventCode::INSERT_SITE_SCRIPT_SUCCESS,
                 $this->monitoringLogger->buildData(['domain' => $domain])
             );

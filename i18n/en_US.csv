@@ -30,22 +30,18 @@
 "Invalid API key. Try again using a valid API key with Full access permissions.","Invalid API key. Try again using a valid API key with Full access permissions."
 "API key validation failed. Please check the key and try again.","API key validation failed. Please check the key and try again."
 "Unexpected error while saving the API key. Please try again later.","Unexpected error while saving the API key. Please try again later."
-"%1 must be a standard 5-field cron expression (minute hour day month weekday), got ""%2"".","%1 must be a standard 5-field cron expression (minute hour day month weekday), got ""%2""."
-"%1 has an invalid cron field ""%2"": %3","%1 has an invalid cron field ""%2"": %3"
-"Default Billing Address","Default Billing Address"
-"Default Shipping Address","Default Shipping Address"
 "-- None --","-- None --"
 "Manual Delete (soft, recoverable)","Manual Delete (soft, recoverable)"
 "GDPR Erase (permanent, anonymizes orders)","GDPR Erase (permanent, anonymizes orders)"
 "List loaded from Yespo (contact additional fields defined in your account). Enable the integration and save credentials, then click Refresh Options above to load available fields.","List loaded from Yespo (contact additional fields defined in your account). Enable the integration and save credentials, then click Refresh Options above to load available fields."
-"-- Use Billing Address Telephone --","-- Use Billing Address Telephone --"
+"-- Use Default Address Phone Number --","-- Use Default Address Telephone --"
 "List loaded from Yespo (Contacts > Segments). Enable the integration and save credentials, then click Refresh Options above to load available groups.","List loaded from Yespo (Contacts > Segments). Enable the integration and save credentials, then click Refresh Options above to load available groups."
 "Initialized","Initialized"
 "In Progress","In Progress"
 "Delivered","Delivered"
 "Cancelled","Cancelled"
 "Abandoned Shopping Cart","Abandoned Shopping Cart"
-"Yespo CDP integration has been disabled due to an invalid or expired API key. <a href=""%1"">Go to Yespo CDP Settings</a> to reconnect.","Yespo CDP integration has been disabled due to an invalid or expired API key. <a href=""%1"">Go to Yespo CDP Settings</a> to reconnect."
+"Invalid API key. <a href=""%1"">Disable integration</a> and try again using a valid API key with Full access permissions. The configuration will restart, but any data already transferred will not be lost.","Invalid API key. <a href=""%1"">Disable integration</a> and try again using a valid API key with Full access permissions. The configuration will restart, but any data already transferred will not be lost."
 "Yespo CDP integration has been paused after repeated connection failures to the Yespo API. <a href=""%1"">Go to Yespo CDP Settings</a> to check connectivity and reconnect.","Yespo CDP integration has been paused after repeated connection failures to the Yespo API. <a href=""%1"">Go to Yespo CDP Settings</a> to check connectivity and reconnect."
 "Account connection","Account connection"
 "Connection successfully established <strong class=""yespo-account-name"">%1</strong>","Connection successfully established <strong class=""yespo-account-name"">%1</strong>"
@@ -69,7 +65,7 @@
 "Data sync","Data sync"
 "Enabled","Enabled"
 "Disabled","Disabled"
-"You can configure additional contact and order field mappings in Advanced Settings. When you are ready, click Enable to transfer historical contacts and orders and start ongoing data synchronization. Transferring historical data will take some time.","You can configure additional contact and order field mappings in Advanced Settings. When you are ready, click Enable to transfer historical contacts and orders and start ongoing data synchronization. Transferring historical data will take some time."
+"You can configure additional contact and order field mappings on their respective settings pages. When you are ready, click Enable to transfer historical contacts and orders and start ongoing data synchronization. Transferring historical data will take some time.","You can configure additional contact and order field mappings on their respective settings pages. When you are ready, click Enable to transfer historical contacts and orders and start ongoing data synchronization. Transferring historical data will take some time."
 "Data is successfully synchronized.","Data is successfully synchronized."
 "Contact support","Contact support"
 "Disable","Disable"
@@ -82,6 +78,7 @@
 "Orders","Orders"
 "Refresh from Yespo","Refresh from Yespo"
 "Disable data synchronization","Disable data synchronization"
+"Disable data synchronization? Ongoing data synchronization will stop immediately. The current export will be paused after the active batch finishes. When you enable synchronization again, only new and updated data will be transferred. Data already transferred to Yespo will not be deleted.","Disable data synchronization? Ongoing data synchronization will stop immediately. The current export will be paused after the active batch finishes. When you enable synchronization again, only new and updated data will be transferred. Data already transferred to Yespo will not be deleted."
 "Cancel","Cancel"
 "Could not start data sync.","Could not start data sync."
 "Could not retry data sync.","Could not retry data sync."
@@ -92,50 +89,18 @@
 "Validating your API key…","Validating your API key…"
 "Try Again","Try Again"
 "Disconnect Yespo CDP","Disconnect Yespo CDP"
-"This permanently deletes all Yespo CDP data this module has written: the API key and every other config value, the domain/Web Push registration, the self-healing status cron schedule, the service worker file, the uploaded PWA icon, and the local log file. Business data already sent to Yespo is not affected. This cannot be undone. Continue?","This permanently deletes all Yespo CDP data this module has written: the API key and every other config value, the domain/Web Push registration, the self-healing status cron schedule, the service worker file, the uploaded PWA icon, and the local log file. Business data already sent to Yespo is not affected. This cannot be undone. Continue?"
+"This permanently deletes all Yespo CDP data this module has written: the API key and every other config value, the domain/Web Push registration, the self-healing status cron schedule, the service worker file and the local log file. Business data already sent to Yespo is not affected. This cannot be undone. Continue?","This permanently deletes all Yespo CDP data this module has written: the API key and every other config value, the domain/Web Push registration, the self-healing status cron schedule, the service worker file and the local log file. Business data already sent to Yespo is not affected. This cannot be undone. Continue?"
 "Disconnect","Disconnect"
 "Yespo CDP","Yespo CDP"
 "Data synchronization","Data synchronization"
 "Yespo Customer Data Platform","Yespo Customer Data Platform"
 "API Key","API Key"
-"Contact Sync","Contact Sync"
-"Sync Settings","Sync Settings"
-"Real-time sync on customer register/update, plus the historical bulk import
-                    started from the Data sync section on the Connection tab.","Real-time sync on customer register/update, plus the historical bulk import
-                    started from the Data sync section on the Connection tab."
+"Contacts sync","Contacts sync"
+"Sync settings","Sync settings"
 "Phone Attribute","Phone Attribute"
-"Customer attribute used as the phone number. Falls back to the
-                        default billing address telephone. Locked once the historical import has
-                        started - reconnect the integration from scratch to change it.","Customer attribute used as the phone number. Falls back to the
-                        default billing address telephone. Locked once the historical import has
-                        started - reconnect the integration from scratch to change it."
-"Default Calling Code","Default Calling Code"
-"Used when the phone number has no country prefix. Locked once the
-                        historical import has started - reconnect the integration from scratch to
-                        change it.","Used when the phone number has no country prefix. Locked once the
-                        historical import has started - reconnect the integration from scratch to
-                        change it."
-"Address Type","Address Type"
-"Which of the customer's default addresses to send. Default: Billing.
-                        Locked once the historical import has started - reconnect the integration
-                        from scratch to change it.","Which of the customer's default addresses to send. Default: Billing.
-                        Locked once the historical import has started - reconnect the integration
-                        from scratch to change it."
-"Contact Delete Mode","Contact Delete Mode"
-"GDPR Erase by default - permanently removes the contact's personal
-                        data from Yespo and anonymizes their orders. Switch to Manual Delete to
-                        instead only mark the contact as deleted in Yespo (recoverable, still
-                        linked to orders). GDPR Erase is subject to Yespo's own per-hour rate
-                        limit on permanent deletions - see Rate Limit: Contact Delete with GDPR
-                        Erase under System Options > Advanced: Contact Sync. Manual Delete is
-                        not affected by that limit.","GDPR Erase by default - permanently removes the contact's personal
-                        data from Yespo and anonymizes their orders. Switch to Manual Delete to
-                        instead only mark the contact as deleted in Yespo (recoverable, still
-                        linked to orders). GDPR Erase is subject to Yespo's own per-hour rate
-                        limit on permanent deletions - see Rate Limit: Contact Delete with GDPR
-                        Erase under System Options > Advanced: Contact Sync. Manual Delete is
-                        not affected by that limit."
-"Order Sync","Order Sync"
+"Default Country Calling Code","Default Country Calling Code"
+"Contact Deletion Mode","Contact Deletion Mode"
+"Orders sync","Orders sync"
 "Order Status Mapping","Order Status Mapping"
 "Maps a Magento order status to one of Yespo's order statuses (INITIALIZED,
                     IN_PROGRESS, DELIVERED, CANCELLED, ABANDONED_SHOPPING_CART). Any Magento status
@@ -148,198 +113,50 @@
                     holded/payment_review > Initialized, processing > In Progress, complete/closed
                     > Delivered, canceled/fraud > Cancelled). Locked once the historical import has
                     started - reconnect the integration from scratch to change it."
-"Web Tracking","Web Tracking"
-"PWA Manifest (Web Push on iOS/iPadOS)","PWA Manifest (Web Push on iOS/iPadOS)"
-"Required by Yespo to enable Web Push on iOS/iPadOS. Serves a Web App Manifest at
-                    /manifest.json.","Required by Yespo to enable Web Push on iOS/iPadOS. Serves a Web App Manifest at
-                    /manifest.json."
-"Enable PWA Manifest","Enable PWA Manifest"
-"App Name","App Name"
-"Leave empty to use the Store Name (Stores > Configuration > General >
-                        General > Store Information).","Leave empty to use the Store Name (Stores > Configuration > General >
-                        General > Store Information)."
-"Short Name","Short Name"
-"Shown under the home screen icon on iOS. Leave empty to use the first 12
-                        characters of App Name.","Shown under the home screen icon on iOS. Leave empty to use the first 12
-                        characters of App Name."
-"App Icon","App Icon"
-"PNG, at least 512x512. Required for the home screen icon on iOS/iPadOS - the
-                        manifest omits the icons list entirely until one is uploaded here.","PNG, at least 512x512. Required for the home screen icon on iOS/iPadOS - the
-                        manifest omits the icons list entirely until one is uploaded here."
-"Theme Color","Theme Color"
-"Hex color, e.g. #ffffff. Colors the iOS status bar/app switcher for the
-                        installed PWA.","Hex color, e.g. #ffffff. Colors the iOS status bar/app switcher for the
-                        installed PWA."
-"Background Color","Background Color"
-"Hex color, e.g. #ffffff. Shown as the splash screen background while the PWA
-                        launches.","Hex color, e.g. #ffffff. Shown as the splash screen background while the PWA
-                        launches."
-"System Options","System Options"
-"Advanced","Advanced"
+"Web tracking","Web tracking"
+"System settings","System settings"
 "Enable Debug Logging","Enable Debug Logging"
-"Logs every outbound API request's method and URL (never the request body)
-                        to var/log/yespo_cdp.log. Off by default to keep the log quiet in production;
-                        turn on temporarily when diagnosing a connection issue. While on, API error logs
-                        also include Yespo's full response body, which can echo back submitted values
-                        (e.g. an email address in a validation error) - this file has no admin-role
-                        restriction, so turn this off again once you're done troubleshooting.","Logs every outbound API request's method and URL (never the request body)
-                        to var/log/yespo_cdp.log. Off by default to keep the log quiet in production;
-                        turn on temporarily when diagnosing a connection issue. While on, API error logs
-                        also include Yespo's full response body, which can echo back submitted values
-                        (e.g. an email address in a validation error) - this file has no admin-role
-                        restriction, so turn this off again once you're done troubleshooting."
-"Rate Limit: Contacts/Orders/Subscriptions (req/sec)","Rate Limit: Contacts/Orders/Subscriptions (req/sec)"
-"Maximum requests per second to the contact, order and subscription
-                        endpoints. Yespo documents a shared default pool of 200 req/sec for any
-                        endpoint not listed individually - lower this only if Yespo confirms a
-                        stricter limit for your account.","Maximum requests per second to the contact, order and subscription
-                        endpoints. Yespo documents a shared default pool of 200 req/sec for any
-                        endpoint not listed individually - lower this only if Yespo confirms a
-                        stricter limit for your account."
-"Rate Limit: Generate Event API (req/sec)","Rate Limit: Generate Event API (req/sec)"
-"Maximum requests per second to /api/v3/event. Yespo documents this
-                        endpoint's own limit as 350 req/sec.","Maximum requests per second to /api/v3/event. Yespo documents this
-                        endpoint's own limit as 350 req/sec."
-"Rate Limit: Web Tracking API (req/sec)","Rate Limit: Web Tracking API (req/sec)"
-"Maximum requests per second to tracker.yespo.io (StatusCart/
-                        PurchasedItems/CustomerData tracking events). Yespo does not document a
-                        limit for this endpoint; 50 req/sec is a conservative default - raise it
-                        only if Yespo support confirms a higher ceiling for your account.","Maximum requests per second to tracker.yespo.io (StatusCart/
-                        PurchasedItems/CustomerData tracking events). Yespo does not document a
-                        limit for this endpoint; 50 req/sec is a conservative default - raise it
-                        only if Yespo support confirms a higher ceiling for your account."
-"Advanced: Contact Sync","Advanced: Contact Sync"
-"Rate Limit: Contact Delete with GDPR Erase (per hour)","Rate Limit: Contact Delete with GDPR Erase (per hour)"
-"Yespo enforces its own strict limit on permanent (GDPR erase) contact
-                        deletions - 13 per hour for this account. Only applies when Contact Delete
-                        Mode above is GDPR Erase; Manual Delete uses the regular API rate limit
-                        instead. Deletes beyond this hourly cap are queued and sent automatically
-                        once the next window opens - nothing is lost. Default: 13.","Yespo enforces its own strict limit on permanent (GDPR erase) contact
-                        deletions - 13 per hour for this account. Only applies when Contact Delete
-                        Mode above is GDPR Erase; Manual Delete uses the regular API rate limit
-                        instead. Deletes beyond this hourly cap are queued and sent automatically
-                        once the next window opens - nothing is lost. Default: 13."
+"Advanced: Contacts sync","Advanced: Contacts sync"
 "Bulk Sync Batch Size","Bulk Sync Batch Size"
-"Customers per Yespo API request during a bulk/historical sync. Default
-                        and maximum: 2000 - Yespo's bulk contacts endpoint rejects larger batches,
-                        so values above 2000 are capped.","Customers per Yespo API request during a bulk/historical sync. Default
-                        and maximum: 2000 - Yespo's bulk contacts endpoint rejects larger batches,
-                        so values above 2000 are capped."
-"Advanced: Order Sync","Advanced: Order Sync"
-"Orders per Yespo API request during a bulk/historical sync. Default
-                        and maximum: 1000 - Yespo's orders endpoint rejects larger batches, so
-                        values above 1000 are capped.","Orders per Yespo API request during a bulk/historical sync. Default
-                        and maximum: 1000 - Yespo's orders endpoint rejects larger batches, so
-                        values above 1000 are capped."
-"Advanced: Retry Handling","Advanced: Retry Handling"
-"Applies to both Contact Sync and Order Sync, on HTTP 429 and 5xx responses.","Applies to both Contact Sync and Order Sync, on HTTP 429 and 5xx responses."
-"Max Retry Attempts","Max Retry Attempts"
-"How many times a failed batch or record is retried in the background
-                        before the Data sync row is put into the error state and Try again is
-                        shown. Default: 5.","How many times a failed batch or record is retried in the background
-                        before the Data sync row is put into the error state and Try again is
-                        shown. Default: 5."
-"Bulk Import Retry Schedule (minutes)","Bulk Import Retry Schedule (minutes)"
-"Comma-separated per-attempt delay for a failed historical-import batch,
-                        e.g. 1,5,10 - wait 1 minute before the first retry, 5 before the second, 10
-                        before each one after that. Default: 1,5,10.","Comma-separated per-attempt delay for a failed historical-import batch,
-                        e.g. 1,5,10 - wait 1 minute before the first retry, 5 before the second, 10
-                        before each one after that. Default: 1,5,10."
-"Real-time Event Retry Schedule (minutes)","Real-time Event Retry Schedule (minutes)"
-"Comma-separated per-attempt delay for a failed real-time single contact
-                        or order transfer. Shorter than the bulk schedule - losing one record is
-                        less costly than losing a batch. Default: 1,2,5.","Comma-separated per-attempt delay for a failed real-time single contact
-                        or order transfer. Shorter than the bulk schedule - losing one record is
-                        less costly than losing a batch. Default: 1,2,5."
-"Cron Schedule: Domain & Web Push","Cron Schedule: Domain & Web Push"
-"Standard cron expression (minute hour day month weekday). Leave empty to use the
-                    module default. Jobs run in their own ""yespo_cdp"" cron group, isolated from
-                    Magento's default cron group.","Standard cron expression (minute hour day month weekday). Leave empty to use the
-                    module default. Jobs run in their own ""yespo_cdp"" cron group, isolated from
-                    Magento's default cron group."
-"Sync Domain/Web Push Status","Sync Domain/Web Push Status"
-"Default: */30 * * * * (every 30 minutes). Re-checks domain and Web Push
-                        registration against Yespo and corrects the status shown on the Integration
-                        Settings page (e.g. after a manual unlink in the Yespo panel).","Default: */30 * * * * (every 30 minutes). Re-checks domain and Web Push
-                        registration against Yespo and corrects the status shown on the Integration
-                        Settings page (e.g. after a manual unlink in the Yespo panel)."
-"Cron Schedule: Contact Sync","Cron Schedule: Contact Sync"
-"Retry Contact/Order Sync","Retry Contact/Order Sync"
-"Default: * * * * * (every minute) - so a 1-minute first retry in the
-                        retry schedule is honoured. Republishes due rows from the internal contact
-                        and order sync retry queue.","Default: * * * * * (every minute) - so a 1-minute first retry in the
-                        retry schedule is honoured. Republishes due rows from the internal contact
-                        and order sync retry queue."
-"Check Bulk Import Sessions","Check Bulk Import Sessions"
-"Default: * * * * * (every minute). Checks Yespo's import status for
-                        historical-import batches sent since the last check, and updates the
-                        Data sync section's Successful/Failed counters once each resolves.","Default: * * * * * (every minute). Checks Yespo's import status for
-                        historical-import batches sent since the last check, and updates the
-                        Data sync section's Successful/Failed counters once each resolves."
-"Invalid API key. Deactivate the module and try again using a valid API key with Full access permissions. The configuration will restart, but any data already transferred will not be lost.","Invalid API key. Deactivate the module and try again using a valid API key with Full access permissions. The configuration will restart, but any data already transferred will not be lost."
+"Advanced: Orders sync","Advanced: Orders sync"
 "Yespo CDP amqp queue ""%1"" has more than %2 ready message(s) - the consumer may have stalled or can't keep up with the load. Check that the consumer process is running and consider adding more consumer workers. <a href=""%3"">Go to Yespo CDP Settings</a>.","Yespo CDP amqp queue ""%1"" has more than %2 ready message(s) - the consumer may have stalled or can't keep up with the load. Check that the consumer process is running and consider adding more consumer workers. <a href=""%3"">Go to Yespo CDP Settings</a>."
 "Yespo CDP amqp queue ""%1"" has had no consumer listening for over %2 minute(s) - even if a <code>queue:consumers:start</code> process looks alive in the process list, it is not actually registered with RabbitMQ. Restart that specific consumer process. <a href=""%3"">Go to Yespo CDP Settings</a>.","Yespo CDP amqp queue ""%1"" has had no consumer listening for over %2 minute(s) - even if a <code>queue:consumers:start</code> process looks alive in the process list, it is not actually registered with RabbitMQ. Restart that specific consumer process. <a href=""%3"">Go to Yespo CDP Settings</a>."
 "Yespo CDP queue ""%1"" has more than %2 ready messages - the sync consumer may have stalled or can't keep up with the load. Check that the consumer process is running (<code>bin/magento queue:consumers:start &lt;name&gt;</code> / <code>cron_consumers_runner</code>) and consider adding more consumer workers. <a href=""%3"">Go to Yespo CDP Settings</a>.","Yespo CDP queue ""%1"" has more than %2 ready messages - the sync consumer may have stalled or can't keep up with the load. Check that the consumer process is running (<code>bin/magento queue:consumers:start &lt;name&gt;</code> / <code>cron_consumers_runner</code>) and consider adding more consumer workers. <a href=""%3"">Go to Yespo CDP Settings</a>."
-"Queue Backlog Alert Threshold (messages)","Queue Backlog Alert Threshold (messages)"
-"Ready-message count on any single Yespo CDP queue (yespo.contact.sync/delete/
-                        bulk_batch, yespo.order.sync/bulk_batch) above which an admin notification is
-                        raised - a sign the consumer has stalled or can't keep up. Checked by the
-                        ""Check Queue Backlog"" cron job below. Only supported for the default ""db"" queue
-                        backend; if the queue backend is switched to amqp via env.php, this check is
-                        skipped (use RabbitMQ's own monitoring instead). Default: 500.","Ready-message count on any single Yespo CDP queue (yespo.contact.sync/delete/
-                        bulk_batch, yespo.order.sync/bulk_batch) above which an admin notification is
-                        raised - a sign the consumer has stalled or can't keep up. Checked by the
-                        ""Check Queue Backlog"" cron job below. Only supported for the default ""db"" queue
-                        backend; if the queue backend is switched to amqp via env.php, this check is
-                        skipped (use RabbitMQ's own monitoring instead). Default: 500."
-"Stuck Queue Message Threshold (minutes)","Stuck Queue Message Threshold (minutes)"
-"Minutes a single Yespo CDP queue message can sit ""in progress"" with no
-                        activity before it's considered orphaned (the consumer process that took it
-                        died or hung without raising any error). Checked by the ""Check Stuck Messages""
-                        cron job below: the first time past this threshold the message is pushed back
-                        for one retry; if it gets stuck again after that, it's marked as failed and
-                        left alone (for the two bulk-sync batch queues, this also flips the Data sync
-                        row to error state). Only supported for the default ""db"" queue backend.
-                        Default: 15.","Minutes a single Yespo CDP queue message can sit ""in progress"" with no
-                        activity before it's considered orphaned (the consumer process that took it
-                        died or hung without raising any error). Checked by the ""Check Stuck Messages""
-                        cron job below: the first time past this threshold the message is pushed back
-                        for one retry; if it gets stuck again after that, it's marked as failed and
-                        left alone (for the two bulk-sync batch queues, this also flips the Data sync
-                        row to error state). Only supported for the default ""db"" queue backend.
-                        Default: 15."
-"Amqp No-Consumer Alert Threshold (minutes)","Amqp No-Consumer Alert Threshold (minutes)"
-"Minutes a Yespo CDP amqp queue can have zero registered consumers before
-                        an admin notification is raised - a sign nobody is actually listening, even
-                        if a <code>queue:consumers:start</code> process still looks alive in the
-                        process list. Checked by the ""Check Amqp Queues"" cron job below. Only applies
-                        when the queue backend is amqp (resolved per-topic, matching whatever
-                        env.php/queue_publisher.xml actually configure - no code change needed to
-                        switch backends). Default: 5.","Minutes a Yespo CDP amqp queue can have zero registered consumers before
-                        an admin notification is raised - a sign nobody is actually listening, even
-                        if a <code>queue:consumers:start</code> process still looks alive in the
-                        process list. Checked by the ""Check Amqp Queues"" cron job below. Only applies
-                        when the queue backend is amqp (resolved per-topic, matching whatever
-                        env.php/queue_publisher.xml actually configure - no code change needed to
-                        switch backends). Default: 5."
-"Cron Schedule: Queue Monitoring","Cron Schedule: Queue Monitoring"
-"Check Queue Backlog","Check Queue Backlog"
-"Default: */5 * * * * (every 5 minutes). Counts ready messages on every
-                        Yespo CDP queue and raises an admin notification once the Queue Backlog Alert
-                        Threshold above is exceeded.","Default: */5 * * * * (every 5 minutes). Counts ready messages on every
-                        Yespo CDP queue and raises an admin notification once the Queue Backlog Alert
-                        Threshold above is exceeded."
-"Check Stuck Messages","Check Stuck Messages"
-"Default: */5 * * * * (every 5 minutes). Finds Yespo CDP queue messages
-                        stuck ""in progress"" past the Stuck Queue Message Threshold above and recovers
-                        them (see that field's comment for the retry-then-fail behavior).","Default: */5 * * * * (every 5 minutes). Finds Yespo CDP queue messages
-                        stuck ""in progress"" past the Stuck Queue Message Threshold above and recovers
-                        them (see that field's comment for the retry-then-fail behavior)."
-"Check Amqp Queues","Check Amqp Queues"
-"Default: */5 * * * * (every 5 minutes). For any Yespo CDP topic currently
-                        resolved to the amqp connection: checks for zero registered consumers (see the
-                        Amqp No-Consumer Alert Threshold above) and for message backlog past the Queue
-                        Backlog Alert Threshold above.","Default: */5 * * * * (every 5 minutes). For any Yespo CDP topic currently
-                        resolved to the amqp connection: checks for zero registered consumers (see the
-                        Amqp No-Consumer Alert Threshold above) and for message backlog past the Queue
-                        Backlog Alert Threshold above."
+"Events","Events"
+"Enable Web Tracking","Enable Web Tracking"
+"Sends storefront activity (page views, cart changes, purchases, customer
+                        data) to Yespo after the site script has been installed. Independent of Data
+                        Sync above - enabling or disabling contact/order synchronization does not
+                        enable or disable web tracking, and vice versa.","Sends storefront activity (page views, cart changes, purchases, customer
+                        data) to Yespo after the site script has been installed. Independent of Data
+                        Sync above - enabling or disabling contact/order synchronization does not
+                        enable or disable web tracking, and vice versa."
+"Enable CustomerData Event","Enable CustomerData Event"
+"Enable StatusCart Event","Enable StatusCart Event"
+"Enable PurchasedItems Event","Enable PurchasedItems Event"
+"Enable CategoryPage Event","Enable CategoryPage Event"
+"Enable SearchRequest Event","Enable SearchRequest Event"
+"Enable AddToWishlist Event","Enable AddToWishlist Event"
+"Data transfer is paused after repeated connection failures to the Yespo API. Check the connection to Yespo; once it is restored, select ""Disable integration"" and connect again. The configuration will restart, but any data already transferred will not be lost.","Data transfer is paused after repeated connection failures to the Yespo API. Check the connection to Yespo; once it is restored, select ""Disable integration"" and connect again. The configuration will restart, but any data already transferred will not be lost."
+"Reset System Settings","Reset System Settings"
+"Reset to Defaults","Reset to Defaults"
+"Resetting…","Resetting…"
+"Could not reset System Settings.","Could not reset System Settings."
+"Could not reset System Settings. Please try again later.","Could not reset System Settings. Please try again later."
+"System Settings were reset to the defaults.","System Settings were reset to the defaults."
+"Reset all System Settings to their default values? Saved custom values will be lost.","Reset all System Settings to their default values? Saved custom values will be lost."
+"Controls real-time customer sync when customers are created or updated, as well as historical bulk imports started from Data Sync on the Connection tab.","Controls real-time customer sync when customers are created or updated, as well as historical bulk imports started from Data Sync on the Connection tab."
+"Customer attribute used as the phone number. Only the selected attribute is sent to Yespo. If it has no value, the customer is synced without a phone number.<br/>Choose Use Default Address Phone Number to use the phone number from the Default Billing Address or, if unavailable, the Default Shipping Address.<br/>This setting is locked after the historical import starts. To change it, reconnect the integration.","Customer attribute used as the phone number. Only the selected attribute is sent to Yespo. If it has no value, the customer is synced without a phone number.<br/>Choose Use Default Address Phone Number to use the phone number from the Default Billing Address or, if unavailable, the Default Shipping Address.<br/>This setting is locked after the historical import starts. To change it, reconnect the integration."
+"Applied when a phone number does not include a country calling code.<br/>This setting is locked after the historical import starts. To change it, reconnect the integration.","Applied when a phone number does not include a country calling code.<br/>This setting is locked after the historical import starts. To change it, reconnect the integration."
+"Manual Delete marks the contact as deleted in Yespo. The contact can be restored and remains linked to orders.<br/>GDPR Erase permanently removes the contact’s personal data from Yespo. Order anonymization happens only in Yespo and does not modify Magento orders.<br/>GDPR Erase is limited to 13 permanent deletions per hour. Additional deletions are queued for the next window. Manual Delete is not subject to this limit.","Manual Delete marks the contact as deleted in Yespo. The contact can be restored and remains linked to orders.<br/>GDPR Erase permanently removes the contact’s personal data from Yespo. Order anonymization happens only in Yespo and does not modify Magento orders.<br/>GDPR Erase is limited to 13 permanent deletions per hour. Additional deletions are queued for the next window. Manual Delete is not subject to this limit."
+"Resets all saved values in this section, including limits, thresholds, retry settings, and cron settings, to the module defaults.<br/>Changes take effect immediately; you do not need to click Save Config. The API key and Data Sync status are not affected.","Resets all saved values in this section, including limits, thresholds, retry settings, and cron settings, to the module defaults.<br/>Changes take effect immediately; you do not need to click Save Config. The API key and Data Sync status are not affected."
+"Logs the method and URL of each outgoing API request to var/log/yespo_cdp.log. Request bodies are never logged.<br/>Disabled by default. Enable debug logging temporarily when troubleshooting connection issues.<br/>When enabled, API error logs may include the full Yespo response body and values returned in validation errors, such as an email address. Because the log file is not restricted by Magento admin roles, disable debug logging after troubleshooting.","Logs the method and URL of each outgoing API request to var/log/yespo_cdp.log. Request bodies are never logged.<br/>Disabled by default. Enable debug logging temporarily when troubleshooting connection issues.<br/>When enabled, API error logs may include the full Yespo response body and values returned in validation errors, such as an email address. Because the log file is not restricted by Magento admin roles, disable debug logging after troubleshooting."
+"Number of customers sent in each Yespo API request during a bulk or historical sync.<br/>Default and maximum: 2,000. Higher values are capped at 2,000 because the Yespo bulk contacts endpoint does not accept larger batches.","Number of customers sent in each Yespo API request during a bulk or historical sync.<br/>Default and maximum: 2,000. Higher values are capped at 2,000 because the Yespo bulk contacts endpoint does not accept larger batches."
+"Number of orders sent in each Yespo API request during a bulk or historical sync.<br/>Default and maximum: 1,000. Higher values are capped at 1,000 because the Yespo orders endpoint does not accept larger batches.","Number of orders sent in each Yespo API request during a bulk or historical sync.<br/>Default and maximum: 1,000. Higher values are capped at 1,000 because the Yespo orders endpoint does not accept larger batches."
+"Order status mapping","Order status mapping"
+"Could not restart Data sync. Please try again.","Could not restart Data sync. Please try again."
+"Store","Store"
+"Yespo API key","Yespo API key"
+"link","link"
+"Disable data synchronization? Ongoing synchronization will stop. Changes made while synchronization is disabled will not be sent to Yespo. When you enable synchronization again, a new full export of contacts and orders will occur. Data already transferred to Yespo will not be deleted.","Disable data synchronization? Ongoing synchronization will stop. Changes made while synchronization is disabled will not be sent to Yespo. When you enable synchronization again, a new full export of contacts and orders will occur. Data already transferred to Yespo will not be deleted."
+"Please flush the cache (System > Cache Management > Flush Magento Cache) so the storefront picks up the changed Data sync state.","Please flush the cache (System > Cache Management > Flush Magento Cache) so the storefront picks up the changed Data sync state."

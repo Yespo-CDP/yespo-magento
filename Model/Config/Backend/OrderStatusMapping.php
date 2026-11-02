@@ -18,13 +18,11 @@ use Magento\Framework\Registry;
 use Magento\Framework\Serialize\Serializer\Json;
 
 /**
- * Class OrderStatusMapping
- * @package Yespo\Cdp\Model\Config\Backend
+ * Saves the order status mapping rows.
  */
 class OrderStatusMapping extends ArraySerialized
 {
     /**
-     * OrderStatusMapping constructor.
      * @param Context $context
      * @param Registry $registry
      * @param ScopeConfigInterface $config
@@ -61,7 +59,7 @@ class OrderStatusMapping extends ArraySerialized
     /**
      * @return $this
      */
-    public function beforeSave()
+    public function beforeSave(): static
     {
         if ($this->yespoConfig->isDataSyncEnabled() || $this->yespoConfig->wasDataSyncEverStarted()) {
             $this->setValue($this->getOldValue());

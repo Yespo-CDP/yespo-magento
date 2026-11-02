@@ -21,6 +21,7 @@ use Magento\Backend\Model\Session;
 use Magento\Customer\Model\ResourceModel\Customer\Collection as CustomerCollection;
 use Magento\Customer\Model\ResourceModel\Customer\CollectionFactory as CustomerCollectionFactory;
 use Magento\Framework\Controller\Result\Json;
+use Magento\Framework\Message\ManagerInterface;
 use Magento\Framework\Controller\Result\JsonFactory;
 use Magento\Framework\Lock\LockManagerInterface;
 use Magento\Sales\Model\ResourceModel\Order\Collection as OrderCollection;
@@ -55,6 +56,8 @@ class EnableDataSyncTest extends TestCase
     {
         $this->resultJsonFactory        = $this->createMock(JsonFactory::class);
         $this->config                    = $this->createMock(Config::class);
+        $this->config->method('getContactsBulkBatchSize')->willReturn(2000);
+        $this->config->method('getOrdersBulkBatchSize')->willReturn(1000);
         $this->dataSyncState             = $this->createMock(DataSyncState::class);
         $this->customerCollectionFactory = $this->createMock(CustomerCollectionFactory::class);
         $this->orderCollectionFactory    = $this->createMock(OrderCollectionFactory::class);
@@ -90,6 +93,7 @@ class EnableDataSyncTest extends TestCase
     {
         $context = $this->getMockBuilder(Context::class)->disableOriginalConstructor()->getMock();
         $context->method('getSession')->willReturn($this->createMock(Session::class));
+        $context->method('getMessageManager')->willReturn($this->createMock(ManagerInterface::class));
 
         $this->controller = new EnableDataSync(
             $context,
@@ -146,8 +150,8 @@ class EnableDataSyncTest extends TestCase
     public function testExecuteReturnsErrorWhenApiKeyEmpty(): void
     {
         $json = $this->makeJson();
-        $this->config->method('getApiKey')->willReturn('');
-        $this->config->method('isEnabled')->willReturn(true);
+        $this->config->method('isConnectedRaw')->willReturn(false);
+        $this->config->method('isEnabledRaw')->willReturn(true);
         $this->dataSyncState->expects($this->never())->method('save');
         $this->publisher->expects($this->never())->method('publish');
 
@@ -160,8 +164,8 @@ class EnableDataSyncTest extends TestCase
     public function testExecuteReturnsErrorWhenIntegrationNotEnabled(): void
     {
         $json = $this->makeJson();
-        $this->config->method('getApiKey')->willReturn('key');
-        $this->config->method('isEnabled')->willReturn(false);
+        $this->config->method('isConnectedRaw')->willReturn(true);
+        $this->config->method('isEnabledRaw')->willReturn(false);
         $this->dataSyncState->expects($this->never())->method('save');
 
         $json->expects($this->once())->method('setData')
@@ -173,9 +177,9 @@ class EnableDataSyncTest extends TestCase
     public function testExecuteReturnsErrorWhenNoConnectedWebsite(): void
     {
         $json = $this->makeJson();
-        $this->config->method('getApiKey')->willReturn('key');
-        $this->config->method('isEnabled')->willReturn(true);
-        $this->config->method('getConnectedWebsiteId')->willReturn(null);
+        $this->config->method('isConnectedRaw')->willReturn(true);
+        $this->config->method('isEnabledRaw')->willReturn(true);
+        $this->config->method('getConnectedWebsiteIdRaw')->willReturn(null);
         $this->dataSyncState->expects($this->never())->method('save');
 
         $json->expects($this->once())->method('setData')
@@ -187,10 +191,10 @@ class EnableDataSyncTest extends TestCase
     public function testExecuteIsIdempotentWhenAlreadyEnabled(): void
     {
         $json = $this->makeJson();
-        $this->config->method('getApiKey')->willReturn('key');
-        $this->config->method('isEnabled')->willReturn(true);
-        $this->config->method('getConnectedWebsiteId')->willReturn(1);
-        $this->config->method('isDataSyncEnabled')->willReturn(true);
+        $this->config->method('isConnectedRaw')->willReturn(true);
+        $this->config->method('isEnabledRaw')->willReturn(true);
+        $this->config->method('getConnectedWebsiteIdRaw')->willReturn(1);
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(true);
         $this->dataSyncState->method('getSnapshot')->willReturn(['dataSyncEnabled' => true]);
         $this->dataSyncState->expects($this->never())->method('save');
         $this->publisher->expects($this->never())->method('publish');
@@ -204,10 +208,10 @@ class EnableDataSyncTest extends TestCase
     public function testExecuteReturnsErrorWhenAnotherRequestHoldsTheLock(): void
     {
         $json = $this->makeJson();
-        $this->config->method('getApiKey')->willReturn('key');
-        $this->config->method('isEnabled')->willReturn(true);
-        $this->config->method('getConnectedWebsiteId')->willReturn(1);
-        $this->config->method('isDataSyncEnabled')->willReturn(false);
+        $this->config->method('isConnectedRaw')->willReturn(true);
+        $this->config->method('isEnabledRaw')->willReturn(true);
+        $this->config->method('getConnectedWebsiteIdRaw')->willReturn(1);
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(false);
 
         $this->lockManager = $this->createMock(LockManagerInterface::class);
         $this->lockManager->method('lock')->willReturn(false);
@@ -228,10 +232,10 @@ class EnableDataSyncTest extends TestCase
     public function testExecuteIsIdempotentWhenAnotherRequestEnabledItUnderTheLock(): void
     {
         $json = $this->makeJson();
-        $this->config->method('getApiKey')->willReturn('key');
-        $this->config->method('isEnabled')->willReturn(true);
-        $this->config->method('getConnectedWebsiteId')->willReturn(1);
-        $this->config->method('isDataSyncEnabled')->willReturnOnConsecutiveCalls(false, true);
+        $this->config->method('isConnectedRaw')->willReturn(true);
+        $this->config->method('isEnabledRaw')->willReturn(true);
+        $this->config->method('getConnectedWebsiteIdRaw')->willReturn(1);
+        $this->config->method('isDataSyncEnabledRaw')->willReturnOnConsecutiveCalls(false, true);
         $this->dataSyncState->method('getSnapshot')->willReturn(['dataSyncEnabled' => true]);
 
         $this->dataSyncState->expects($this->never())->method('save');
@@ -246,13 +250,13 @@ class EnableDataSyncTest extends TestCase
 
     public function testExecuteResetsCountersAndStartsFromBatch1WhenPreviousImportWasComplete(): void
     {
-        $json = $this->makeJson();
-        $this->config->method('getApiKey')->willReturn('key');
-        $this->config->method('isEnabled')->willReturn(true);
-        $this->config->method('getConnectedWebsiteId')->willReturn(1);
-        $this->config->method('isDataSyncEnabled')->willReturn(false);
-        $this->config->method('isContactsImportComplete')->willReturn(true);
-        $this->config->method('isOrdersImportComplete')->willReturn(true);
+        $this->makeJson();
+        $this->config->method('isConnectedRaw')->willReturn(true);
+        $this->config->method('isEnabledRaw')->willReturn(true);
+        $this->config->method('getConnectedWebsiteIdRaw')->willReturn(1);
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(false);
+        $this->config->method('isContactsImportCompleteRaw')->willReturn(true);
+        $this->config->method('isOrdersImportCompleteRaw')->willReturn(true);
         $this->config->method('getContactsNextBatch')->willReturn(1);
         $this->customerCollectionFactory->method('create')->willReturn($this->makeCollection(50));
         $this->orderCollectionFactory = $this->createMock(OrderCollectionFactory::class);
@@ -294,6 +298,7 @@ class EnableDataSyncTest extends TestCase
             'contacts_next_batch'             => 1,
             'contacts_import_complete'        => false,
             'contacts_all_batches_dispatched' => false,
+            'contacts_run_batch_size'         => '',
             'contacts_row_state'              => Config::DATA_SYNC_STATE_DEFAULT,
             'orders_synchronized'              => 0,
             'orders_success'                   => 0,
@@ -301,6 +306,7 @@ class EnableDataSyncTest extends TestCase
             'orders_next_batch'                => 1,
             'orders_import_complete'           => false,
             'orders_all_batches_dispatched'    => false,
+            'orders_run_batch_size'            => '',
             'orders_row_state'                 => Config::DATA_SYNC_STATE_DEFAULT,
         ], $saves[0]);
         $this->assertSame([
@@ -309,6 +315,8 @@ class EnableDataSyncTest extends TestCase
             'data_sync_state'        => Config::DATA_SYNC_STATE_LOADING,
             'contacts_total'      => 50,
             'orders_total'        => 20,
+            'contacts_run_batch_size' => 2000,
+            'orders_run_batch_size'   => 1000,
             'contacts_row_state'  => Config::DATA_SYNC_STATE_LOADING,
             'contacts_error_type' => Config::CONTACTS_ERROR_TYPE_NONE,
         ], $saves[1]);
@@ -316,12 +324,12 @@ class EnableDataSyncTest extends TestCase
 
     public function testExecuteResumesFromNextBatchWhenPreviousImportWasIncomplete(): void
     {
-        $json = $this->makeJson();
-        $this->config->method('getApiKey')->willReturn('key');
-        $this->config->method('isEnabled')->willReturn(true);
-        $this->config->method('getConnectedWebsiteId')->willReturn(1);
-        $this->config->method('isDataSyncEnabled')->willReturn(false);
-        $this->config->method('isContactsImportComplete')->willReturn(false);
+        $this->makeJson();
+        $this->config->method('isConnectedRaw')->willReturn(true);
+        $this->config->method('isEnabledRaw')->willReturn(true);
+        $this->config->method('getConnectedWebsiteIdRaw')->willReturn(1);
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(false);
+        $this->config->method('isContactsImportCompleteRaw')->willReturn(false);
         $this->config->method('getContactsNextBatch')->willReturn(4);
         $this->customerCollectionFactory->method('create')->willReturn($this->makeCollection(50));
         $this->dataSyncState->method('getSnapshot')->willReturn(['dataSyncEnabled' => true]);
@@ -332,17 +340,27 @@ class EnableDataSyncTest extends TestCase
             'data_sync_state'        => Config::DATA_SYNC_STATE_LOADING,
             'contacts_total'      => 50,
             'orders_total'        => 0,
+            'contacts_run_batch_size' => 2000,
+            'orders_run_batch_size'   => 1000,
             'contacts_row_state'  => Config::DATA_SYNC_STATE_LOADING,
             'contacts_error_type' => Config::CONTACTS_ERROR_TYPE_NONE,
         ]);
 
-        $this->pendingResyncTracker->expects($this->once())->method('getAll')->willReturn([]);
         $this->pendingResyncTracker->expects($this->never())->method('clear');
 
-        $this->publisher->expects($this->once())->method('publish')
-            ->with('yespo.contact.bulk_batch', ['batch' => 4, 'run_id' => self::RUN_ID]);
+        $published = [];
+        $this->publisher->expects($this->exactly(2))->method('publish')->willReturnCallback(
+            function (string $topic, array $payload) use (&$published): void {
+                $published[] = [$topic, $payload];
+            }
+        );
 
         $this->controller->execute();
+
+        $this->assertSame([
+            ['yespo.pending.resync', []],
+            ['yespo.contact.bulk_batch', ['batch' => 4, 'run_id' => self::RUN_ID]],
+        ], $published);
     }
 
     /**
@@ -350,13 +368,13 @@ class EnableDataSyncTest extends TestCase
      */
     public function testExecuteResumesOrderImportDirectlyWhenContactsAlreadyCompleteButOrdersAreNot(): void
     {
-        $json = $this->makeJson();
-        $this->config->method('getApiKey')->willReturn('key');
-        $this->config->method('isEnabled')->willReturn(true);
-        $this->config->method('getConnectedWebsiteId')->willReturn(1);
-        $this->config->method('isDataSyncEnabled')->willReturn(false);
-        $this->config->method('isContactsImportComplete')->willReturn(true);
-        $this->config->method('isOrdersImportComplete')->willReturn(false);
+        $this->makeJson();
+        $this->config->method('isConnectedRaw')->willReturn(true);
+        $this->config->method('isEnabledRaw')->willReturn(true);
+        $this->config->method('getConnectedWebsiteIdRaw')->willReturn(1);
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(false);
+        $this->config->method('isContactsImportCompleteRaw')->willReturn(true);
+        $this->config->method('isOrdersImportCompleteRaw')->willReturn(false);
         $this->config->method('getOrdersNextBatch')->willReturn(7);
         $this->customerCollectionFactory->method('create')->willReturn($this->makeCollection(50));
         $this->orderCollectionFactory = $this->createMock(OrderCollectionFactory::class);
@@ -370,16 +388,20 @@ class EnableDataSyncTest extends TestCase
             'data_sync_state'        => Config::DATA_SYNC_STATE_LOADING,
             'contacts_total'      => 50,
             'orders_total'        => 30,
+            'contacts_run_batch_size' => 2000,
+            'orders_run_batch_size'   => 1000,
             'orders_row_state'    => Config::DATA_SYNC_STATE_LOADING,
             'orders_error_type'   => Config::CONTACTS_ERROR_TYPE_NONE,
         ]);
 
-        // wasComplete is false (orders incomplete), so pending queues still replay -- including orders.
-        $this->pendingOrderResyncTracker->expects($this->once())->method('getAll')->willReturn([]);
         $this->pendingResyncTracker->expects($this->never())->method('clear');
 
-        $this->publisher->expects($this->once())->method('publish')
-            ->with('yespo.order.bulk_batch', ['batch' => 7, 'run_id' => self::RUN_ID]);
+        $published = [];
+        $this->publisher->expects($this->exactly(2))->method('publish')->willReturnCallback(
+            function (string $topic, array $payload) use (&$published): void {
+                $published[] = [$topic, $payload];
+            }
+        );
 
         $loggedInfoCodes = [];
         $this->monitoringLogger->expects($this->exactly(2))->method('logInfo')->willReturnCallback(
@@ -391,98 +413,34 @@ class EnableDataSyncTest extends TestCase
         $this->controller->execute();
 
         $this->assertSame([EventCode::SEND_ORDERS_BULK_STARTED, EventCode::DATA_SYNC_ENABLED], $loggedInfoCodes);
+        $this->assertSame([
+            ['yespo.pending.resync', []],
+            ['yespo.order.bulk_batch', ['batch' => 7, 'run_id' => self::RUN_ID]],
+        ], $published);
     }
 
     /**
      * @return void
      */
-    public function testExecuteResyncsPendingCustomersWhenResumingIncompleteImport(): void
+    public function testExecuteQueuesThePendingReplayInsteadOfPublishingEachRecord(): void
     {
-        $json = $this->makeJson();
-        $this->config->method('getApiKey')->willReturn('key');
-        $this->config->method('isEnabled')->willReturn(true);
-        $this->config->method('getConnectedWebsiteId')->willReturn(1);
-        $this->config->method('isDataSyncEnabled')->willReturn(false);
-        $this->config->method('isContactsImportComplete')->willReturn(false);
+        $this->makeJson();
+        $this->config->method('isConnectedRaw')->willReturn(true);
+        $this->config->method('isEnabledRaw')->willReturn(true);
+        $this->config->method('getConnectedWebsiteIdRaw')->willReturn(1);
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(false);
+        $this->config->method('isContactsImportCompleteRaw')->willReturn(false);
         $this->config->method('getContactsNextBatch')->willReturn(4);
         $this->customerCollectionFactory->method('create')->willReturn($this->makeCollection(50));
         $this->dataSyncState->method('getSnapshot')->willReturn(['dataSyncEnabled' => true]);
 
         $this->pendingResyncTracker = $this->createMock(PendingResyncTracker::class);
-        $this->pendingResyncTracker->expects($this->once())->method('getAll')->willReturn([55, 56]);
-        $this->pendingResyncTracker->expects($this->once())->method('delete')->with([55, 56]);
-        $this->rebuildController();
-
-        $published = [];
-        $this->publisher->expects($this->exactly(3))->method('publish')->willReturnCallback(
-            function (string $topic, array $payload) use (&$published): void {
-                $published[] = [$topic, $payload];
-            }
-        );
-
-        $this->controller->execute();
-
-        $this->assertContains(['yespo.contact.sync', ['customer_id' => 55]], $published);
-        $this->assertContains(['yespo.contact.sync', ['customer_id' => 56]], $published);
-        $this->assertContains(['yespo.contact.bulk_batch', ['batch' => 4, 'run_id' => self::RUN_ID]], $published);
-    }
-
-    /**
-     * @return void
-     */
-    public function testExecuteResyncsPendingDeletesWhenResumingIncompleteImport(): void
-    {
-        $this->makeJson();
-        $this->config->method('getApiKey')->willReturn('key');
-        $this->config->method('isEnabled')->willReturn(true);
-        $this->config->method('getConnectedWebsiteId')->willReturn(1);
-        $this->config->method('isDataSyncEnabled')->willReturn(false);
-        $this->config->method('isContactsImportComplete')->willReturn(false);
-        $this->config->method('getContactsNextBatch')->willReturn(4);
-        $this->customerCollectionFactory->method('create')->willReturn($this->makeCollection(50));
-        $this->dataSyncState->method('getSnapshot')->willReturn(['dataSyncEnabled' => true]);
-
+        $this->pendingResyncTracker->expects($this->never())->method('getAll');
+        $this->pendingResyncTracker->expects($this->never())->method('delete');
         $this->pendingDeleteTracker = $this->createMock(PendingDeleteTracker::class);
-        $this->pendingDeleteTracker->expects($this->once())->method('getAll')->willReturn([
-            ['customer_id' => 77, 'erase' => true, 'store_id' => 2],
-        ]);
-        $this->pendingDeleteTracker->expects($this->once())->method('delete')->with([77]);
-        $this->rebuildController();
-
-        $published = [];
-        $this->publisher->expects($this->exactly(2))->method('publish')->willReturnCallback(
-            function (string $topic, array $payload) use (&$published): void {
-                $published[] = [$topic, $payload];
-            }
-        );
-
-        $this->controller->execute();
-
-        $this->assertContains(
-            ['yespo.contact.delete', ['customer_id' => 77, 'erase' => true, 'storeId' => 2]],
-            $published
-        );
-        $this->assertContains(['yespo.contact.bulk_batch', ['batch' => 4, 'run_id' => self::RUN_ID]], $published);
-    }
-
-    /**
-     * @return void
-     */
-    public function testExecuteResyncsPendingOrdersWhenResumingIncompleteImport(): void
-    {
-        $this->makeJson();
-        $this->config->method('getApiKey')->willReturn('key');
-        $this->config->method('isEnabled')->willReturn(true);
-        $this->config->method('getConnectedWebsiteId')->willReturn(1);
-        $this->config->method('isDataSyncEnabled')->willReturn(false);
-        $this->config->method('isContactsImportComplete')->willReturn(false);
-        $this->config->method('getContactsNextBatch')->willReturn(4);
-        $this->customerCollectionFactory->method('create')->willReturn($this->makeCollection(50));
-        $this->dataSyncState->method('getSnapshot')->willReturn(['dataSyncEnabled' => true]);
-
+        $this->pendingDeleteTracker->expects($this->never())->method('getAll');
         $this->pendingOrderResyncTracker = $this->createMock(PendingOrderResyncTracker::class);
-        $this->pendingOrderResyncTracker->expects($this->once())->method('getAll')->willReturn([88]);
-        $this->pendingOrderResyncTracker->expects($this->once())->method('delete')->with([88]);
+        $this->pendingOrderResyncTracker->expects($this->never())->method('getAll');
         $this->rebuildController();
 
         $published = [];
@@ -494,8 +452,7 @@ class EnableDataSyncTest extends TestCase
 
         $this->controller->execute();
 
-        $this->assertContains(['yespo.order.sync', ['order_id' => 88]], $published);
-        $this->assertContains(['yespo.contact.bulk_batch', ['batch' => 4, 'run_id' => self::RUN_ID]], $published);
+        $this->assertContains(['yespo.pending.resync', []], $published);
     }
 
     /**
@@ -504,12 +461,12 @@ class EnableDataSyncTest extends TestCase
     public function testExecuteClearsPendingQueuesAndDoesNotReplayThemWhenPreviousImportWasComplete(): void
     {
         $this->makeJson();
-        $this->config->method('getApiKey')->willReturn('key');
-        $this->config->method('isEnabled')->willReturn(true);
-        $this->config->method('getConnectedWebsiteId')->willReturn(1);
-        $this->config->method('isDataSyncEnabled')->willReturn(false);
-        $this->config->method('isContactsImportComplete')->willReturn(true);
-        $this->config->method('isOrdersImportComplete')->willReturn(true);
+        $this->config->method('isConnectedRaw')->willReturn(true);
+        $this->config->method('isEnabledRaw')->willReturn(true);
+        $this->config->method('getConnectedWebsiteIdRaw')->willReturn(1);
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(false);
+        $this->config->method('isContactsImportCompleteRaw')->willReturn(true);
+        $this->config->method('isOrdersImportCompleteRaw')->willReturn(true);
         $this->config->method('getContactsNextBatch')->willReturn(1);
         $this->customerCollectionFactory->method('create')->willReturn($this->makeCollection(50));
         $this->dataSyncState->method('getSnapshot')->willReturn(['dataSyncEnabled' => true]);
@@ -531,15 +488,45 @@ class EnableDataSyncTest extends TestCase
         $this->controller->execute();
     }
 
+    /**
+     * @return void
+     */
+    public function testExecuteLeavesARetryableErrorWhenTheFirstBatchCannotBeQueued(): void
+    {
+        $json = $this->makeJson();
+        $this->config->method('isConnectedRaw')->willReturn(true);
+        $this->config->method('isEnabledRaw')->willReturn(true);
+        $this->config->method('getConnectedWebsiteIdRaw')->willReturn(1);
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(false);
+        $this->config->method('isContactsImportCompleteRaw')->willReturn(false);
+        $this->config->method('getContactsNextBatch')->willReturn(4);
+        $this->customerCollectionFactory->method('create')->willReturn($this->makeCollection(50));
+        $this->dataSyncState->method('getSnapshot')->willReturn(['dataSyncEnabled' => true, 'sectionState' => 'error']);
+        $this->publisher->method('publish')->willThrowException(new \RuntimeException('Broker unavailable'));
+
+        $this->dataSyncState->expects($this->once())->method('markRowFailed')->with('contacts');
+        $json->expects($this->once())->method('setData')->with([
+            'dataSyncEnabled' => true,
+            'sectionState'    => 'error',
+            'success'         => false,
+            'error'           => 'Could not enable Data sync. Please try again.',
+        ]);
+
+        $this->controller->execute();
+    }
+
+    /**
+     * @return void
+     */
     public function testExecuteLogsDataSyncFailedAndReturnsErrorWhenEnablingThrows(): void
     {
         $json = $this->makeJson();
-        $this->config->method('getApiKey')->willReturn('key');
-        $this->config->method('isEnabled')->willReturn(true);
-        $this->config->method('getConnectedWebsiteId')->willReturn(1);
-        $this->config->method('isDataSyncEnabled')->willReturn(false);
-        $this->config->method('isContactsImportComplete')->willReturn(true);
-        $this->config->method('isOrdersImportComplete')->willReturn(true);
+        $this->config->method('isConnectedRaw')->willReturn(true);
+        $this->config->method('isEnabledRaw')->willReturn(true);
+        $this->config->method('getConnectedWebsiteIdRaw')->willReturn(1);
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(false);
+        $this->config->method('isContactsImportCompleteRaw')->willReturn(true);
+        $this->config->method('isOrdersImportCompleteRaw')->willReturn(true);
         $this->config->method('getContactsNextBatch')->willReturn(1);
         $this->customerCollectionFactory->method('create')->willThrowException(new \RuntimeException('DB gone'));
 

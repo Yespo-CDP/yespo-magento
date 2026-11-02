@@ -8,8 +8,7 @@ declare(strict_types=1);
 namespace Yespo\Cdp\Model\Queue;
 
 /**
- * Class Sleeper
- * @package Yespo\Cdp\Model\Queue
+ * Wraps sleep() so waits can be skipped in tests.
  */
 class Sleeper
 {

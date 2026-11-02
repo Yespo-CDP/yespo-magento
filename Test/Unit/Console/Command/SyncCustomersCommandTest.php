@@ -64,6 +64,60 @@ class SyncCustomersCommandTest extends TestCase
         $this->assertStringContainsString('42', $this->tester->getDisplay());
     }
 
+    public function testExecuteFailsAndNamesThePageWhenTheRunStoppedPartway(): void
+    {
+        $this->bulkSyncService->method('run')->willReturn([
+            'status'        => 'started',
+            'sessionId'     => 'sess-1',
+            'total'         => 2000,
+            'stoppedAtPage' => 2,
+            'error'         => new ApiException('Yespo API error: HTTP 503', true, 503),
+        ]);
+
+        $exitCode = $this->tester->execute([]);
+
+        $this->assertSame(Cli::RETURN_FAILURE, $exitCode);
+        $this->assertStringContainsString('sess-1', $this->tester->getDisplay());
+        $this->assertStringContainsString('Stopped at page 2', $this->tester->getDisplay());
+        $this->assertStringContainsString('HTTP 503', $this->tester->getDisplay());
+    }
+
+    /**
+     * @return void
+     */
+    public function testExecuteReportsTheContactsYespoRejected(): void
+    {
+        $this->bulkSyncService->method('run')->willReturn([
+            'status'        => 'started',
+            'sessionId'     => 'sess-1',
+            'total'         => 5101,
+            'rejected'      => 1,
+            'stoppedAtPage' => null,
+            'error'         => new ApiException('Yespo rejected 1 contact(s): First name must not contain numbers', false),
+        ]);
+
+        $exitCode = $this->tester->execute([]);
+
+        $this->assertSame(Cli::RETURN_SUCCESS, $exitCode);
+        $this->assertStringContainsString('5101', $this->tester->getDisplay());
+        $this->assertStringContainsString('Yespo rejected 1 customer(s) and did not import them', $this->tester->getDisplay());
+        $this->assertStringContainsString('First name must not contain numbers', $this->tester->getDisplay());
+    }
+
+    /**
+     * @return void
+     */
+    public function testExecuteSaysNothingAboutRejectionsWhenThereWereNone(): void
+    {
+        $this->bulkSyncService->method('run')->willReturn([
+            'status' => 'started', 'sessionId' => 'sess-1', 'total' => 3, 'rejected' => 0, 'stoppedAtPage' => null, 'error' => null,
+        ]);
+
+        $this->tester->execute([]);
+
+        $this->assertStringNotContainsString('rejected', $this->tester->getDisplay());
+    }
+
     public function testExecuteReturnsFailureWithErrorMessageWhenFailed(): void
     {
         $this->bulkSyncService->method('run')->willReturn([

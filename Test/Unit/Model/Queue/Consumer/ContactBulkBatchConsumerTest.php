@@ -9,12 +9,13 @@ namespace Yespo\Cdp\Test\Unit\Model\Queue\Consumer;
 
 use Yespo\Cdp\Exception\ApiException;
 use Yespo\Cdp\Logger\Logger;
-use Yespo\Cdp\Model\Api\ApiClient;
+use Yespo\Cdp\Api\ApiClientInterface;
 use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Contact\AddressBatchLoader;
 use Yespo\Cdp\Model\Contact\BulkSessionTracker;
 use Yespo\Cdp\Model\Contact\CustomerMapper;
 use Yespo\Cdp\Model\Contact\DataSyncState;
+use Yespo\Cdp\Model\Contact\FailedContactsExtractor;
 use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
 use Yespo\Cdp\Model\Queue\Consumer\ContactBulkBatchConsumer;
@@ -33,7 +34,7 @@ class ContactBulkBatchConsumerTest extends TestCase
     private CustomerCollectionFactory&MockObject $customerCollectionFactory;
     private AddressBatchLoader&MockObject $addressBatchLoader;
     private CustomerMapper&MockObject $customerMapper;
-    private ApiClient&MockObject $apiClient;
+    private ApiClientInterface&MockObject $apiClient;
     private Config&MockObject $config;
     private DataSyncState&MockObject $dataSyncState;
     private BulkSessionTracker&MockObject $bulkSessionTracker;
@@ -52,7 +53,7 @@ class ContactBulkBatchConsumerTest extends TestCase
         $this->customerCollectionFactory = $this->createMock(CustomerCollectionFactory::class);
         $this->addressBatchLoader        = $this->createMock(AddressBatchLoader::class);
         $this->customerMapper            = $this->createMock(CustomerMapper::class);
-        $this->apiClient                 = $this->createMock(ApiClient::class);
+        $this->apiClient                 = $this->createMock(ApiClientInterface::class);
         $this->config                    = $this->createMock(Config::class);
         $this->dataSyncState             = $this->createMock(DataSyncState::class);
         $this->bulkSessionTracker        = $this->createMock(BulkSessionTracker::class);
@@ -66,12 +67,11 @@ class ContactBulkBatchConsumerTest extends TestCase
         );
         $this->config->method('isDataSyncEnabled')->willReturn(true);
         $this->config->method('isDataSyncEnabledRaw')->willReturn(true);
-        $this->config->method('getConnectedWebsiteId')->willReturn(1);
-        $this->config->method('getContactsBulkBatchSize')->willReturn(2000);
+        $this->config->method('getConnectedWebsiteIdRaw')->willReturn(1);
+        $this->config->method('getContactsRunBatchSize')->willReturn(2000);
         $this->config->method('getCustomFieldIds')->willReturn([]);
         $this->config->method('getSubscriptionGroupNames')->willReturn([]);
         $this->config->method('getEventKeyForNewContacts')->willReturn('');
-        $this->config->method('getAddressType')->willReturn(Config::ADDRESS_TYPE_BILLING);
         $this->config->method('getContactsSynchronized')->willReturn(0);
         $this->config->method('getDataSyncRunId')->willReturn(7);
         $this->addressBatchLoader->method('loadDefaultAddress')->willReturn([]);
@@ -97,7 +97,8 @@ class ContactBulkBatchConsumerTest extends TestCase
             $this->publisher,
             $this->retryQueue,
             $this->monitoringLogger,
-            $this->logger
+            $this->logger,
+            new FailedContactsExtractor()
         );
     }
 
@@ -148,7 +149,7 @@ class ContactBulkBatchConsumerTest extends TestCase
     {
         $this->config = $this->createMock(Config::class);
         $this->config->method('isDataSyncEnabledRaw')->willReturn(true);
-        $this->config->method('getConnectedWebsiteId')->willReturn(null);
+        $this->config->method('getConnectedWebsiteIdRaw')->willReturn(null);
         $this->consumer = $this->makeConsumer();
         $this->serializer->method('unserialize')->willReturn(['batch' => 1]);
         $this->customerCollectionFactory->expects($this->never())->method('create');
@@ -169,6 +170,44 @@ class ContactBulkBatchConsumerTest extends TestCase
         $this->publisher->expects($this->never())->method('publish');
 
         $this->consumer->processBatch('{"batch":3}');
+    }
+
+    public function testProcessBatchSelectsTheAttributesTheMapperReads(): void
+    {
+        $this->serializer->method('unserialize')->willReturn(['batch' => 3]);
+        $this->customerMapper->method('getAttributeCodesToSelect')->with(1)
+            ->willReturn(['firstname', 'lastname', 'email', 'mobile_phone', 'gender']);
+
+        $collection = $this->createMock(CustomerCollection::class);
+        $collection->expects($this->once())->method('addAttributeToSelect')
+            ->with(['firstname', 'lastname', 'email', 'mobile_phone', 'gender', 'default_billing', 'default_shipping'])
+            ->willReturnSelf();
+        $collection->method('addFieldToFilter')->willReturnSelf();
+        $collection->method('getSize')->willReturn(0);
+        $this->customerCollectionFactory->method('create')->willReturn($collection);
+
+        $this->consumer->processBatch('{"batch":3}');
+    }
+
+    /**
+     * @return void
+     */
+    public function testProcessBatchLimitsTheImportToTheFieldsTheModuleManages(): void
+    {
+        $this->serializer->method('unserialize')->willReturn(['batch' => 2]);
+        $this->customerCollectionFactory->method('create')->willReturn($this->makeCollection([$this->makeCustomer()]));
+        $this->customerMapper->method('getContactFieldsToUpdate')->with(1)
+            ->willReturn(['externalCustomerId', 'email', 'sms']);
+
+        $this->apiClient->expects($this->once())->method('contactsBulkUpdate')
+            ->with([
+                'contacts'      => [['externalCustomerId' => '1']],
+                'dedupeOn'      => 'externalCustomerId',
+                'contactFields' => ['externalCustomerId', 'email', 'sms'],
+            ])
+            ->willReturn(['asyncSessionId' => 'sess-1']);
+
+        $this->consumer->processBatch('{"batch":2}');
     }
 
     public function testProcessBatchMarksAllBatchesDispatchedWhenOffsetPastTotalEvenIfCollectionWouldClampAndReturnRows(): void
@@ -243,12 +282,11 @@ class ContactBulkBatchConsumerTest extends TestCase
         $this->config = $this->createMock(Config::class);
         $this->config->method('isDataSyncEnabled')->willReturn(true);
         $this->config->method('isDataSyncEnabledRaw')->willReturn(true);
-        $this->config->method('getConnectedWebsiteId')->willReturn(1);
-        $this->config->method('getContactsBulkBatchSize')->willReturn(2000);
+        $this->config->method('getConnectedWebsiteIdRaw')->willReturn(1);
+        $this->config->method('getContactsRunBatchSize')->willReturn(2000);
         $this->config->method('getCustomFieldIds')->willReturn([]);
         $this->config->method('getSubscriptionGroupNames')->willReturn([]);
         $this->config->method('getEventKeyForNewContacts')->willReturn('');
-        $this->config->method('getAddressType')->willReturn(Config::ADDRESS_TYPE_BILLING);
         $this->config->method('getContactsSynchronized')->willReturn(4000);
         $this->consumer = $this->makeConsumer();
 
@@ -266,12 +304,11 @@ class ContactBulkBatchConsumerTest extends TestCase
 
         $this->config = $this->createMock(Config::class);
         $this->config->method('isDataSyncEnabledRaw')->willReturnOnConsecutiveCalls(true, false);
-        $this->config->method('getConnectedWebsiteId')->willReturn(1);
-        $this->config->method('getContactsBulkBatchSize')->willReturn(2000);
+        $this->config->method('getConnectedWebsiteIdRaw')->willReturn(1);
+        $this->config->method('getContactsRunBatchSize')->willReturn(2000);
         $this->config->method('getCustomFieldIds')->willReturn([]);
         $this->config->method('getSubscriptionGroupNames')->willReturn([]);
         $this->config->method('getEventKeyForNewContacts')->willReturn('');
-        $this->config->method('getAddressType')->willReturn(Config::ADDRESS_TYPE_BILLING);
         $this->consumer = $this->makeConsumer();
 
         $this->bulkSessionTracker->expects($this->once())->method('create');
@@ -294,6 +331,19 @@ class ContactBulkBatchConsumerTest extends TestCase
         $this->dataSyncState->expects($this->never())->method('save');
         $this->bulkSessionTracker->expects($this->never())->method('create');
         $this->publisher->expects($this->never())->method('publish');
+
+        $this->consumer->processBatch('{"batch":1}');
+    }
+
+    public function testProcessBatchDefersARateLimitedBatchForAtLeastTheRetryAfter(): void
+    {
+        $this->serializer->method('unserialize')->willReturn(['batch' => 1]);
+        $this->customerCollectionFactory->method('create')->willReturn($this->makeCollection([$this->makeCustomer()]));
+        $this->apiClient->method('contactsBulkUpdate')
+            ->willThrowException(new ApiException('Rate limited', true, 429, null, 900));
+
+        $this->retryQueue->expects($this->once())->method('createFirstFailure')
+            ->with('yespo.contact.bulk_batch', ['batch' => 1], \Yespo\Cdp\Model\Queue\RetryQueue::PROFILE_BULK, 900);
 
         $this->consumer->processBatch('{"batch":1}');
     }
@@ -499,5 +549,17 @@ class ContactBulkBatchConsumerTest extends TestCase
             ->with(EventCode::SEND_CONTACTS_BULK_FAILED, $this->stringContains('boom'), $this->anything());
 
         $this->consumer->processBatch('{"batch":1}');
+    }
+
+    /**
+     * @return void
+     */
+    public function testAnUnreadableBatchMessageIsSkippedWithoutAnException(): void
+    {
+        $this->serializer->method('unserialize')->willThrowException(new \InvalidArgumentException('Unable to unserialize value.'));
+        $this->apiClient->expects($this->never())->method('contactsBulkUpdate');
+
+        $this->consumer->processBatch('not json');
+        $this->addToAssertionCount(1);
     }
 }

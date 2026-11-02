@@ -10,8 +10,7 @@ namespace Yespo\Cdp\Logger;
 use Magento\Framework\Logger\Monolog as BaseMonolog;
 
 /**
- * Class Logger
- * @package Yespo\Cdp\Logger
+ * Logger for the Yespo CDP module.
  */
 class Logger extends BaseMonolog
 {

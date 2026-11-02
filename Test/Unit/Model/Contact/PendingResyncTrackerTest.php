@@ -44,9 +44,29 @@ class PendingResyncTrackerTest extends TestCase
     public function testRecordUpsertsCustomerIdIntoTheTable(): void
     {
         $this->connection->expects($this->once())->method('insertOnDuplicate')
-            ->with('yespo_cdp_pending_resync', ['customer_id' => 55], ['customer_id']);
+            ->with(
+                'yespo_cdp_pending_resync',
+                ['customer_id' => 55, 'reset_absent' => 0],
+                $this->callback(static fn (array $update): bool => array_keys($update) === ['reset_absent']
+                    && (string) $update['reset_absent'] === 'GREATEST(`reset_absent`, VALUES(`reset_absent`))')
+            );
 
         $this->tracker->record(55);
+    }
+
+    /**
+     * @return void
+     */
+    public function testRecordWithResetAbsentKeepsTheFlagOnLaterChanges(): void
+    {
+        $this->connection->expects($this->once())->method('insertOnDuplicate')
+            ->with(
+                'yespo_cdp_pending_resync',
+                ['customer_id' => 55, 'reset_absent' => 1],
+                $this->callback(static fn (array $update): bool => str_starts_with((string) $update['reset_absent'], 'GREATEST('))
+            );
+
+        $this->tracker->record(55, true);
     }
 
     /**
@@ -57,6 +77,18 @@ class PendingResyncTrackerTest extends TestCase
         $this->connection->method('fetchCol')->with($this->select)->willReturn(['5', '9']);
 
         $this->assertSame([5, 9], $this->tracker->getAll());
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetBatchReadsAtMostTheLimitInIdOrder(): void
+    {
+        $this->select->expects($this->once())->method('order')->with('customer_id ASC')->willReturnSelf();
+        $this->select->expects($this->once())->method('limit')->with(500)->willReturnSelf();
+        $this->connection->method('fetchPairs')->with($this->select)->willReturn(['5' => '0', '9' => '1']);
+
+        $this->assertSame([5 => false, 9 => true], $this->tracker->getBatch(500));
     }
 
     /**

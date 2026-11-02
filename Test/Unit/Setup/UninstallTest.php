@@ -15,8 +15,7 @@ use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
 /**
- * Class UninstallTest
- * @package Yespo\Cdp\Test\Unit\Setup
+ * Uninstall resets the integration.
  */
 class UninstallTest extends TestCase
 {

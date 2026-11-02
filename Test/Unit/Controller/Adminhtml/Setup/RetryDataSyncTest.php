@@ -10,6 +10,7 @@ namespace Yespo\Cdp\Test\Unit\Controller\Adminhtml\Setup;
 use Yespo\Cdp\Controller\Adminhtml\Setup\RetryDataSync;
 use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Contact\DataSyncState;
+use Yespo\Cdp\Model\Logging\MonitoringLogger;
 use Yespo\Cdp\Model\Queue\Publisher;
 use Magento\Backend\App\Action\Context;
 use Magento\Backend\Model\Session;
@@ -51,7 +52,8 @@ class RetryDataSyncTest extends TestCase
             $this->config,
             $this->dataSyncState,
             $this->publisher,
-            $this->lockManager
+            $this->lockManager,
+            $this->createMock(MonitoringLogger::class)
         );
     }
 
@@ -69,7 +71,7 @@ class RetryDataSyncTest extends TestCase
     public function testExecuteReturnsErrorWhenDataSyncDisabled(): void
     {
         $json = $this->makeJson();
-        $this->config->method('isDataSyncEnabled')->willReturn(false);
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(false);
         $this->dataSyncState->expects($this->never())->method('save');
         $this->publisher->expects($this->never())->method('publish');
 
@@ -82,8 +84,8 @@ class RetryDataSyncTest extends TestCase
     public function testExecuteReturnsErrorWhenErrorTypeIsInvalidKey(): void
     {
         $json = $this->makeJson();
-        $this->config->method('isDataSyncEnabled')->willReturn(true);
-        $this->config->method('getContactsErrorType')->willReturn(Config::CONTACTS_ERROR_TYPE_INVALID_KEY);
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(true);
+        $this->config->method('getContactsErrorTypeRaw')->willReturn(Config::CONTACTS_ERROR_TYPE_INVALID_KEY);
         $this->dataSyncState->expects($this->never())->method('save');
         $this->publisher->expects($this->never())->method('publish');
 
@@ -96,9 +98,9 @@ class RetryDataSyncTest extends TestCase
     public function testExecuteReturnsErrorWhenOrdersErrorTypeIsInvalidKey(): void
     {
         $json = $this->makeJson();
-        $this->config->method('isDataSyncEnabled')->willReturn(true);
-        $this->config->method('getContactsErrorType')->willReturn(Config::CONTACTS_ERROR_TYPE_NONE);
-        $this->config->method('getOrdersErrorType')->willReturn(Config::CONTACTS_ERROR_TYPE_INVALID_KEY);
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(true);
+        $this->config->method('getContactsErrorTypeRaw')->willReturn(Config::CONTACTS_ERROR_TYPE_NONE);
+        $this->config->method('getOrdersErrorTypeRaw')->willReturn(Config::CONTACTS_ERROR_TYPE_INVALID_KEY);
         $this->dataSyncState->expects($this->never())->method('save');
         $this->publisher->expects($this->never())->method('publish');
 
@@ -111,9 +113,9 @@ class RetryDataSyncTest extends TestCase
     public function testExecuteRetriesTheOrdersRowWhenOrdersAreInError(): void
     {
         $json = $this->makeJson();
-        $this->config->method('isDataSyncEnabled')->willReturn(true);
-        $this->config->method('getContactsErrorType')->willReturn(Config::CONTACTS_ERROR_TYPE_NONE);
-        $this->config->method('getOrdersErrorType')->willReturn(Config::CONTACTS_ERROR_TYPE_BATCH);
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(true);
+        $this->config->method('getContactsErrorTypeRaw')->willReturn(Config::CONTACTS_ERROR_TYPE_NONE);
+        $this->config->method('getOrdersErrorTypeRaw')->willReturn(Config::CONTACTS_ERROR_TYPE_BATCH);
         $this->config->method('getOrdersNextBatch')->willReturn(12);
         $this->dataSyncState->method('getSnapshot')->willReturn(['sectionState' => 'loading']);
 
@@ -134,8 +136,8 @@ class RetryDataSyncTest extends TestCase
     public function testExecuteResumesAtCurrentNextBatch(): void
     {
         $json = $this->makeJson();
-        $this->config->method('isDataSyncEnabled')->willReturn(true);
-        $this->config->method('getContactsErrorType')->willReturn(Config::CONTACTS_ERROR_TYPE_BATCH);
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(true);
+        $this->config->method('getContactsErrorTypeRaw')->willReturn(Config::CONTACTS_ERROR_TYPE_BATCH);
         $this->config->method('getContactsNextBatch')->willReturn(7);
         $this->dataSyncState->method('getSnapshot')->willReturn(['sectionState' => 'loading']);
 
@@ -155,11 +157,34 @@ class RetryDataSyncTest extends TestCase
         $this->controller->execute();
     }
 
+    /**
+     * @return void
+     */
+    public function testExecutePutsTheRowBackIntoARetryableErrorWhenTheBatchCannotBeQueued(): void
+    {
+        $json = $this->makeJson();
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(true);
+        $this->config->method('getOrdersErrorTypeRaw')->willReturn(Config::CONTACTS_ERROR_TYPE_BATCH);
+        $this->config->method('getOrdersNextBatch')->willReturn(3);
+        $this->dataSyncState->method('getSnapshot')->willReturn(['sectionState' => 'error']);
+        $this->publisher->method('publish')->willThrowException(new \RuntimeException('Broker unavailable'));
+
+        $this->dataSyncState->expects($this->once())->method('markRowFailed')->with('orders');
+        $this->lockManager->expects($this->once())->method('unlock')->with('yespo_cdp_data_sync');
+        $json->expects($this->once())->method('setData')->with([
+            'sectionState' => 'error',
+            'success'      => false,
+            'error'        => 'Could not restart Data sync. Please try again.',
+        ]);
+
+        $this->controller->execute();
+    }
+
     public function testExecuteReturnsErrorWhenAnotherRequestHoldsTheLock(): void
     {
         $json = $this->makeJson();
-        $this->config->method('isDataSyncEnabled')->willReturn(true);
-        $this->config->method('getContactsErrorType')->willReturn(Config::CONTACTS_ERROR_TYPE_BATCH);
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(true);
+        $this->config->method('getContactsErrorTypeRaw')->willReturn(Config::CONTACTS_ERROR_TYPE_BATCH);
 
         $this->lockManager = $this->createMock(LockManagerInterface::class);
         $this->lockManager->method('lock')->willReturn(false);
@@ -172,7 +197,8 @@ class RetryDataSyncTest extends TestCase
             $this->config,
             $this->dataSyncState,
             $this->publisher,
-            $this->lockManager
+            $this->lockManager,
+            $this->createMock(MonitoringLogger::class)
         );
 
         $this->dataSyncState->expects($this->never())->method('save');

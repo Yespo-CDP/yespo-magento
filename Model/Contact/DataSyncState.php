@@ -8,29 +8,21 @@ declare(strict_types=1);
 namespace Yespo\Cdp\Model\Contact;
 
 use Yespo\Cdp\Model\Config;
-use Magento\Framework\App\Cache\TypeListInterface;
-use Magento\Framework\App\Config\ReinitableConfigInterface;
 use Magento\Framework\App\Config\ScopeConfigInterface;
-use Magento\Framework\App\Config\Storage\WriterInterface;
+use Magento\Framework\App\ResourceConnection;
 
 /**
- * Class DataSyncState
- * @package Yespo\Cdp\Model\Contact
+ * Keeps the progress and error state of the contacts and orders import.
  */
 class DataSyncState
 {
     /**
-     * DataSyncState constructor.
      * @param Config $config
-     * @param WriterInterface $configWriter
-     * @param TypeListInterface $cacheTypeList
-     * @param ReinitableConfigInterface $reinitableConfig
+     * @param ResourceConnection $resourceConnection
      */
     public function __construct(
         private readonly Config $config,
-        private readonly WriterInterface $configWriter,
-        private readonly TypeListInterface $cacheTypeList,
-        private readonly ReinitableConfigInterface $reinitableConfig
+        private readonly ResourceConnection $resourceConnection
     ) {
     }
 
@@ -42,24 +34,7 @@ class DataSyncState
      */
     public function getSnapshot(): array
     {
-        return [
-            'dataSyncEnabled'      => $this->config->isDataSyncEnabled(),
-            'sectionState'         => $this->config->getDataSyncState(),
-            'contactsRowState'     => $this->config->getContactsRowState(),
-            'total'                => $this->config->getContactsTotal(),
-            'synchronized'         => $this->config->getContactsSynchronized(),
-            'successCount'         => $this->config->getContactsSuccess(),
-            'failed'               => $this->config->getContactsFailed(),
-            'importComplete'       => $this->config->isContactsImportComplete(),
-            'errorType'            => $this->config->getContactsErrorType(),
-            'ordersRowState'       => $this->config->getOrdersRowState(),
-            'ordersTotal'          => $this->config->getOrdersTotal(),
-            'ordersSynchronized'   => $this->config->getOrdersSynchronized(),
-            'ordersSuccessCount'   => $this->config->getOrdersSuccess(),
-            'ordersFailed'         => $this->config->getOrdersFailed(),
-            'ordersImportComplete' => $this->config->isOrdersImportComplete(),
-            'ordersErrorType'      => $this->config->getOrdersErrorType(),
-        ];
+        return $this->getLiveSnapshot();
     }
 
     /**
@@ -91,22 +66,26 @@ class DataSyncState
     }
 
     /**
+     * @param string $row
+     * @return void
+     */
+    public function markRowFailed(string $row): void
+    {
+        $this->save([
+            $row . '_row_state'  => Config::DATA_SYNC_STATE_ERROR,
+            'data_sync_state'    => Config::DATA_SYNC_STATE_ERROR,
+            $row . '_error_type' => Config::CONTACTS_ERROR_TYPE_BATCH,
+        ]);
+    }
+
+    /**
      * @param array<string, int|string|bool> $values
      *     value
      * @return void
      */
     public function save(array $values): void
     {
-        foreach ($values as $suffix => $value) {
-            $this->configWriter->save(
-                'yespo_cdp_contacts/sync/' . $suffix,
-                is_bool($value) ? ($value ? '1' : '0') : (string) $value,
-                ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
-                0
-            );
-        }
-        $this->cacheTypeList->cleanType('config');
-        $this->reinitableConfig->reinit();
+        $this->upsert($values);
     }
 
     /**
@@ -125,13 +104,32 @@ class DataSyncState
      */
     public function saveProgress(array $values): void
     {
+        $this->upsert($values);
+    }
+
+    /**
+     * @param array<string, int|string|bool> $values
+     * @return void
+     */
+    private function upsert(array $values): void
+    {
+        $rows = [];
         foreach ($values as $suffix => $value) {
-            $this->configWriter->save(
-                'yespo_cdp_contacts/sync/' . $suffix,
-                (string) $value,
-                ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
-                0
-            );
+            $rows[] = [
+                'scope'    => ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
+                'scope_id' => 0,
+                'path'     => 'yespo_cdp_contacts/sync/' . $suffix,
+                'value'    => is_bool($value) ? (string) (int) $value : (string) $value,
+            ];
         }
+        if ($rows === []) {
+            return;
+        }
+
+        $this->resourceConnection->getConnection()->insertOnDuplicate(
+            $this->resourceConnection->getTableName('core_config_data'),
+            $rows,
+            ['value']
+        );
     }
 }

@@ -13,13 +13,11 @@ use Magento\Framework\Setup\SchemaSetupInterface;
 use Magento\Framework\Setup\UninstallInterface;
 
 /**
- * Class Uninstall
- * @package Yespo\Cdp\Setup
+ * Removes the module data from the database on module uninstall.
  */
 class Uninstall implements UninstallInterface
 {
     /**
-     * Uninstall constructor.
      * @param DisconnectService $disconnectService
      */
     public function __construct(private readonly DisconnectService $disconnectService)
@@ -30,6 +28,7 @@ class Uninstall implements UninstallInterface
      * @param SchemaSetupInterface $setup
      * @param ModuleContextInterface $context
      * @return void
+     * @SuppressWarnings(PHPMD.UnusedFormalParameter)
      */
     public function uninstall(SchemaSetupInterface $setup, ModuleContextInterface $context): void
     {

@@ -11,8 +11,7 @@ use Magento\Eav\Model\Config as EavConfig;
 use Magento\Framework\Data\OptionSourceInterface;
 
 /**
- * Class ContactFieldMappingAttributes
- * @package Yespo\Cdp\Model\Config\Source
+ * Customer attributes available for contact field mapping.
  */
 class ContactFieldMappingAttributes implements OptionSourceInterface
 {

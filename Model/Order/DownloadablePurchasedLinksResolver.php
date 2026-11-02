@@ -13,8 +13,7 @@ use Magento\Framework\Exception\NoSuchEntityException;
 use Magento\Store\Model\StoreManagerInterface;
 
 /**
- * Class DownloadablePurchasedLinksResolver
- * @package Yespo\Cdp\Model\Order
+ * Loads the purchased download links of orders.
  */
 class DownloadablePurchasedLinksResolver
 {
@@ -22,12 +21,17 @@ class DownloadablePurchasedLinksResolver
 
     private const CACHE_CAP = 5000;
 
+    /**
+     * @var array<int, list<array{title: string, url: string}>>
+     */
     private array $linksByOrderItem = [];
 
+    /**
+     * @var array<int, true>
+     */
     private array $primedOrders = [];
 
     /**
-     * DownloadablePurchasedLinksResolver constructor.
      * @param ResourceConnection $resourceConnection
      * @param StoreManagerInterface $storeManager
      * @param Logger $logger
@@ -40,7 +44,7 @@ class DownloadablePurchasedLinksResolver
     }
 
     /**
-     * @param array $orderIds
+     * @param array<int|string> $orderIds
      * @param int $storeId
      * @return void
      * @throws NoSuchEntityException
@@ -109,6 +113,15 @@ class DownloadablePurchasedLinksResolver
                 ),
             ];
         }
+    }
+
+    /**
+     * @return void
+     */
+    public function reset(): void
+    {
+        $this->linksByOrderItem = [];
+        $this->primedOrders     = [];
     }
 
     /**

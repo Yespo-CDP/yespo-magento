@@ -7,6 +7,7 @@ declare(strict_types=1);
 
 namespace Yespo\Cdp\Model\Queue;
 
+use Yespo\Cdp\Logger\Logger;
 use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
 use Magento\Framework\App\ResourceConnection;
@@ -15,8 +16,7 @@ use Magento\Framework\Serialize\SerializerInterface;
 use Magento\Framework\Stdlib\DateTime\DateTime;
 
 /**
- * Class RetryQueue
- * @package Yespo\Cdp\Model\Queue
+ * Stores failed sync messages with their attempt count and next retry time.
  */
 class RetryQueue
 {
@@ -30,13 +30,13 @@ class RetryQueue
     private const DEFERRED_RETRY_MINUTES = 5;
 
     /**
-     * RetryQueue constructor.
      * @param ResourceConnection $resourceConnection
      * @param EncryptorInterface $encryptor
      * @param SerializerInterface $serializer
      * @param DateTime $dateTime
      * @param Config $config
      * @param MonitoringLogger $monitoringLogger
+     * @param Logger $logger
      */
     public function __construct(
         private readonly ResourceConnection $resourceConnection,
@@ -44,19 +44,25 @@ class RetryQueue
         private readonly SerializerInterface $serializer,
         private readonly DateTime $dateTime,
         private readonly Config $config,
-        private readonly MonitoringLogger $monitoringLogger
+        private readonly MonitoringLogger $monitoringLogger,
+        private readonly Logger $logger
     ) {
     }
 
     /**
      * @param string $topic
-     * @param array $payload
+     * @param array<string, mixed> $payload
      * @param string $profile
+     * @param int $minDelaySeconds
      * @return void
      */
-    public function createFirstFailure(string $topic, array $payload, string $profile = self::PROFILE_BULK): void
-    {
-        $this->insertRow($topic, $payload, 1, $this->delayForAttempt(1, $profile));
+    public function createFirstFailure(
+        string $topic,
+        array $payload,
+        string $profile = self::PROFILE_BULK,
+        int $minDelaySeconds = 0
+    ): void {
+        $this->insertRow($topic, $payload, 1, $this->delayMinutes(1, $profile, $minDelaySeconds));
     }
 
     /**
@@ -73,8 +79,9 @@ class RetryQueue
      * @param int $retryId
      * @param string $eventCode
      * @param string $errorMessage
-     * @param array $logContext
+     * @param array<string, mixed> $logContext
      * @param string $profile
+     * @param int $minDelaySeconds
      * @return bool
      */
     public function recordAttemptFailure(
@@ -82,7 +89,8 @@ class RetryQueue
         string $eventCode,
         string $errorMessage,
         array $logContext = [],
-        string $profile = self::PROFILE_BULK
+        string $profile = self::PROFILE_BULK,
+        int $minDelaySeconds = 0
     ): bool {
         $connection = $this->resourceConnection->getConnection();
         $table      = $this->resourceConnection->getTableName(self::TABLE);
@@ -90,7 +98,7 @@ class RetryQueue
         $attemptCountRaw = $connection->fetchOne(
             $connection->select()->from($table, ['attempt_count'])->where('retry_id = ?', $retryId)
         );
-        // @phpstan-ignore-next-line identical.alwaysFalse (AdapterInterface::fetchOne()'s docblock return type is wrong -- it returns false, not '', when no row matches)
+        // @phpstan-ignore-next-line identical.alwaysFalse
         if ($attemptCountRaw === false) {
             return true;
         }
@@ -107,7 +115,7 @@ class RetryQueue
             $table,
             [
                 'attempt_count'   => $nextAttempt,
-                'next_attempt_at' => $this->nextAttemptAt($this->delayForAttempt($nextAttempt, $profile)),
+                'next_attempt_at' => $this->nextAttemptAt($this->delayMinutes($nextAttempt, $profile, $minDelaySeconds)),
             ],
             ['retry_id = ?' => $retryId]
         );
@@ -158,9 +166,19 @@ class RetryQueue
         $rows   = $connection->fetchAll($select);
         $result = [];
         foreach ($rows as $row) {
-            $decrypted = $this->encryptor->decrypt((string) $row['payload']);
-            /** @var array<string, mixed> $payload */
-            $payload  = (array) $this->serializer->unserialize($decrypted);
+            try {
+                $decrypted = $this->encryptor->decrypt((string) $row['payload']);
+                /** @var array<string, mixed> $payload */
+                $payload = (array) $this->serializer->unserialize($decrypted);
+            } catch (\Throwable $e) {
+                $this->delete((int) $row['retry_id']);
+                $this->logger->error(sprintf(
+                    'Yespo CDP: retry row #%d could not be read and was dropped (was the encryption key changed?): %s',
+                    (int) $row['retry_id'],
+                    $e->getMessage()
+                ));
+                continue;
+            }
             $result[] = [
                 'retry_id' => (int) $row['retry_id'],
                 'topic'    => (string) $row['topic'],
@@ -182,6 +200,17 @@ class RetryQueue
             ['next_attempt_at' => $this->nextAttemptAt(self::REDELIVERY_LEASE_MINUTES)],
             ['retry_id = ?' => $retryId]
         );
+    }
+
+    /**
+     * @param int $attempt
+     * @param string $profile
+     * @param int $minDelaySeconds
+     * @return int
+     */
+    private function delayMinutes(int $attempt, string $profile, int $minDelaySeconds): int
+    {
+        return max($this->delayForAttempt($attempt, $profile), (int) ceil(max(0, $minDelaySeconds) / 60));
     }
 
     /**

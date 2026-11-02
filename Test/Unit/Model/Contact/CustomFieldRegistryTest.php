@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Yespo\Cdp\Test\Unit\Model\Contact;
 
 use Yespo\Cdp\Api\ApiClientInterface;
+use Yespo\Cdp\Exception\ApiException;
 use Yespo\Cdp\Model\Config as YespoConfig;
 use Yespo\Cdp\Model\Contact\CustomFieldRegistry;
 use Magento\Framework\App\CacheInterface;
@@ -229,5 +230,44 @@ class CustomFieldRegistryTest extends TestCase
 
         $this->assertCount(1, $result);
         $this->assertSame('Custom10 (list A)', $result[0]['name']);
+    }
+
+    /**
+     * @return void
+     */
+    public function testAFailedFetchIsNotKeptForTheLifetimeOfTheProcess(): void
+    {
+        $this->cache->method('load')->willReturn(false);
+        $this->scopeConfig->method('isSetFlag')->willReturn(true);
+        $calls = 0;
+        $this->apiClient->method('getAdditionalFields')->willReturnCallback(function () use (&$calls): array {
+            if (++$calls === 1) {
+                throw new ApiException('HTTP 503', true, 503);
+            }
+            return [['additionalFields' => [['id' => 7, 'name' => 'Birthday', 'description' => ['type' => 'date']]]]];
+        });
+
+        $this->assertSame([], $this->registry->getFields());
+        $this->assertSame([], $this->registry->getFields(), 'within the pause: no new API call');
+        $this->assertSame(1, $calls);
+
+        (new \ReflectionProperty(CustomFieldRegistry::class, 'retryAfter'))->setValue($this->registry, time() - 1);
+
+        $this->assertSame('date', $this->registry->getType(7));
+        $this->assertSame(2, $calls);
+    }
+
+    /**
+     * @return void
+     */
+    public function testAnEmptyFieldListIsKeptWithoutRefetching(): void
+    {
+        $this->cache->method('load')->willReturn(false);
+        $this->scopeConfig->method('isSetFlag')->willReturn(true);
+        $this->apiClient->expects($this->once())->method('getAdditionalFields')->willReturn([]);
+
+        $this->assertSame([], $this->registry->getFields());
+        $this->assertNull($this->registry->getType(7));
+        $this->assertSame([], $this->registry->getFields());
     }
 }

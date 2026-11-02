@@ -8,25 +8,33 @@ declare(strict_types=1);
 namespace Yespo\Cdp\Exception;
 
 /**
- * Class ApiException
- * @package Yespo\Cdp\Exception
+ * Yespo API request failure.
  */
 class ApiException extends \RuntimeException
 {
     /**
-     * ApiException constructor.
      * @param string $message
      * @param bool $retryable
      * @param int $code
      * @param \Throwable|null $previous
+     * @param int $retryAfter
      */
     public function __construct(
         string $message = '',
         private readonly bool $retryable = false,
         int $code = 0,
-        ?\Throwable $previous = null
+        ?\Throwable $previous = null,
+        private readonly int $retryAfter = 0
     ) {
         parent::__construct($message, $code, $previous);
+    }
+
+    /**
+     * @return int
+     */
+    public function getRetryAfter(): int
+    {
+        return $this->retryAfter;
     }
 
     /**

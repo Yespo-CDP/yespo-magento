@@ -10,7 +10,7 @@ namespace Yespo\Cdp\Controller\Adminhtml\Setup;
 use Magento\Framework\Exception\SessionException;
 use Yespo\Cdp\Exception\ApiException;
 use Yespo\Cdp\Logger\ThrowableFormatter;
-use Yespo\Cdp\Model\Api\ApiClient;
+use Yespo\Cdp\Api\ApiClientInterface;
 use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
@@ -19,28 +19,24 @@ use Yespo\Cdp\Model\WebsiteResolver;
 use Magento\Backend\App\Action;
 use Magento\Backend\App\Action\Context;
 use Magento\Framework\App\Action\HttpPostActionInterface;
-use Magento\Framework\App\Cache\TypeListInterface;
 use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Framework\App\Config\Storage\WriterInterface;
 use Magento\Framework\Controller\Result\Json;
 use Magento\Framework\Controller\Result\JsonFactory;
 
 /**
- * Class ConnectWebPush
- * @package Yespo\Cdp\Controller\Adminhtml\Setup
+ * Enables Web Push for the store domain.
  */
 class ConnectWebPush extends Action implements HttpPostActionInterface
 {
     public const ADMIN_RESOURCE = 'Yespo_Cdp::config_general';
 
     /**
-     * ConnectWebPush constructor.
      * @param Context $context
      * @param JsonFactory $resultJsonFactory
-     * @param ApiClient $apiClient
+     * @param ApiClientInterface $apiClient
      * @param Config $config
      * @param WriterInterface $configWriter
-     * @param TypeListInterface $cacheTypeList
      * @param WebsiteResolver $websiteResolver
      * @param ServiceWorkerWriter $serviceWorkerWriter
      * @param MonitoringLogger $monitoringLogger
@@ -48,10 +44,9 @@ class ConnectWebPush extends Action implements HttpPostActionInterface
     public function __construct(
         Context $context,
         private readonly JsonFactory $resultJsonFactory,
-        private readonly ApiClient $apiClient,
+        private readonly ApiClientInterface $apiClient,
         private readonly Config $config,
         private readonly WriterInterface $configWriter,
-        private readonly TypeListInterface $cacheTypeList,
         private readonly WebsiteResolver $websiteResolver,
         private readonly ServiceWorkerWriter $serviceWorkerWriter,
         private readonly MonitoringLogger $monitoringLogger
@@ -69,7 +64,7 @@ class ConnectWebPush extends Action implements HttpPostActionInterface
 
         $result = $this->resultJsonFactory->create();
 
-        $websiteId = $this->config->getConnectedWebsiteId();
+        $websiteId = $this->config->getConnectedWebsiteIdRaw();
         $domain    = $websiteId !== null ? $this->websiteResolver->getDomain($websiteId) : '';
         if ($websiteId === null || $domain === '') {
             $this->monitoringLogger->logError(
@@ -82,46 +77,97 @@ class ConnectWebPush extends Action implements HttpPostActionInterface
 
         $swFileName = $this->serviceWorkerWriter->fileName($websiteId);
 
-        $requestBody = [
+        $failure = $this->registerPushDomain($domain, [
             'domain'             => $domain,
             'serviceWorkerName'  => $swFileName,
             'serviceWorkerPath'  => '/',
             'serviceWorkerScope' => '/',
-        ];
-
-        if (!$this->config->isWebPushDomainCreated()) {
-            try {
-                $response = $this->apiClient->enableWebPushDomain($requestBody);
-                $errors = (array) ($response['errors'] ?? []);
-                if ($errors !== []) {
-                    throw new ApiException((string) ($errors[0]['message'] ?? 'Unknown'), false);
-                }
-                $this->configWriter->save('yespo_cdp/integration/webpush_domain_created', '1', ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
-                $this->cacheTypeList->cleanType('config');
-                $this->monitoringLogger->logInfo(
-                    EventCode::ADD_WEB_PUSH_DOMAIN_SUCCESS,
-                    $this->monitoringLogger->buildData([
-                        'domain'       => $domain,
-                        'requestBody'  => $requestBody,
-                        'responseBody' => $response,
-                        'statusCode'   => $this->apiClient->getLastStatusText(),
-                    ])
-                );
-            } catch (ApiException $e) {
-                $this->monitoringLogger->logError(
-                    EventCode::ADD_WEB_PUSH_DOMAIN_FAILED,
-                    $e->getMessage(),
-                    $this->monitoringLogger->buildData([
-                        'domain'       => $domain,
-                        'requestBody'  => $requestBody,
-                        'responseBody' => $this->apiClient->getLastResponseBodyDecoded(),
-                        'statusCode'   => $this->apiClient->getLastStatusText(),
-                    ])
-                );
-                return $result->setData($this->buildFailureResponse($e, 'Web Push domain registration failed.'));
-            }
+        ]);
+        if ($failure !== null) {
+            return $result->setData($failure);
         }
 
+        try {
+            $scriptData = $this->fetchScript($domain);
+        } catch (ApiException $e) {
+            return $result->setData($this->buildFailureResponse($e, 'Web Push domain registration failed.'));
+        }
+
+        $swContent  = (string) ($scriptData['serviceWorker'] ?? '');
+        $pageScript = (string) ($scriptData['script'] ?? '');
+        if ($swContent === '' || $pageScript === '') {
+            $this->monitoringLogger->logError(
+                EventCode::GET_WEB_PUSH_DOMAIN_FAILED,
+                'Web Push script response is missing script or serviceWorker.',
+                $this->monitoringLogger->buildData(['domain' => $domain])
+            );
+            return $result->setData(['success' => false, 'error' => (string) __('Web Push domain registration failed.')]);
+        }
+
+        $failure = $this->storeScript($websiteId, $domain, $swFileName, $swContent, $pageScript);
+        if ($failure !== null) {
+            return $result->setData($failure);
+        }
+
+        $this->_session->start();
+        $this->messageManager->addWarningMessage(
+            (string) __('Please flush the cache (System > Cache Management > Flush Magento Cache, or at least Full Page Cache) so previously cached storefront pages reflect this change.')
+        );
+
+        return $result->setData(['success' => true]);
+    }
+
+    /**
+     * @param string $domain
+     * @param array<string, string> $requestBody
+     * @return array<string, mixed>|null
+     */
+    private function registerPushDomain(string $domain, array $requestBody): ?array
+    {
+        if ($this->config->isWebPushDomainCreatedRaw()) {
+            return null;
+        }
+
+        try {
+            $response = $this->apiClient->enableWebPushDomain($requestBody);
+            $errors = (array) ($response['errors'] ?? []);
+            if ($errors !== []) {
+                throw new ApiException((string) ($errors[0]['message'] ?? 'Unknown'), false);
+            }
+            $this->configWriter->save('yespo_cdp/integration/webpush_domain_created', '1', ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
+                $this->monitoringLogger->logInfo(
+                EventCode::ADD_WEB_PUSH_DOMAIN_SUCCESS,
+                $this->monitoringLogger->buildData([
+                    'domain'       => $domain,
+                    'requestBody'  => $requestBody,
+                    'responseBody' => $response,
+                    'statusCode'   => $this->apiClient->getLastStatusText(),
+                ])
+            );
+        } catch (ApiException $e) {
+            $this->monitoringLogger->logError(
+                EventCode::ADD_WEB_PUSH_DOMAIN_FAILED,
+                $e->getMessage(),
+                $this->monitoringLogger->buildData([
+                    'domain'       => $domain,
+                    'requestBody'  => $requestBody,
+                    'responseBody' => $this->apiClient->getLastResponseBodyDecoded(),
+                    'statusCode'   => $this->apiClient->getLastStatusText(),
+                ])
+            );
+            return $this->buildFailureResponse($e, 'Web Push domain registration failed.');
+        }
+
+        return null;
+    }
+
+    /**
+     * @param string $domain
+     * @return array<string, mixed>
+     * @throws ApiException
+     */
+    private function fetchScript(string $domain): array
+    {
         try {
             $scriptData = $this->apiClient->getWebPushScript($domain);
             $this->monitoringLogger->logInfo(
@@ -142,21 +188,22 @@ class ConnectWebPush extends Action implements HttpPostActionInterface
                     'statusCode'   => $this->apiClient->getLastStatusText(),
                 ])
             );
-            return $result->setData($this->buildFailureResponse($e, 'Web Push domain registration failed.'));
+            throw $e;
         }
 
-        $swContent  = (string) ($scriptData['serviceWorker'] ?? '');
-        $pageScript = (string) ($scriptData['script'] ?? '');
+        return $scriptData;
+    }
 
-        if ($swContent === '' || $pageScript === '') {
-            $this->monitoringLogger->logError(
-                EventCode::GET_WEB_PUSH_DOMAIN_FAILED,
-                'Web Push script response is missing script or serviceWorker.',
-                $this->monitoringLogger->buildData(['domain' => $domain])
-            );
-            return $result->setData(['success' => false, 'error' => (string) __('Web Push domain registration failed.')]);
-        }
-
+    /**
+     * @param int $websiteId
+     * @param string $domain
+     * @param string $swFileName
+     * @param string $swContent
+     * @param string $pageScript
+     * @return array<string, mixed>|null
+     */
+    private function storeScript(int $websiteId, string $domain, string $swFileName, string $swContent, string $pageScript): ?array
+    {
         try {
             $this->serviceWorkerWriter->write($websiteId, $swContent);
             $this->monitoringLogger->logInfo(
@@ -169,15 +216,14 @@ class ConnectWebPush extends Action implements HttpPostActionInterface
                 ThrowableFormatter::describe($e),
                 $this->monitoringLogger->buildData(['domain' => $domain, 'path' => '/' . $swFileName])
             );
-            return $result->setData(['success' => false, 'error' => (string) __('Failed to write service worker file.')]);
+            return ['success' => false, 'error' => (string) __('Failed to write service worker file.')];
         }
 
         try {
             $this->configWriter->save('yespo_cdp/integration/webpush_page_script', $pageScript, ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
             $this->configWriter->save('yespo_cdp/integration/webpush_sw_content', $swContent, ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
             $this->configWriter->save('yespo_cdp/integration/webpush_domain_registered', '1', ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
-            $this->cacheTypeList->cleanType('config');
-            $this->monitoringLogger->logInfo(
+                $this->monitoringLogger->logInfo(
                 EventCode::INSERT_WEB_PUSH_SCRIPT_SUCCESS,
                 $this->monitoringLogger->buildData(['domain' => $domain])
             );
@@ -187,18 +233,10 @@ class ConnectWebPush extends Action implements HttpPostActionInterface
                 ThrowableFormatter::describe($e),
                 $this->monitoringLogger->buildData(['domain' => $domain])
             );
-            return $result->setData(['success' => false, 'error' => (string) __('Failed to save web push script.')]);
+            return ['success' => false, 'error' => (string) __('Failed to save web push script.')];
         }
 
-        $this->_session->start();
-        $this->messageManager->addWarningMessage(
-            (string) __('Please flush the cache (System > Cache Management > Flush Magento Cache, or at least Full Page Cache) so previously cached storefront pages reflect this change.')
-        );
-
-        return $result->setData([
-            'success' => true,
-            'note'    => 'Domain registered. Go to Yespo > Settings > Web Push > Activate to start collecting tokens.',
-        ]);
+        return null;
     }
 
     /**

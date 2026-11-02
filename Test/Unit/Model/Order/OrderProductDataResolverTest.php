@@ -51,7 +51,6 @@ class OrderProductDataResolverTest extends TestCase
         $this->resourceConnection->method('getConnection')->willReturn($this->connection);
         $this->resourceConnection->method('getTableName')->willReturnArgument(0);
 
-        // Empty media collection unless a test overrides it.
         $this->productCollectionFactory->method('create')->willReturn($this->makeProductCollection([]));
 
         $store = $this->getMockBuilder(Store::class)->disableOriginalConstructor()->getMock();
@@ -249,5 +248,63 @@ class OrderProductDataResolverTest extends TestCase
 
         $this->resolver->prime([789], 1);
         $this->resolver->prime([789], 1);
+    }
+
+    /**
+     * @return void
+     */
+    public function testResetMakesTheNextPrimeQueryTheProductsAgain(): void
+    {
+        $this->connection->expects($this->exactly(2))->method('fetchAll')->willReturn([]);
+        $this->categoryCollectionFactory->method('create')->willReturn($this->makeCategoryCollection([]));
+
+        $this->resolver->prime([789], 1);
+        $this->resolver->reset();
+        $this->resolver->prime([789], 1);
+    }
+
+    /**
+     * @return void
+     */
+    public function testKeepsProductDataPerStoreView(): void
+    {
+        $productCollectionFactory = $this->createMock(ProductCollectionFactory::class);
+        $productCollectionFactory->expects($this->exactly(2))->method('create')->willReturnOnConsecutiveCalls(
+            $this->makeProductCollection([$this->makeProduct(10, 'watch.html', '', 'Smart watch')]),
+            $this->makeProductCollection([$this->makeProduct(10, 'godynnyk.html', '', 'Розумний годинник')])
+        );
+        $resolver = new OrderProductDataResolver(
+            $productCollectionFactory,
+            $this->categoryCollectionFactory,
+            $this->resourceConnection,
+            $this->storeManager,
+            $this->createMock(Logger::class)
+        );
+
+        $resolver->prime([10], 1);
+        $this->assertSame('https://shop.example.com/watch.html', $resolver->url(10));
+
+        $resolver->prime([10], 2);
+        $this->assertSame('https://shop.example.com/godynnyk.html', $resolver->url(10));
+        $this->assertSame('Розумний годинник', $resolver->shortDescription(10));
+
+        $resolver->prime([10], 1);
+        $this->assertSame('https://shop.example.com/watch.html', $resolver->url(10));
+        $this->assertSame('Smart watch', $resolver->shortDescription(10));
+    }
+
+    /**
+     * @return void
+     */
+    public function testLoadsCategoryNamesForTheOrdersStoreView(): void
+    {
+        $this->connection->method('fetchAll')->willReturn([['product_id' => '10', 'category_id' => '5']]);
+        $collection = $this->makeCategoryCollection([$this->makeCategory(5, 'Годинники', 3)]);
+        $collection->expects($this->once())->method('setStoreId')->with(2);
+        $this->categoryCollectionFactory->method('create')->willReturn($collection);
+
+        $this->resolver->prime([10], 2);
+
+        $this->assertSame('Годинники', $this->resolver->category(10));
     }
 }

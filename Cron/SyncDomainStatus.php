@@ -10,13 +10,11 @@ namespace Yespo\Cdp\Cron;
 use Yespo\Cdp\Model\Setup\DomainStatusSyncService;
 
 /**
- * Class SyncDomainStatus
- * @package Yespo\Cdp\Cron
+ * Cron job: syncs the site and Web Push domain status with Yespo.
  */
 class SyncDomainStatus
 {
     /**
-     * SyncDomainStatus constructor.
      * @param DomainStatusSyncService $domainStatusSyncService
      */
     public function __construct(

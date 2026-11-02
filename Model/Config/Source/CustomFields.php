@@ -12,8 +12,7 @@ use Magento\Config\Model\Config\CommentInterface;
 use Magento\Framework\Data\OptionSourceInterface;
 
 /**
- * Class CustomFields
- * @package Yespo\Cdp\Model\Config\Source
+ * Yespo contact custom fields available for the contact fields mapping.
  */
 class CustomFields implements OptionSourceInterface, CommentInterface
 {
@@ -42,10 +41,11 @@ class CustomFields implements OptionSourceInterface, CommentInterface
     }
 
     /**
-     * @param string $currentValue
+     * @param string $elementValue
      * @return string
+     * @SuppressWarnings(PHPMD.UnusedFormalParameter)
      */
-    public function getCommentText($currentValue): string
+    public function getCommentText($elementValue): string
     {
         return (string) __(
             'List loaded from Yespo (contact additional fields defined in your account). Enable the integration '

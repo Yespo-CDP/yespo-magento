@@ -1,0 +1,23 @@
+<?php
+/**
+ * Copyright © Yespo CDP. All rights reserved.
+ * @var \Yespo\Cdp\Block\Frontend\Tracking $block
+ *
+ * Rendered only when the search returned no results.
+ */
+if (!$block->isWebTrackingEnabled() || !$block->isSearchRequestTrackingEnabled()) {
+    return;
+}
+$query = $block->getSearchQuery();
+if ($query === '') {
+    return;
+}
+/** @var \Magento\CatalogSearch\Block\Result|null $resultBlock */
+$resultBlock = $block->getLayout()->getBlock('search.result');
+if ($resultBlock !== null && $resultBlock->getResultCount() > 0) {
+    return;
+}
+?>
+<script type="text/x-magento-init">
+<?= /* @noEscape */ $block->getTrackingInitJson('SearchRequest', ['query' => $query, 'isFound' => 0]) ?>
+</script>

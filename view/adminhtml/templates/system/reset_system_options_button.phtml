@@ -1,0 +1,22 @@
+<?php
+/**
+ * Copyright © Yespo CDP. All rights reserved.
+ * @var \Yespo\Cdp\Block\Adminhtml\Form\Field\ResetSystemOptionsButton $block
+ * @var \Magento\Framework\Escaper $escaper
+ */
+?>
+<div class="yespo-reset-options" id="yespo-reset-options"
+     data-reset-url="<?= $escaper->escapeHtmlAttr($block->getResetUrl()) ?>">
+    <button id="yespo-reset-options-btn" class="action-secondary" type="button">
+        <?= $escaper->escapeHtml(__('Reset to Defaults')) ?>
+    </button>
+    <span class="yespo-reset-options__status" id="yespo-reset-options-status"></span>
+</div>
+
+<script type="text/x-magento-init">
+{
+    "#yespo-reset-options": {
+        "Yespo_Cdp/js/reset-options": {}
+    }
+}
+</script>

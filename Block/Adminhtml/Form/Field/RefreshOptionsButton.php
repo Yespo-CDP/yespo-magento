@@ -11,8 +11,7 @@ use Magento\Config\Block\System\Config\Form\Field as BaseField;
 use Magento\Framework\Data\Form\Element\AbstractElement;
 
 /**
- * Class RefreshOptionsButton
- * @package Yespo\Cdp\Block\Adminhtml\Form\Field
+ * Button that reloads the Yespo groups and fields.
  */
 class RefreshOptionsButton extends BaseField
 {
@@ -27,6 +26,7 @@ class RefreshOptionsButton extends BaseField
     /**
      * @param AbstractElement $element
      * @return string
+     * @SuppressWarnings(PHPMD.UnusedFormalParameter)
      */
     protected function _getElementHtml(AbstractElement $element): string
     {

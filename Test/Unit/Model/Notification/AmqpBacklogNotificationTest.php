@@ -52,7 +52,7 @@ class AmqpBacklogNotificationTest extends TestCase
      */
     public function testIsDisplayedWhenQueueIsSet(): void
     {
-        $this->config->method('getAmqpBacklogDetectedQueue')->willReturn('yespo.order.sync');
+        $this->config->method('getAmqpBacklogDetectedQueueRaw')->willReturn('yespo.order.sync');
 
         $this->assertTrue($this->notification->isDisplayed());
     }
@@ -62,7 +62,7 @@ class AmqpBacklogNotificationTest extends TestCase
      */
     public function testNotDisplayedWhenNoQueueDetected(): void
     {
-        $this->config->method('getAmqpBacklogDetectedQueue')->willReturn('');
+        $this->config->method('getAmqpBacklogDetectedQueueRaw')->willReturn('');
 
         $this->assertFalse($this->notification->isDisplayed());
     }
@@ -72,7 +72,7 @@ class AmqpBacklogNotificationTest extends TestCase
      */
     public function testGetTextContainsQueueThresholdAndSettingsLink(): void
     {
-        $this->config->method('getAmqpBacklogDetectedQueue')->willReturn('yespo.order.sync');
+        $this->config->method('getAmqpBacklogDetectedQueueRaw')->willReturn('yespo.order.sync');
         $this->config->method('getQueueBacklogThreshold')->willReturn(500);
         $this->url->method('getUrl')->willReturn('http://example.com/admin/system_config/edit/section/yespo_cdp');
 

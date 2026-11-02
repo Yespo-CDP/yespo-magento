@@ -9,7 +9,7 @@ namespace Yespo\Cdp\Controller\Adminhtml\Setup;
 
 use Yespo\Cdp\Exception\ApiException;
 use Yespo\Cdp\Logger\ThrowableFormatter;
-use Yespo\Cdp\Model\Api\ApiClient;
+use Yespo\Cdp\Api\ApiClientInterface;
 use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
@@ -26,18 +26,16 @@ use Magento\Framework\Encryption\EncryptorInterface;
 use Magento\Store\Model\StoreManagerInterface;
 
 /**
- * Class SaveApiKey
- * @package Yespo\Cdp\Controller\Adminhtml\Setup
+ * Validates the Yespo API key against the account and saves it encrypted.
  */
 class SaveApiKey extends Action implements HttpPostActionInterface
 {
     public const ADMIN_RESOURCE = 'Yespo_Cdp::config_general';
 
     /**
-     * SaveApiKey constructor.
      * @param Context $context
      * @param JsonFactory $resultJsonFactory
-     * @param ApiClient $apiClient
+     * @param ApiClientInterface $apiClient
      * @param Config $config
      * @param WriterInterface $configWriter
      * @param TypeListInterface $cacheTypeList
@@ -49,7 +47,7 @@ class SaveApiKey extends Action implements HttpPostActionInterface
     public function __construct(
         Context $context,
         private readonly JsonFactory $resultJsonFactory,
-        private readonly ApiClient $apiClient,
+        private readonly ApiClientInterface $apiClient,
         private readonly Config $config,
         private readonly WriterInterface $configWriter,
         private readonly TypeListInterface $cacheTypeList,
@@ -78,7 +76,7 @@ class SaveApiKey extends Action implements HttpPostActionInterface
             return $result->setData(['success' => false, 'error' => (string) __('API key is required.')]);
         }
 
-        if ($this->config->getConnectedWebsiteId() !== null) {
+        if ($this->config->getConnectedWebsiteIdRaw() !== null) {
             $this->monitoringLogger->logError(
                 EventCode::ADD_API_KEY_FAILED,
                 'Already connected; a new key requires Disconnect first.',
@@ -128,6 +126,7 @@ class SaveApiKey extends Action implements HttpPostActionInterface
             );
             $this->configWriter->delete('yespo_cdp/integration/disabled_reason', ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
             $this->configWriter->delete('yespo_cdp_options/advanced/connection_failure_count', ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
+            $this->configWriter->delete('yespo_cdp_options/advanced/connection_failure_since', ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
             $this->cacheTypeList->cleanType('config');
 
             $this->monitoringLogger->logInfo(
@@ -186,6 +185,7 @@ class SaveApiKey extends Action implements HttpPostActionInterface
         $this->configWriter->delete('yespo_cdp/integration/connected_website_id', $scope, 0);
         $this->configWriter->delete('yespo_cdp/integration/disabled_reason', $scope, 0);
         $this->configWriter->delete('yespo_cdp_options/advanced/connection_failure_count', $scope, 0);
+        $this->configWriter->delete('yespo_cdp_options/advanced/connection_failure_since', $scope, 0);
         $this->reinitableConfig->reinit();
         $this->cacheTypeList->cleanType('config');
     }

@@ -1,8 +1,6 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
- * This module is developed for Magento® by Yespo.
- * Magento® is a trademark of Adobe Inc.
  */
 
 declare(strict_types=1);
@@ -96,7 +94,7 @@ class WriterTest extends TestCase
 
     public function testMatchWebsiteIdReturnsNullForUnrelatedPath(): void
     {
-        $this->assertNull($this->writer->matchWebsiteId('manifest.json'));
+        $this->assertNull($this->writer->matchWebsiteId('robots.txt'));
         $this->assertNull($this->writer->matchWebsiteId('push-yespo-sw.js'));
         $this->assertNull($this->writer->matchWebsiteId('push-yespo-sw-abc.js'));
     }

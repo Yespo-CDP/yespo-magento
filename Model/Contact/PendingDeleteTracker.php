@@ -10,15 +10,13 @@ namespace Yespo\Cdp\Model\Contact;
 use Magento\Framework\App\ResourceConnection;
 
 /**
- * Class PendingDeleteTracker
- * @package Yespo\Cdp\Model\Contact
+ * Stores customer deletions that could not be sent to Yespo yet.
  */
 class PendingDeleteTracker
 {
     private const TABLE = 'yespo_cdp_pending_delete';
 
     /**
-     * PendingDeleteTracker constructor.
      * @param ResourceConnection $resourceConnection
      */
     public function __construct(
@@ -53,7 +51,30 @@ class PendingDeleteTracker
             ['customer_id', 'erase', 'store_id']
         );
 
-        $rows   = $connection->fetchAll($select);
+        return $this->toRows($connection->fetchAll($select));
+    }
+
+    /**
+     * @param int $limit
+     * @return list<array{customer_id: int, erase: bool, store_id: int}>
+     */
+    public function getBatch(int $limit): array
+    {
+        $connection = $this->resourceConnection->getConnection();
+        $select     = $connection->select()
+            ->from($this->resourceConnection->getTableName(self::TABLE), ['customer_id', 'erase', 'store_id'])
+            ->order('customer_id ASC')
+            ->limit($limit);
+
+        return $this->toRows($connection->fetchAll($select));
+    }
+
+    /**
+     * @param array<int, array<string, mixed>> $rows
+     * @return list<array{customer_id: int, erase: bool, store_id: int}>
+     */
+    private function toRows(array $rows): array
+    {
         $result = [];
         foreach ($rows as $row) {
             $result[] = [

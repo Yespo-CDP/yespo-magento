@@ -7,41 +7,18 @@ declare(strict_types=1);
 
 namespace Yespo\Cdp\Test\Unit\Block\Adminhtml\Form\Field;
 
-use Yespo\Cdp\Block\Adminhtml\Form\Field\OrderStatusMapping;
+use Yespo\Cdp\Block\Adminhtml\Form\Field\MagentoOrderStatusColumn;
+use Yespo\Cdp\Block\Adminhtml\Form\Field\YespoOrderStatusColumn;
 use Yespo\Cdp\Model\Config;
 use Magento\Backend\Block\Template\Context;
 use Magento\Framework\App\ObjectManager;
 use Magento\Framework\Data\Form\Element\AbstractElement;
+use Magento\Framework\DataObject;
 use Magento\Framework\Escaper;
 use Magento\Framework\ObjectManagerInterface;
+use Magento\Framework\View\LayoutInterface;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
-
-/**
- * Test double that short-circuits the heavy FieldArray render so the lock logic in
- * {@see OrderStatusMapping::_getElementHtml()} can be exercised in isolation.
- */
-class TestableOrderStatusMapping extends OrderStatusMapping
-{
-    public string $stubHtml = '<div><table id="the-grid">rows</table></div>';
-
-    /**
-     * @return string
-     */
-    protected function _toHtml(): string
-    {
-        return $this->stubHtml;
-    }
-
-    /**
-     * @param AbstractElement $element
-     * @return string
-     */
-    public function renderElement(AbstractElement $element): string
-    {
-        return $this->_getElementHtml($element);
-    }
-}
 
 class OrderStatusMappingTest extends TestCase
 {
@@ -65,8 +42,18 @@ class OrderStatusMappingTest extends TestCase
         $escaper = $this->createMock(Escaper::class);
         $escaper->method('escapeHtml')->willReturnArgument(0);
 
+        $magentoRenderer = $this->createMock(MagentoOrderStatusColumn::class);
+        $magentoRenderer->method('calcOptionHash')->willReturnCallback(static fn (string $value): string => 'm-' . $value);
+        $yespoRenderer = $this->createMock(YespoOrderStatusColumn::class);
+        $yespoRenderer->method('calcOptionHash')->willReturnCallback(static fn (string $value): string => 'y-' . $value);
+        $layout = $this->createMock(LayoutInterface::class);
+        $layout->method('createBlock')->willReturnCallback(
+            static fn (string $type) => $type === MagentoOrderStatusColumn::class ? $magentoRenderer : $yespoRenderer
+        );
+
         $context = $this->getMockBuilder(Context::class)->disableOriginalConstructor()->getMock();
         $context->method('getEscaper')->willReturn($escaper);
+        $context->method('getLayout')->willReturn($layout);
 
         $this->config = $this->createMock(Config::class);
         $this->block  = new TestableOrderStatusMapping($context, $this->config);
@@ -87,8 +74,8 @@ class OrderStatusMappingTest extends TestCase
      */
     public function testGridIsRenderedUnchangedWhenSyncNeverStarted(): void
     {
-        $this->config->method('isDataSyncEnabled')->willReturn(false);
-        $this->config->method('wasDataSyncEverStarted')->willReturn(false);
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(false);
+        $this->config->method('wasDataSyncEverStartedRaw')->willReturn(false);
 
         $element = $this->makeElement();
         $element->expects($this->never())->method('setData')->with('disabled', true);
@@ -101,7 +88,7 @@ class OrderStatusMappingTest extends TestCase
      */
     public function testGridIsDisabledWithNoteWhileDataSyncIsEnabled(): void
     {
-        $this->config->method('isDataSyncEnabled')->willReturn(true);
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(true);
 
         $element = $this->makeElement();
         $element->expects($this->once())->method('setData')->with('disabled', true);
@@ -113,14 +100,12 @@ class OrderStatusMappingTest extends TestCase
     }
 
     /**
-     * The lock must survive a Disable Data sync: enabled is false but the import has run before.
-     *
      * @return void
      */
     public function testGridStaysLockedAfterSyncIsStoppedWhenItRanBefore(): void
     {
-        $this->config->method('isDataSyncEnabled')->willReturn(false);
-        $this->config->method('wasDataSyncEverStarted')->willReturn(true);
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(false);
+        $this->config->method('wasDataSyncEverStartedRaw')->willReturn(true);
 
         $element = $this->makeElement();
         $element->expects($this->once())->method('setData')->with('disabled', true);
@@ -128,5 +113,33 @@ class OrderStatusMappingTest extends TestCase
         $html = $this->block->renderElement($element);
 
         $this->assertStringContainsString('Locked because the historical import has been started', $html);
+    }
+
+    /**
+     * @return void
+     */
+    public function testGridHasAMagentoAndAYespoStatusColumn(): void
+    {
+        $this->block->prepareToRender();
+
+        $columns = $this->block->getColumns();
+        $this->assertSame(['magento_status', 'yespo_status'], array_keys($columns));
+        $this->assertInstanceOf(MagentoOrderStatusColumn::class, $columns['magento_status']['renderer']);
+        $this->assertInstanceOf(YespoOrderStatusColumn::class, $columns['yespo_status']['renderer']);
+    }
+
+    /**
+     * @return void
+     */
+    public function testSavedRowPreselectsBothStatuses(): void
+    {
+        $row = new DataObject(['magento_status' => 'complete', 'yespo_status' => 'DELIVERED']);
+
+        $this->block->prepareArrayRow($row);
+
+        $this->assertSame(
+            ['option_m-complete' => 'selected="selected"', 'option_y-DELIVERED' => 'selected="selected"'],
+            $row->getData('option_extra_attrs')
+        );
     }
 }

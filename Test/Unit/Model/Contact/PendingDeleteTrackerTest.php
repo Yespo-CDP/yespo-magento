@@ -75,6 +75,20 @@ class PendingDeleteTrackerTest extends TestCase
     /**
      * @return void
      */
+    public function testGetBatchReadsAtMostTheLimitInIdOrder(): void
+    {
+        $this->select->expects($this->once())->method('order')->with('customer_id ASC')->willReturnSelf();
+        $this->select->expects($this->once())->method('limit')->with(500)->willReturnSelf();
+        $this->connection->method('fetchAll')->with($this->select)->willReturn([
+            ['customer_id' => '5', 'erase' => '1', 'store_id' => '1'],
+        ]);
+
+        $this->assertSame([['customer_id' => 5, 'erase' => true, 'store_id' => 1]], $this->tracker->getBatch(500));
+    }
+
+    /**
+     * @return void
+     */
     public function testGetAllReturnsEmptyArrayWhenTableEmpty(): void
     {
         $this->connection->method('fetchAll')->willReturn([]);

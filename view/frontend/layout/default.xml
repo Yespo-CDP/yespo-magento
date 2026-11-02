@@ -9,9 +9,6 @@
             <block class="Yespo\Cdp\Block\Frontend\Tracking"
                    name="yespo.tracking.webpush"
                    template="Yespo_Cdp::tracking/webpush.phtml"/>
-            <block class="Yespo\Cdp\Block\Frontend\PwaManifestLink"
-                   name="yespo.pwa.manifest_link"
-                   template="Yespo_Cdp::tracking/manifest.phtml"/>
         </referenceBlock>
     </body>
 </page>

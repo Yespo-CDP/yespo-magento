@@ -8,15 +8,13 @@ declare(strict_types=1);
 namespace Yespo\Cdp\Model\Queue;
 
 /**
- * Class RetryContactSyncService
- * @package Yespo\Cdp\Model\Queue
+ * Republishes failed sync messages whose retry time has come.
  */
 class RetryContactSyncService
 {
     private const BATCH_LIMIT = 100;
 
     /**
-     * RetryContactSyncService constructor.
      * @param RetryQueue $retryQueue
      * @param Publisher $publisher
      */

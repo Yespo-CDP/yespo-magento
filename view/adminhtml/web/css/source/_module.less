@@ -116,12 +116,12 @@
 
     &--enabled {
         background: #e3f7e9;
-        color: #3ABC51;
+        color: #1e7a34;
     }
 
     &--disabled {
         background: #fdeceb;
-        color: #EC514D;
+        color: #b3261e;
     }
 }
 
@@ -187,6 +187,7 @@
 #yespo_cdp_integration.config {
     .label {
         width: 4%;
+        white-space: nowrap;
     }
 
     .value {
@@ -234,3 +235,6 @@
     }
 }
 
+tr:has(.esputnik-setup[data-connected="1"]) > td.label > label {
+    visibility: hidden;
+}

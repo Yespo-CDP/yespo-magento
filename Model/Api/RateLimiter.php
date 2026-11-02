@@ -8,8 +8,7 @@ declare(strict_types=1);
 namespace Yespo\Cdp\Model\Api;
 
 /**
- * Class RateLimiter
- * @package Yespo\Cdp\Model\Api
+ * Keeps requests under the per-second limit.
  */
 class RateLimiter
 {

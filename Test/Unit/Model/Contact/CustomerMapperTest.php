@@ -7,8 +7,10 @@ declare(strict_types=1);
 
 namespace Yespo\Cdp\Test\Unit\Model\Contact;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Contact\CustomerMapper;
+use Yespo\Cdp\Model\Contact\CustomerPhoneResolver;
 use Yespo\Cdp\Model\Contact\CustomFieldRegistry;
 use Yespo\Cdp\Model\PhoneNormalizer;
 use Magento\Customer\Model\Address;
@@ -59,7 +61,8 @@ class CustomerMapperTest extends TestCase
             $this->phoneNormalizer,
             $this->eventManager,
             $this->dateTime,
-            $this->customFieldRegistry
+            $this->customFieldRegistry,
+            new CustomerPhoneResolver($this->config)
         );
     }
 
@@ -74,7 +77,6 @@ class CustomerMapperTest extends TestCase
             'getPhoneAttributeCode'  => '',
             'getDefaultCallingCode'  => '',
             'isSyncAddressEnabled'   => false,
-            'getAddressType'         => Config::ADDRESS_TYPE_BILLING,
             'getContactFieldsMapping' => [],
         ];
         foreach (array_merge($defaults, $overrides) as $method => $value) {
@@ -172,6 +174,91 @@ class CustomerMapperTest extends TestCase
         $this->assertArrayNotHasKey('fields', $result);
     }
 
+    public function testAttributeCodesToSelectIncludeThePhoneAttributeAndMappedFieldsOfEveryStore(): void
+    {
+        $website = $this->getMockBuilder(\Magento\Store\Model\Website::class)->disableOriginalConstructor()->getMock();
+        $website->method('getStoreIds')->willReturn([1 => '1', 2 => '2']);
+        $this->storeManager->method('getWebsite')->with(1)->willReturn($website);
+
+        $this->config->method('isSyncPhoneEnabled')->willReturn(true);
+        $this->config->method('getPhoneAttributeCode')->willReturn('mobile_phone');
+        $this->config->method('getContactFieldsMapping')->willReturnCallback(
+            static fn (?int $storeId): array => $storeId === 1
+                ? ['gender' => 5, 'stale_attr' => 9]
+                : ['taxvat' => 6, 'gender' => 5]
+        );
+        $this->eavConfig->method('getAttribute')->willReturnCallback(function (string $entity, string $code) {
+            $attribute = $this->createMock(\Magento\Eav\Model\Entity\Attribute\AbstractAttribute::class);
+            $attribute->method('getId')->willReturn($code === 'stale_attr' ? null : 10);
+            return $attribute;
+        });
+
+        $this->assertSame(
+            ['firstname', 'lastname', 'email', 'mobile_phone', 'gender', 'taxvat'],
+            $this->mapper->getAttributeCodesToSelect(1)
+        );
+    }
+
+    public function testAttributeCodesToSelectLeaveOutThePhoneAttributeWhenPhoneSyncIsOff(): void
+    {
+        $this->storeManager->method('getWebsite')->willThrowException(new NoSuchEntityException(__('No such website.')));
+        $this->config->method('isSyncPhoneEnabled')->willReturn(false);
+        $this->config->method('getPhoneAttributeCode')->willReturn('mobile_phone');
+        $this->config->method('getContactFieldsMapping')->willReturn([]);
+        $attribute = $this->createMock(\Magento\Eav\Model\Entity\Attribute\AbstractAttribute::class);
+        $attribute->method('getId')->willReturn(10);
+        $this->eavConfig->method('getAttribute')->willReturn($attribute);
+
+        $this->assertSame(['firstname', 'lastname', 'email'], $this->mapper->getAttributeCodesToSelect(1));
+    }
+
+    public function testContactFieldsToUpdateAreTheBaseFieldsWhenPhoneAndAddressSyncAreOff(): void
+    {
+        $this->storeManager->method('getWebsite')->willThrowException(new NoSuchEntityException(__('No such website.')));
+        $this->config->method('isSyncPhoneEnabled')->willReturn(false);
+        $this->config->method('isSyncAddressEnabled')->willReturn(false);
+
+        $this->assertSame(
+            ['externalCustomerId', 'firstName', 'lastName', 'email', 'languageCode', 'timeZone'],
+            $this->mapper->getContactFieldsToUpdate(1)
+        );
+    }
+
+    /**
+     * @return void
+     */
+    public function testContactFieldsToUpdateAddPhoneAndAddressFieldsSyncedOnAnyStoreOfTheWebsite(): void
+    {
+        $website = $this->getMockBuilder(\Magento\Store\Model\Website::class)->disableOriginalConstructor()->getMock();
+        $website->method('getStoreIds')->willReturn([1 => '1', 2 => '2', 3 => '3']);
+        $this->storeManager->method('getWebsite')->with(1)->willReturn($website);
+        $this->config->method('isSyncPhoneEnabled')->willReturnCallback(static fn (?int $id): bool => $id !== 1);
+        $this->config->method('isSyncAddressEnabled')->willReturnCallback(static fn (?int $id): bool => $id === 1);
+
+        $mapper = new CustomerMapper(
+            $this->config,
+            $this->scopeConfig,
+            $this->storeManager,
+            $this->eavConfig,
+            $this->phoneNormalizer,
+            $this->eventManager,
+            $this->dateTime,
+            $this->customFieldRegistry,
+            new CustomerPhoneResolver($this->config),
+            ['marketId', 'email']
+        );
+
+        $fields = $mapper->getContactFieldsToUpdate(1);
+
+        $this->assertSame(
+            ['externalCustomerId', 'firstName', 'lastName', 'email', 'languageCode', 'timeZone',
+             'address', 'town', 'region', 'postcode', 'countryCode', 'sms', 'marketId'],
+            $fields
+        );
+        $this->assertNotContains('webpush', $fields);
+        $this->assertNotContains('mobilepush', $fields);
+    }
+
     public function testMapTruncatesFirstNameAndLastNameTo40Chars(): void
     {
         $this->configureConfig();
@@ -187,6 +274,90 @@ class CustomerMapperTest extends TestCase
         $this->assertSame(40, strlen($result['lastName']));
         $this->assertSame(str_repeat('A', 40), $result['firstName']);
         $this->assertSame(str_repeat('B', 40), $result['lastName']);
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: bool}>
+     */
+    public static function nameProvider(): array
+    {
+        return [
+            'only digits'                   => ['12345', false],
+            'digits and special characters' => ['123-45 (6)', false],
+            'only special characters'       => ['---', false],
+            'empty'                         => ['', false],
+            'letters and a digit'           => ['Anna2', true],
+            'one letter among digits'       => ['1a2', true],
+            'cyrillic with a digit'         => ['Оля2', true],
+        ];
+    }
+
+    /**
+     * @dataProvider nameProvider
+     */
+    #[DataProvider('nameProvider')]
+    public function testMapLeavesOutANameWithoutALetterAndKeepsTheContact(string $name, bool $sent): void
+    {
+        $this->configureConfig();
+        $this->configureLocale();
+        $this->configureWebsite(null);
+        $customer = $this->makeCustomer(5, ['firstname' => $name, 'lastname' => $name, 'email' => 'jane@example.com']);
+
+        $result = $this->mapper->map($customer);
+
+        $this->assertSame($sent, array_key_exists('firstName', $result));
+        $this->assertSame($sent, array_key_exists('lastName', $result));
+        if ($sent) {
+            $this->assertSame($name, $result['firstName']);
+        }
+        $this->assertSame('5', $result['externalCustomerId']);
+        $this->assertSame('jane@example.com', $result['email']);
+        $this->assertContains(['type' => 'email', 'value' => 'jane@example.com'], $result['channels']);
+    }
+
+    public function testMapLeavesOutOnlyTheNameThatHasNoLetter(): void
+    {
+        $this->configureConfig();
+        $this->configureLocale();
+        $this->configureWebsite(null);
+        $customer = $this->makeCustomer(5, ['firstname' => 'Anna', 'lastname' => '12345']);
+
+        $result = $this->mapper->map($customer);
+
+        $this->assertSame('Anna', $result['firstName']);
+        $this->assertArrayNotHasKey('lastName', $result);
+    }
+
+    public function testMapKeepsCyrillicNamesUpTo40CharactersIntact(): void
+    {
+        $this->configureConfig();
+        $this->configureLocale();
+        $this->configureWebsite(null);
+        $customer = $this->makeCustomer(5, ['firstname' => 'Олександра', 'lastname' => 'Іваненко-Петренківський']);
+
+        $result = $this->mapper->map($customer);
+
+        $this->assertSame('Олександра', $result['firstName']);
+        $this->assertSame('Іваненко-Петренківський', $result['lastName']);
+        json_encode($result, JSON_THROW_ON_ERROR);
+    }
+
+    public function testMapTruncatesLongCyrillicNamesTo40CharactersWithValidUtf8(): void
+    {
+        $this->configureConfig();
+        $this->configureLocale();
+        $this->configureWebsite(null);
+        $customer = $this->makeCustomer(5, [
+            'firstname' => str_repeat('Ї', 45),
+            'lastname'  => str_repeat('ж', 41) . 'Є',
+        ]);
+
+        $result = $this->mapper->map($customer);
+
+        $this->assertSame(str_repeat('Ї', 40), $result['firstName']);
+        $this->assertSame(str_repeat('ж', 40), $result['lastName']);
+        $this->assertTrue(mb_check_encoding($result['lastName'], 'UTF-8'));
+        json_encode($result, JSON_THROW_ON_ERROR);
     }
 
     public function testMapSetsPhoneViaAttributeWhenSyncPhoneEnabled(): void
@@ -356,13 +527,13 @@ class CustomerMapperTest extends TestCase
         $this->assertSame('0671112233', $result['phone']);
     }
 
-    public function testMapUsesShippingAddressWhenAddressTypeConfiguredAsShipping(): void
+    public function testMapFallsBackToTheDefaultShippingAddressWithoutABillingOne(): void
     {
-        $this->configureConfig(['isSyncAddressEnabled' => true, 'getAddressType' => Config::ADDRESS_TYPE_SHIPPING]);
+        $this->configureConfig(['isSyncAddressEnabled' => true]);
         $this->configureLocale();
         $this->configureWebsite(null);
         $customer = $this->makeCustomer(5);
-        $customer->expects($this->never())->method('getDefaultBillingAddress');
+        $customer->method('getDefaultBillingAddress')->willReturn(false);
         $customer->method('getDefaultShippingAddress')->willReturn($this->makeAddress([
             'street' => ['5 Shipping Rd'],
             'city'   => 'Odesa',
@@ -372,6 +543,20 @@ class CustomerMapperTest extends TestCase
 
         $this->assertSame('5 Shipping Rd', $result['address']['address']);
         $this->assertSame('Odesa', $result['address']['town']);
+    }
+
+    public function testMapPrefersTheDefaultBillingAddress(): void
+    {
+        $this->configureConfig(['isSyncAddressEnabled' => true]);
+        $this->configureLocale();
+        $this->configureWebsite(null);
+        $customer = $this->makeCustomer(5);
+        $customer->method('getDefaultBillingAddress')->willReturn($this->makeAddress(['street' => ['1 Billing St'], 'city' => 'Kyiv']));
+        $customer->expects($this->never())->method('getDefaultShippingAddress');
+
+        $result = $this->mapper->map($customer);
+
+        $this->assertSame('1 Billing St', $result['address']['address']);
     }
 
     public function testMapDerivesLanguageCodeFromBareTwoLetterLocale(): void
@@ -410,31 +595,6 @@ class CustomerMapperTest extends TestCase
         $this->assertSame('en', $result['languageCode']);
     }
 
-    // marketId is not sent to Yespo for now - restore these two tests together
-    // with the setData('marketId', ...) call in CustomerMapper::map().
-    // public function testMapResolvesMarketIdFromWebsiteCode(): void
-    // {
-    //     $this->configureConfig();
-    //     $this->configureLocale();
-    //     $this->configureWebsite('main_website');
-    //     $customer = $this->makeCustomer(5, ['website_id' => 1]);
-    //
-    //     $result = $this->mapper->map($customer);
-    //
-    //     $this->assertSame('main_website', $result['marketId']);
-    // }
-    //
-    // public function testMapFallsBackToRawWebsiteIdWhenWebsiteNotFound(): void
-    // {
-    //     $this->configureConfig();
-    //     $this->configureLocale();
-    //     $this->configureWebsite(null);
-    //     $customer = $this->makeCustomer(5, ['website_id' => 3]);
-    //
-    //     $result = $this->mapper->map($customer);
-    //
-    //     $this->assertSame('3', $result['marketId']);
-    // }
 
     public function testMapDispatchesContactMapAfterEventWithContactAndCustomer(): void
     {

@@ -17,19 +17,24 @@ use Magento\Framework\Serialize\SerializerInterface;
 use Psr\Log\LoggerInterface;
 
 /**
- * Class CustomFieldRegistry
- * @package Yespo\Cdp\Model\Contact
+ * Yespo contact custom field definitions, fetched from the API and cached.
  */
 class CustomFieldRegistry
 {
     private const CACHE_KEY        = 'yespo_cdp_custom_fields_registry';
     private const XML_PATH_ENABLED = 'yespo_cdp/integration/enabled';
 
+    /**
+     * Pause before refetching after a failure
+     */
+    private const RETRY_AFTER_FAILURE_SECONDS = 60;
+
     /** @var array<int, array{id: int, name: string, type: string}>|null */
     private ?array $fields = null;
 
+    private int $retryAfter = 0;
+
     /**
-     * CustomFieldRegistry constructor.
      * @param ApiClientInterface $apiClient
      * @param CacheInterface $cache
      * @param SerializerInterface $serializer
@@ -64,7 +69,17 @@ class CustomFieldRegistry
             return $this->fields;
         }
 
-        $this->fields = $this->fetchFields();
+        if ($this->retryAfter > time()) {
+            return [];
+        }
+
+        $fetched = $this->fetchFields();
+        if ($fetched === null) {
+            $this->retryAfter = time() + self::RETRY_AFTER_FAILURE_SECONDS;
+            return [];
+        }
+
+        $this->fields = $fetched;
         if ($this->fields !== []) {
             $this->cache->save(
                 (string) $this->serializer->serialize($this->fields),
@@ -93,9 +108,9 @@ class CustomFieldRegistry
     }
 
     /**
-     * @return array<int, array{id: int, name: string, type: string}>
+     * @return array<int, array{id: int, name: string, type: string}>|null
      */
-    private function fetchFields(): array
+    private function fetchFields(): ?array
     {
         if (!$this->scopeConfig->isSetFlag(self::XML_PATH_ENABLED)) {
             return [];
@@ -105,28 +120,39 @@ class CustomFieldRegistry
             $fieldLists = $this->apiClient->getAdditionalFields();
         } catch (\Throwable $e) {
             $this->logger->warning('Yespo CDP: failed to load custom fields: ' . ThrowableFormatter::describe($e));
-            return [];
+            return null;
         }
 
-        $fields  = [];
-        $seenIds = [];
+        $fields = [];
         foreach ($fieldLists as $list) {
             foreach ($this->extractFields($list) as $field) {
-                $id = isset($field['id']) ? (int) $field['id'] : 0;
-                if ($id <= 0 || isset($seenIds[$id])) {
-                    continue;
+                $normalized = $this->normalizeField($field);
+                if ($normalized !== null) {
+                    $fields[$normalized['id']] ??= $normalized;
                 }
-                $seenIds[$id] = true;
-                $description  = is_array($field['description'] ?? null) ? $field['description'] : [];
-                $fields[]     = [
-                    'id'   => $id,
-                    'name' => isset($field['name']) ? (string) $field['name'] : (string) $id,
-                    'type' => isset($description['type']) ? (string) $description['type'] : '',
-                ];
             }
         }
 
-        return $fields;
+        return array_values($fields);
+    }
+
+    /**
+     * @param array<string, mixed> $field
+     * @return array{id: int, name: string, type: string}|null
+     */
+    private function normalizeField(array $field): ?array
+    {
+        $id = isset($field['id']) ? (int) $field['id'] : 0;
+        if ($id <= 0) {
+            return null;
+        }
+        $description = is_array($field['description'] ?? null) ? $field['description'] : [];
+
+        return [
+            'id'   => $id,
+            'name' => isset($field['name']) ? (string) $field['name'] : (string) $id,
+            'type' => isset($description['type']) ? (string) $description['type'] : '',
+        ];
     }
 
     /**

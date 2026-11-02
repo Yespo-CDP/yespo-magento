@@ -1,19 +1,26 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
- * This module is developed for Magento® by Yespo.
- * Magento® is a trademark of Adobe Inc.
  */
 
 declare(strict_types=1);
 
 namespace Yespo\Cdp\Test\Unit\Block\Frontend;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use Yespo\Cdp\Block\Frontend\Tracking;
 use Yespo\Cdp\Model\Config;
+use Yespo\Cdp\Model\Tracking\ProductPageDataBuilder;
 use Yespo\Cdp\Model\WebsiteScopeValidator;
+use Magento\Catalog\Block\Product\View as ProductView;
+use Magento\Catalog\Model\Layer\Resolver as LayerResolver;
+use Magento\Catalog\Model\Product;
 use Magento\Cookie\Helper\Cookie as CookieHelper;
+use Magento\Framework\App\RequestInterface;
+use Magento\Framework\App\Http\Context as HttpContext;
+use Magento\Framework\Serialize\Serializer\JsonHexTag;
 use Magento\Framework\View\Element\Template\Context;
+use Magento\Framework\View\LayoutInterface;
 use Magento\Framework\View\Helper\SecureHtmlRenderer;
 use Magento\Store\Model\StoreManagerInterface;
 use Magento\Store\Model\Website;
@@ -27,6 +34,9 @@ class TrackingTest extends TestCase
     private StoreManagerInterface&MockObject $storeManager;
     private WebsiteScopeValidator&MockObject $websiteScopeValidator;
     private SecureHtmlRenderer&MockObject $secureRenderer;
+    private LayerResolver&MockObject $layerResolver;
+    private ProductPageDataBuilder&MockObject $productPageDataBuilder;
+    private HttpContext&MockObject $httpContext;
     private Tracking $block;
 
     protected function setUp(): void
@@ -37,16 +47,12 @@ class TrackingTest extends TestCase
         $this->storeManager   = $this->createMock(StoreManagerInterface::class);
         $this->websiteScopeValidator = $this->createMock(WebsiteScopeValidator::class);
         $this->websiteScopeValidator->method('isCurrentStoreAllowed')->willReturn(true);
-        $this->secureRenderer = $this->createMock(SecureHtmlRenderer::class);
+        $this->secureRenderer     = $this->createMock(SecureHtmlRenderer::class);
+        $this->layerResolver      = $this->getMockBuilder(LayerResolver::class)->disableOriginalConstructor()->getMock();
+        $this->productPageDataBuilder = $this->createMock(ProductPageDataBuilder::class);
+        $this->httpContext = $this->createMock(HttpContext::class);
 
-        $this->block = new Tracking(
-            $context,
-            $this->config,
-            $this->cookieHelper,
-            $this->storeManager,
-            $this->websiteScopeValidator,
-            $this->secureRenderer
-        );
+        $this->block = $this->makeBlock($context);
     }
 
     public function testIsCookieRestrictionModeEnabledDelegatesToHelper(): void
@@ -91,7 +97,6 @@ class TrackingTest extends TestCase
     private function callToHtml(Tracking $block): string
     {
         $method = new \ReflectionMethod($block, '_toHtml');
-        $method->setAccessible(true);
         return (string) $method->invoke($block);
     }
 
@@ -107,6 +112,10 @@ class TrackingTest extends TestCase
                 $this->storeManager,
                 $this->websiteScopeValidator,
                 $this->secureRenderer,
+                $this->layerResolver,
+                $this->productPageDataBuilder,
+                new JsonHexTag(),
+                $this->createMock(HttpContext::class),
             ])
             ->onlyMethods(['fetchView', 'getTemplateFile', 'getTemplate'])
             ->getMock();
@@ -123,14 +132,7 @@ class TrackingTest extends TestCase
         $this->websiteScopeValidator = $this->createMock(WebsiteScopeValidator::class);
         $this->websiteScopeValidator->method('isCurrentStoreAllowed')->willReturn(false);
 
-        $block = new Tracking(
-            $this->getMockBuilder(Context::class)->disableOriginalConstructor()->getMock(),
-            $this->config,
-            $this->cookieHelper,
-            $this->storeManager,
-            $this->websiteScopeValidator,
-            $this->secureRenderer
-        );
+        $block = $this->makeBlock($this->getMockBuilder(Context::class)->disableOriginalConstructor()->getMock());
 
         $this->assertSame('', $this->callToHtml($block));
     }
@@ -168,5 +170,283 @@ class TrackingTest extends TestCase
             '<script type="text/plain">loader();</script><script type="text/plain">es("pushOn");</script>',
             $this->block->getWebPushPageScript()
         );
+    }
+
+    public function testIsWebTrackingEnabledRequiresBothFlags(): void
+    {
+        $this->config->method('isEnabled')->willReturn(true);
+        $this->config->method('isWebTrackingEnabled')->willReturn(true);
+        $this->assertTrue($this->block->isWebTrackingEnabled());
+    }
+
+    public function testIsWebTrackingEnabledFalseWhenIntegrationDisabled(): void
+    {
+        $this->config->method('isEnabled')->willReturn(false);
+        $this->config->method('isWebTrackingEnabled')->willReturn(true);
+        $this->assertFalse($this->block->isWebTrackingEnabled());
+    }
+
+    public function testGetSiteIdDelegatesToConfig(): void
+    {
+        $this->config->method('getSiteId')->willReturn('4E75283');
+        $this->assertSame('4E75283', $this->block->getSiteId());
+    }
+
+    public function testGetCategoryNameReturnsEmptyOnException(): void
+    {
+        $this->layerResolver->method('get')->willThrowException(new \RuntimeException('no layer'));
+        $this->assertSame('', $this->block->getCategoryName());
+    }
+
+    public function testGetProductPageDataJsonEncodesBuilderOutputForCurrentProduct(): void
+    {
+        $product = $this->createMock(Product::class);
+        $product->method('getId')->willReturn(279);
+        $this->productPageDataBuilder->method('build')->with($product)
+            ->willReturn(['productKey' => '279', 'price' => '123.00', 'isInStock' => 1]);
+
+        $this->assertSame(
+            '{"productKey":"279","price":"123.00","isInStock":1}',
+            $this->makeBlockWithProductView($product)->getProductPageDataJson()
+        );
+    }
+
+    public function testGetProductPageDataJsonReturnsEmptyWithoutProductBlock(): void
+    {
+        $this->productPageDataBuilder->expects($this->never())->method('build');
+
+        $this->assertSame('', $this->makeBlockWithProductView(null)->getProductPageDataJson());
+    }
+
+    /**
+     * @return array<string, array{0: mixed, 1: string}>
+     */
+    public static function searchQueryProvider(): array
+    {
+        return [
+            'plain query'        => ['red shoes', 'red shoes'],
+            'surrounding spaces' => ['  red shoes  ', 'red shoes'],
+            'no query'           => ['', ''],
+            'array (q[]=x)'      => [['x'], ''],
+        ];
+    }
+
+    /**
+     * @param mixed $param
+     * @param string $expected
+     * @return void
+     * @dataProvider searchQueryProvider
+     */
+    #[DataProvider('searchQueryProvider')]
+    public function testGetSearchQueryReadsTheQParam(mixed $param, string $expected): void
+    {
+        $request = $this->createMock(RequestInterface::class);
+        $request->method('getParam')->with('q', '')->willReturn($param);
+        $context = $this->getMockBuilder(Context::class)->disableOriginalConstructor()->getMock();
+        $context->method('getRequest')->willReturn($request);
+
+        $this->assertSame($expected, $this->makeBlock($context)->getSearchQuery());
+    }
+
+    /**
+     * @param Context&MockObject $context
+     * @return Tracking
+     */
+    private function makeBlock(Context $context): Tracking
+    {
+        return new Tracking(
+            $context,
+            $this->config,
+            $this->cookieHelper,
+            $this->storeManager,
+            $this->websiteScopeValidator,
+            $this->secureRenderer,
+            $this->layerResolver,
+            $this->productPageDataBuilder,
+            new JsonHexTag(),
+            $this->httpContext
+        );
+    }
+
+    /**
+     * @param (Product&MockObject)|null $product
+     * @return Tracking
+     */
+    private function makeBlockWithProductView(?Product $product): Tracking
+    {
+        $productView = null;
+        if ($product !== null) {
+            $productView = $this->getMockBuilder(ProductView::class)->disableOriginalConstructor()->getMock();
+            $productView->method('getProduct')->willReturn($product);
+        }
+        $layout = $this->createMock(LayoutInterface::class);
+        $layout->method('getBlock')->with('product.info')->willReturn($productView ?? false);
+
+        $context = $this->getMockBuilder(Context::class)->disableOriginalConstructor()->getMock();
+        $context->method('getLayout')->willReturn($layout);
+
+        return $this->makeBlock($context);
+    }
+
+    /**
+     * @return void
+     */
+    public function testPerEventTrackingFlagsFollowTheConfig(): void
+    {
+        $this->config->method('isStatusCartTrackingEnabled')->willReturn(true);
+        $this->config->method('isCustomerDataTrackingEnabled')->willReturn(false);
+        $this->config->method('isCategoryPageTrackingEnabled')->willReturn(true);
+        $this->config->method('isSearchRequestTrackingEnabled')->willReturn(false);
+
+        $this->assertTrue($this->block->isStatusCartTrackingEnabled());
+        $this->assertFalse($this->block->isCustomerDataTrackingEnabled());
+        $this->assertTrue($this->block->isCategoryPageTrackingEnabled());
+        $this->assertFalse($this->block->isSearchRequestTrackingEnabled());
+    }
+
+    /**
+     * @return void
+     */
+    public function testPhoneSettingsCarryPhoneSyncAndTheDefaultCallingCode(): void
+    {
+        $this->config->method('isSyncPhoneEnabled')->willReturn(true);
+        $this->config->method('getDefaultCallingCode')->willReturn('380');
+
+        $this->assertSame(['syncPhone' => true, 'callingCode' => '380'], $this->block->getPhoneSettings());
+    }
+
+    public function testGetTrackingInitJsonWrapsEventSiteIdAndData(): void
+    {
+        $this->config->method('getSiteId')->willReturn('4E75283');
+
+        $json = $this->block->getTrackingInitJson('CategoryPage', ['categoryKey' => 'Shoes']);
+
+        $this->assertSame(
+            ['*' => ['Yespo_Cdp/js/tracking' => [
+                'event'  => 'CategoryPage',
+                'siteId' => '4E75283',
+                'data'   => ['categoryKey' => 'Shoes'],
+                'guest'  => true,
+            ]]],
+            json_decode($json, true, 512, JSON_THROW_ON_ERROR)
+        );
+    }
+
+    public function testGetTrackingInitJsonMarksLoggedInVisitorAsNotGuest(): void
+    {
+        $this->httpContext->method('getValue')->with('customer_logged_in')->willReturn(true);
+
+        $decoded = json_decode(
+            $this->block->getTrackingInitJson('CategoryPage', ['categoryKey' => 'Shoes']),
+            true,
+            512,
+            JSON_THROW_ON_ERROR
+        );
+
+        $this->assertFalse($decoded['*']['Yespo_Cdp/js/tracking']['guest']);
+    }
+
+    public function testGetTrackingInitJsonEncodesEmptyDataAsObject(): void
+    {
+        $this->config->method('getSiteId')->willReturn('4E75283');
+
+        $this->assertStringContainsString('"data":{}', $this->block->getTrackingInitJson('MainPage'));
+    }
+
+    public function testGetTrackingInitJsonHexEscapesMarkupInValues(): void
+    {
+        $this->config->method('getSiteId')->willReturn('site"</script><b>&');
+
+        $json = $this->block->getTrackingInitJson('SearchRequest', ['query' => '</script><script>alert(1)</script>']);
+
+        $this->assertStringNotContainsString('<', $json);
+        $this->assertStringNotContainsString('>', $json);
+        $decoded = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+        $this->assertSame('site"</script><b>&', $decoded['*']['Yespo_Cdp/js/tracking']['siteId']);
+        $this->assertSame(
+            '</script><script>alert(1)</script>',
+            $decoded['*']['Yespo_Cdp/js/tracking']['data']['query']
+        );
+    }
+
+    public function testGetProductPageInitJsonWrapsBuilderOutputAsProductPageEvent(): void
+    {
+        $this->config->method('getSiteId')->willReturn('4E75283');
+        $product = $this->createMock(Product::class);
+        $product->method('getId')->willReturn(279);
+        $this->productPageDataBuilder->method('build')->with($product)
+            ->willReturn(['productKey' => '279', 'price' => '123.00', 'isInStock' => 1]);
+
+        $decoded = json_decode(
+            $this->makeBlockWithProductView($product)->getProductPageInitJson(),
+            true,
+            512,
+            JSON_THROW_ON_ERROR
+        );
+
+        $this->assertSame(
+            ['event' => 'ProductPage', 'siteId' => '4E75283',
+             'data'  => ['productKey' => '279', 'price' => '123.00', 'isInStock' => 1],
+             'guest' => true],
+            $decoded['*']['Yespo_Cdp/js/tracking']
+        );
+    }
+
+    public function testGetProductPageInitJsonReturnsEmptyWithoutProduct(): void
+    {
+        $this->productPageDataBuilder->expects($this->never())->method('build');
+
+        $this->assertSame('', $this->makeBlockWithProductView(null)->getProductPageInitJson());
+    }
+
+    public function testGetProductPageInitJsonReturnsEmptyWhenBuilderThrows(): void
+    {
+        $product = $this->createMock(Product::class);
+        $product->method('getId')->willReturn(279);
+        $this->productPageDataBuilder->method('build')->willThrowException(new \RuntimeException('boom'));
+
+        $this->assertSame('', $this->makeBlockWithProductView($product)->getProductPageInitJson());
+    }
+
+    public function testGetCustomerDataInitJsonCarriesSiteIdAndPhoneSettings(): void
+    {
+        $this->config->method('getSiteId')->willReturn('4E75283');
+        $this->config->method('isSyncPhoneEnabled')->willReturn(true);
+        $this->config->method('getDefaultCallingCode')->willReturn('380');
+
+        $decoded = json_decode($this->block->getCustomerDataInitJson(), true, 512, JSON_THROW_ON_ERROR);
+
+        $this->assertSame(
+            ['siteId' => '4E75283', 'syncPhone' => true, 'callingCode' => '380'],
+            $decoded['*']['Yespo_Cdp/js/checkout/customer-data']
+        );
+    }
+
+    public function testGetAccountFormInitJsonCarriesSiteIdAndPhoneSettings(): void
+    {
+        $this->config->method('getSiteId')->willReturn('4E75283');
+        $this->config->method('isSyncPhoneEnabled')->willReturn(false);
+        $this->config->method('getDefaultCallingCode')->willReturn('380');
+
+        $decoded = json_decode($this->block->getAccountFormInitJson(), true, 512, JSON_THROW_ON_ERROR);
+
+        $this->assertSame(
+            ['siteId' => '4E75283', 'syncPhone' => false, 'callingCode' => '380'],
+            $decoded['*']['Yespo_Cdp/js/account/customer-data']
+        );
+        $this->assertArrayNotHasKey('Yespo_Cdp/js/checkout/customer-data', $decoded['*']);
+    }
+
+    public function testProductPageIsNotReportedForABundle(): void
+    {
+        $product = $this->createMock(Product::class);
+        $product->method('getId')->willReturn(255);
+        $product->method('getTypeId')->willReturn('bundle');
+        $this->productPageDataBuilder->expects($this->never())->method('build');
+
+        $block = $this->makeBlockWithProductView($product);
+
+        $this->assertSame('', $block->getProductPageDataJson());
+        $this->assertSame('', $block->getProductPageInitJson());
     }
 }

@@ -15,15 +15,11 @@ use Magento\Framework\App\RequestInterface;
 use Magento\Framework\App\RouterInterface;
 
 /**
- * Class Router
- * @package Yespo\Cdp\Controller\Frontend
+ * Routes the Web Push service worker.
  */
 class Router implements RouterInterface
 {
-    private const MANIFEST_PATH = 'manifest.json';
-
     /**
-     * Router constructor.
      * @param ActionFactory $actionFactory
      * @param ServiceWorkerWriter $serviceWorkerWriter
      */
@@ -44,10 +40,6 @@ class Router implements RouterInterface
         }
 
         $pathInfo = trim((string) $request->getPathInfo(), '/');
-
-        if ($pathInfo === self::MANIFEST_PATH) {
-            return $this->actionFactory->create(Manifest::class);
-        }
 
         $websiteId = $this->serviceWorkerWriter->matchWebsiteId($pathInfo);
         if ($websiteId !== null) {

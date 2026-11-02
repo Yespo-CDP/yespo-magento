@@ -14,22 +14,18 @@ use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
 use Yespo\Cdp\Model\WebsiteResolver;
-use Magento\Framework\App\Cache\TypeListInterface;
 use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Framework\App\Config\Storage\WriterInterface;
 
 /**
- * Class DomainStatusSyncService
- * @package Yespo\Cdp\Model\Setup
+ * Updates the local site and Web Push domain status from Yespo.
  */
 class DomainStatusSyncService
 {
     /**
-     * DomainStatusSyncService constructor.
      * @param ApiClientInterface $apiClient
      * @param Config $config
      * @param WriterInterface $configWriter
-     * @param TypeListInterface $cacheTypeList
      * @param MonitoringLogger $monitoringLogger
      * @param WebsiteResolver $websiteResolver
      * @param Logger $logger
@@ -38,7 +34,6 @@ class DomainStatusSyncService
         private readonly ApiClientInterface $apiClient,
         private readonly Config $config,
         private readonly WriterInterface $configWriter,
-        private readonly TypeListInterface $cacheTypeList,
         private readonly MonitoringLogger $monitoringLogger,
         private readonly WebsiteResolver $websiteResolver,
         private readonly Logger $logger
@@ -54,10 +49,10 @@ class DomainStatusSyncService
             return;
         }
 
-        $recoveringFromInvalidKey = !$this->config->isEnabled()
-            && $this->config->getDisabledReason() === Config::DISABLED_REASON_INVALID_KEY;
+        $recoveringFromInvalidKey = !$this->config->isEnabledRaw()
+            && $this->config->getDisabledReasonRaw() === Config::DISABLED_REASON_INVALID_KEY;
 
-        if (!$this->config->isEnabled() && !$recoveringFromInvalidKey) {
+        if (!$this->config->isEnabledRaw() && !$recoveringFromInvalidKey) {
             return;
         }
 
@@ -83,8 +78,8 @@ class DomainStatusSyncService
             $this->clearInvalidKeyState($domain);
         }
 
-        $wasDomainRegistered  = $this->config->isDomainRegistered();
-        $wasWebPushRegistered = $this->config->isWebPushDomainRegistered();
+        $wasDomainRegistered  = $this->config->isDomainRegisteredRaw();
+        $wasWebPushRegistered = $this->config->isWebPushDomainRegisteredRaw();
 
         try {
             $isDomainRegistered  = $this->syncDomainRegistration($domain, $wasDomainRegistered);
@@ -122,7 +117,6 @@ class DomainStatusSyncService
             ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
             0
         );
-        $this->cacheTypeList->cleanType('config');
 
         $this->logger->info(
             sprintf('Yespo CDP: API key valid again - integration re-enabled for %s.', $domain)
@@ -173,7 +167,7 @@ class DomainStatusSyncService
             $wasRegistered,
             'yespo_cdp/integration/domain_registered',
             'yespo_cdp_options/advanced/domain_registered_miss_count',
-            $this->config->getDomainRegisteredMissCount()
+            $this->config->getDomainRegisteredMissCountRaw()
         );
     }
 
@@ -197,7 +191,7 @@ class DomainStatusSyncService
             $wasRegistered,
             'yespo_cdp/integration/webpush_domain_registered',
             'yespo_cdp_options/advanced/webpush_domain_registered_miss_count',
-            $this->config->getWebPushDomainRegisteredMissCount()
+            $this->config->getWebPushDomainRegisteredMissCountRaw()
         );
     }
 
@@ -227,8 +221,7 @@ class DomainStatusSyncService
         $missCount = $currentMissCount + 1;
         if ($missCount < $this->config->getDomainStatusMissThreshold()) {
             $this->configWriter->save($missCountPath, (string) $missCount, ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
-            $this->cacheTypeList->cleanType('config');
-            return $wasRegistered;
+                return $wasRegistered;
         }
 
         if ($currentMissCount > 0) {
@@ -250,6 +243,5 @@ class DomainStatusSyncService
         } else {
             $this->configWriter->delete($path, ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
         }
-        $this->cacheTypeList->cleanType('config');
     }
 }

@@ -12,14 +12,12 @@ use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
 use Magento\Framework\Amqp\Config as AmqpConfig;
-use Magento\Framework\App\Cache\TypeListInterface;
 use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Framework\App\Config\Storage\WriterInterface;
 use Magento\Framework\MessageQueue\Publisher\ConfigInterface as PublisherConfigInterface;
 
 /**
- * Class AmqpQueueMonitor
- * @package Yespo\Cdp\Model\Queue
+ * Checks the AMQP queues for missing consumers and backlog.
  */
 class AmqpQueueMonitor
 {
@@ -30,23 +28,10 @@ class AmqpQueueMonitor
     private const XML_PATH_AMQP_BACKLOG_DETECTED_QUEUE = 'yespo_cdp_options/advanced/amqp_backlog_detected_queue';
 
     /**
-     * @var string[]
-     */
-    private const QUEUES = [
-        'yespo.contact.sync',
-        'yespo.contact.delete',
-        'yespo.contact.bulk_batch',
-        'yespo.order.sync',
-        'yespo.order.bulk_batch',
-    ];
-
-    /**
-     * AmqpQueueMonitor constructor.
      * @param AmqpConfig $amqpConfig
      * @param PublisherConfigInterface $publisherConfig
      * @param Config $config
      * @param WriterInterface $configWriter
-     * @param TypeListInterface $cacheTypeList
      * @param MonitoringLogger $monitoringLogger
      * @param Logger $logger
      */
@@ -55,7 +40,6 @@ class AmqpQueueMonitor
         private readonly PublisherConfigInterface $publisherConfig,
         private readonly Config $config,
         private readonly WriterInterface $configWriter,
-        private readonly TypeListInterface $cacheTypeList,
         private readonly MonitoringLogger $monitoringLogger,
         private readonly Logger $logger
     ) {
@@ -77,7 +61,7 @@ class AmqpQueueMonitor
     private function collectStats(): array
     {
         $result = [];
-        foreach (self::QUEUES as $queueName) {
+        foreach (Topics::ALL as $queueName) {
             if (!$this->isAmqpConnection($queueName)) {
                 continue;
             }
@@ -121,7 +105,9 @@ class AmqpQueueMonitor
                 $queueName,
                 $e->getMessage()
             ));
-            $this->amqpConfig->_resetState();
+            if (method_exists($this->amqpConfig, '_resetState')) {
+                $this->amqpConfig->_resetState();
+            }
             return null;
         }
     }
@@ -146,20 +132,20 @@ class AmqpQueueMonitor
             return;
         }
 
-        if ($this->config->getAmqpNoConsumerDetectedQueue() === $found) {
+        if ($this->config->getAmqpNoConsumerDetectedQueueRaw() === $found) {
             return;
         }
 
         $now = time();
-        if ($this->config->getAmqpNoConsumerSinceQueue() !== $found
-            || $this->config->getAmqpNoConsumerSince() <= 0
+        if ($this->config->getAmqpNoConsumerSinceQueueRaw() !== $found
+            || $this->config->getAmqpNoConsumerSinceRaw() <= 0
         ) {
             $this->saveNoConsumerCandidate($found, $now);
             return;
         }
 
         $thresholdSeconds = $this->config->getAmqpNoConsumerThresholdMinutes() * 60;
-        $idleSeconds       = $now - $this->config->getAmqpNoConsumerSince();
+        $idleSeconds       = $now - $this->config->getAmqpNoConsumerSinceRaw();
         if ($idleSeconds < $thresholdSeconds) {
             return;
         }
@@ -187,7 +173,6 @@ class AmqpQueueMonitor
             ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
             0
         );
-        $this->cacheTypeList->cleanType('config');
     }
 
     /**
@@ -195,7 +180,7 @@ class AmqpQueueMonitor
      */
     private function clearNoConsumerCandidate(): void
     {
-        if ($this->config->getAmqpNoConsumerSinceQueue() === '') {
+        if ($this->config->getAmqpNoConsumerSinceQueueRaw() === '') {
             return;
         }
         $this->configWriter->save(
@@ -210,7 +195,6 @@ class AmqpQueueMonitor
             ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
             0
         );
-        $this->cacheTypeList->cleanType('config');
     }
 
     /**
@@ -226,7 +210,6 @@ class AmqpQueueMonitor
             ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
             0
         );
-        $this->cacheTypeList->cleanType('config');
 
         $message = sprintf(
             'Yespo CDP: amqp queue "%s" has had 0 consumers for %d minute(s) -- nobody is listening, '
@@ -247,7 +230,7 @@ class AmqpQueueMonitor
      */
     private function clearNoConsumerIfNeeded(): void
     {
-        $previous = $this->config->getAmqpNoConsumerDetectedQueue();
+        $previous = $this->config->getAmqpNoConsumerDetectedQueueRaw();
         if ($previous === '') {
             return;
         }
@@ -257,7 +240,6 @@ class AmqpQueueMonitor
             ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
             0
         );
-        $this->cacheTypeList->cleanType('config');
 
         $this->logger->info(sprintf('Yespo CDP: amqp queue "%s" has a consumer again.', $previous));
         $this->monitoringLogger->logInfo(
@@ -292,7 +274,7 @@ class AmqpQueueMonitor
      */
     private function markBacklogDetected(string $queueName, int $depth, int $threshold): void
     {
-        if ($this->config->getAmqpBacklogDetectedQueue() === $queueName) {
+        if ($this->config->getAmqpBacklogDetectedQueueRaw() === $queueName) {
             return;
         }
 
@@ -302,7 +284,6 @@ class AmqpQueueMonitor
             ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
             0
         );
-        $this->cacheTypeList->cleanType('config');
 
         $message = sprintf(
             'Yespo CDP: amqp queue "%s" has %d ready message(s) (threshold %d) -- consumer may be '
@@ -324,7 +305,7 @@ class AmqpQueueMonitor
      */
     private function clearBacklogIfNeeded(): void
     {
-        $previous = $this->config->getAmqpBacklogDetectedQueue();
+        $previous = $this->config->getAmqpBacklogDetectedQueueRaw();
         if ($previous === '') {
             return;
         }
@@ -335,7 +316,6 @@ class AmqpQueueMonitor
             ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
             0
         );
-        $this->cacheTypeList->cleanType('config');
 
         $this->logger->info(sprintf('Yespo CDP: amqp queue backlog on "%s" cleared.', $previous));
         $this->monitoringLogger->logInfo(

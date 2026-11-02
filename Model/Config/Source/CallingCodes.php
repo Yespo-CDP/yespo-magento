@@ -11,19 +11,16 @@ use Magento\Directory\Model\ResourceModel\Country\CollectionFactory as CountryCo
 use Magento\Framework\Data\OptionSourceInterface;
 
 /**
- * Class CallingCodes
- * @package Yespo\Cdp\Model\Config\Source
+ * Country calling code options used to normalize phone numbers.
  */
 class CallingCodes implements OptionSourceInterface
 {
     /**
-     * ISO 3166-1 alpha-2 country code => ITU-T E.164 calling code (digits only, no leading plus).
-     * Countries sharing the North American Numbering Plan (+1) are listed individually since each
-     * has its own directory entry, but all resolve to the same calling code.
+     * ISO country code => calling code (digits)
      *
      * @var array<string, string>
      */
-    private const CALLING_CODES = [
+    public const CALLING_CODES = [
         'AD' => '376', 'AE' => '971', 'AF' => '93',  'AG' => '1',   'AI' => '1',
         'AL' => '355', 'AM' => '374', 'AO' => '244', 'AR' => '54',  'AS' => '1',
         'AT' => '43',  'AU' => '61',  'AW' => '297', 'AZ' => '994', 'BA' => '387',

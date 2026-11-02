@@ -10,15 +10,13 @@ namespace Yespo\Cdp\Model\Order;
 use Magento\Framework\App\ResourceConnection;
 
 /**
- * Class PendingOrderResyncTracker
- * @package Yespo\Cdp\Model\Order
+ * Stores orders to resend after the import.
  */
 class PendingOrderResyncTracker
 {
     private const TABLE = 'yespo_cdp_pending_order_resync';
 
     /**
-     * PendingOrderResyncTracker constructor.
      * @param ResourceConnection $resourceConnection
      */
     public function __construct(
@@ -47,6 +45,20 @@ class PendingOrderResyncTracker
     {
         $connection = $this->resourceConnection->getConnection();
         $select     = $connection->select()->from($this->resourceConnection->getTableName(self::TABLE), ['order_id']);
+        return array_map('intval', $connection->fetchCol($select));
+    }
+
+    /**
+     * @param int $limit
+     * @return int[]
+     */
+    public function getBatch(int $limit): array
+    {
+        $connection = $this->resourceConnection->getConnection();
+        $select     = $connection->select()
+            ->from($this->resourceConnection->getTableName(self::TABLE), ['order_id'])
+            ->order('order_id ASC')
+            ->limit($limit);
         return array_map('intval', $connection->fetchCol($select));
     }
 

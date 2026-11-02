@@ -62,6 +62,18 @@ class PendingOrderResyncTrackerTest extends TestCase
     /**
      * @return void
      */
+    public function testGetBatchReadsAtMostTheLimitInIdOrder(): void
+    {
+        $this->select->expects($this->once())->method('order')->with('order_id ASC')->willReturnSelf();
+        $this->select->expects($this->once())->method('limit')->with(500)->willReturnSelf();
+        $this->connection->method('fetchCol')->with($this->select)->willReturn(['5', '9']);
+
+        $this->assertSame([5, 9], $this->tracker->getBatch(500));
+    }
+
+    /**
+     * @return void
+     */
     public function testGetAllReturnsEmptyArrayWhenTableEmpty(): void
     {
         $this->connection->method('fetchCol')->willReturn([]);

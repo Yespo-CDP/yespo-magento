@@ -12,13 +12,11 @@ use Magento\Framework\Notification\MessageInterface;
 use Magento\Framework\UrlInterface;
 
 /**
- * Class QueueBacklogNotification
- * @package Yespo\Cdp\Model\Notification
+ * Admin notice shown when a Yespo database queue has a growing backlog.
  */
 class QueueBacklogNotification implements MessageInterface
 {
     /**
-     * QueueBacklogNotification constructor.
      * @param Config $config
      * @param UrlInterface $url
      */
@@ -41,7 +39,7 @@ class QueueBacklogNotification implements MessageInterface
      */
     public function isDisplayed(): bool
     {
-        return $this->config->getQueueBacklogDetectedQueue() !== '';
+        return $this->config->getQueueBacklogDetectedQueueRaw() !== '';
     }
 
     /**
@@ -56,7 +54,7 @@ class QueueBacklogNotification implements MessageInterface
             . '(<code>bin/magento queue:consumers:start &lt;name&gt;</code> / <code>cron_consumers_runner</code>) '
             . 'and consider adding more consumer workers. '
             . '<a href="%3">Go to Yespo CDP Settings</a>.',
-            $this->config->getQueueBacklogDetectedQueue(),
+            $this->config->getQueueBacklogDetectedQueueRaw(),
             $this->config->getQueueBacklogThreshold(),
             $url
         );

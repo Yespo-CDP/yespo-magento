@@ -38,14 +38,25 @@ define([], function () {
                     continue;
                 }
 
-                var message = (res && res.message) ? res.message : '';
-                if (step.optional && !(res && res.state)) {
-                    setState(step.id, 'skipped', message);
-                    return { ok: false, skipped: true };
-                }
-                setState(step.id, (res && res.state) ? res.state : 'error', message);
-                return { ok: false, skipped: false };
+                return finishFailedStep(step, res);
             }
+        }
+
+        /**
+         * @param {Step} step
+         * @param {(Object|undefined)} res
+         * @return {{ok: boolean, skipped: boolean}}
+         */
+        function finishFailedStep(step, res) {
+            var message = (res && res.message) ? res.message : '';
+            var state = res && res.state;
+
+            if (step.optional && !state) {
+                setState(step.id, 'skipped', message);
+                return { ok: false, skipped: true };
+            }
+            setState(step.id, state || 'error', message);
+            return { ok: false, skipped: false };
         }
 
         /**

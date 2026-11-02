@@ -14,8 +14,7 @@ use Monolog\Logger;
 use Monolog\LogRecord;
 
 /**
- * Class Handler
- * @package Yespo\Cdp\Logger
+ * Log handler for yespo_cdp.log.
  */
 class Handler extends BaseHandler
 {
@@ -28,7 +27,6 @@ class Handler extends BaseHandler
     protected $fileName = '/var/log/yespo_cdp.log';
 
     /**
-     * Handler constructor.
      * @param DriverInterface $filesystem
      * @param ScopeConfigInterface $scopeConfig
      * @param string|null $filePath
@@ -44,16 +42,21 @@ class Handler extends BaseHandler
     }
 
     /**
-     * @param LogRecord $record
+     * Untyped parameter: Monolog 1/2 pass an array, Monolog 3 passes LogRecord.
+     *
+     * @param array<string, mixed>|LogRecord $record
      * @return bool
      */
-    public function isHandling(LogRecord $record): bool
+    public function isHandling($record): bool
     {
+        // @phpstan-ignore-next-line
         if (!parent::isHandling($record)) {
             return false;
         }
 
-        if ($record->level->value === Logger::DEBUG) {
+        // @phpstan-ignore-next-line
+        $level = is_array($record) ? $record['level'] : $record->level->value;
+        if ($level === Logger::DEBUG) {
             return (bool) $this->scopeConfig->getValue(self::XML_PATH_DEBUG_ENABLED);
         }
 

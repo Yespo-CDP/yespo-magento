@@ -20,3 +20,14 @@ if ($siteScript === '') {
     }
 }
 </script>
+<?php if ($block->isWebTrackingEnabled()): ?>
+<script type="text/x-magento-init">
+{
+    "*": {
+        "Yespo_Cdp/js/tracking": {
+            "debugEnabled": <?= $block->isDebugEnabled() ? 'true' : 'false' ?>
+        }
+    }
+}
+</script>
+<?php endif; ?>

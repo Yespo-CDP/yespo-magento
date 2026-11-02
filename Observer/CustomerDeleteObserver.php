@@ -18,15 +18,13 @@ use Magento\Framework\Event\Observer;
 use Magento\Framework\Event\ObserverInterface;
 
 /**
- * Class CustomerDeleteObserver
- * @package Yespo\Cdp\Observer
+ * Queues the removal of the Yespo contact when a customer is deleted.
  */
 class CustomerDeleteObserver implements ObserverInterface
 {
     private const TOPIC = 'yespo.contact.delete';
 
     /**
-     * CustomerDeleteObserver constructor.
      * @param Config $config
      * @param Publisher $publisher
      * @param Logger $logger
@@ -66,7 +64,7 @@ class CustomerDeleteObserver implements ObserverInterface
                 return;
             }
 
-            $erase = $deleteMode !== Config::CONTACT_DELETE_MODE_MANUAL;
+            $erase = $deleteMode === Config::CONTACT_DELETE_MODE_GDPR;
 
             $storeId = $customerData instanceof Customer ? (int) $customerData->getStoreId() : 0;
 

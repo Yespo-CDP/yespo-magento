@@ -11,10 +11,15 @@ use Yespo\Cdp\Logger\Logger;
 use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Contact\PendingResyncTracker;
 use Yespo\Cdp\Model\Queue\Publisher;
+use Yespo\Cdp\Model\Tracking\CustomerDataBuilder;
+use Yespo\Cdp\Model\Tracking\IdentityResolver;
+use Yespo\Cdp\Model\Tracking\ScCookieReader;
+use Yespo\Cdp\Model\Tracking\StorefrontGuard;
 use Yespo\Cdp\Model\WebsiteScopeValidator;
 use Yespo\Cdp\Observer\CustomerUpdateObserver;
 use Magento\Customer\Model\Customer;
 use Magento\Framework\Event\Observer;
+use Magento\Framework\Stdlib\CookieManagerInterface;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
@@ -25,6 +30,9 @@ class CustomerUpdateObserverTest extends TestCase
     private Logger&MockObject $logger;
     private WebsiteScopeValidator&MockObject $websiteScopeValidator;
     private PendingResyncTracker&MockObject $pendingResyncTracker;
+    private CustomerDataBuilder&MockObject $customerDataBuilder;
+    private IdentityResolver&MockObject $identityResolver;
+    private CookieManagerInterface&MockObject $cookieManager;
     private CustomerUpdateObserver $observer;
 
     /**
@@ -32,18 +40,39 @@ class CustomerUpdateObserverTest extends TestCase
      */
     protected function setUp(): void
     {
+        (new \ReflectionProperty(CustomerUpdateObserver::class, 'queued'))->setValue(null, []);
+
         $this->config               = $this->createMock(Config::class);
         $this->publisher             = $this->createMock(Publisher::class);
         $this->logger                = $this->createMock(Logger::class);
         $this->websiteScopeValidator = $this->createMock(WebsiteScopeValidator::class);
         $this->pendingResyncTracker  = $this->createMock(PendingResyncTracker::class);
+        $this->customerDataBuilder   = $this->createMock(CustomerDataBuilder::class);
+        $this->identityResolver      = $this->createMock(IdentityResolver::class);
+        $this->cookieManager         = $this->createMock(CookieManagerInterface::class);
 
-        $this->observer = new CustomerUpdateObserver(
+        $this->observer = $this->makeCustomerUpdateObserver(true);
+    }
+
+    /**
+     * @param bool $isStorefront
+     * @return CustomerUpdateObserver
+     */
+    private function makeCustomerUpdateObserver(bool $isStorefront): CustomerUpdateObserver
+    {
+        $storefrontGuard = $this->createMock(StorefrontGuard::class);
+        $storefrontGuard->method('isCustomerSession')->willReturn($isStorefront);
+
+        return new CustomerUpdateObserver(
             $this->config,
             $this->publisher,
             $this->logger,
             $this->websiteScopeValidator,
-            $this->pendingResyncTracker
+            $this->pendingResyncTracker,
+            $this->customerDataBuilder,
+            $this->identityResolver,
+            new ScCookieReader($this->cookieManager),
+            $storefrontGuard
         );
     }
 
@@ -59,6 +88,7 @@ class CustomerUpdateObserverTest extends TestCase
         $customer->setId($id);
         $customer->setData('website_id', $websiteId);
         $customer->setData('store_id', $storeId);
+        $customer->setOrigData('firstname', 'Original');
         $customer->setData('firstname', 'Changed');
         return $customer;
     }
@@ -137,7 +167,7 @@ class CustomerUpdateObserverTest extends TestCase
         $this->config->method('isOrdersImportComplete')->willReturn(false);
         $this->websiteScopeValidator->method('isWebsiteAllowed')->willReturn(true);
         $this->publisher->expects($this->never())->method('publish');
-        $this->pendingResyncTracker->expects($this->once())->method('record')->with(107);
+        $this->pendingResyncTracker->expects($this->once())->method('record')->with(107, false);
 
         $this->observer->execute($this->makeObserver($this->makeCustomer(107)));
     }
@@ -186,6 +216,29 @@ class CustomerUpdateObserverTest extends TestCase
         $this->observer->execute($observer);
     }
 
+    /**
+     * @return void
+     */
+    public function testExecutePublishesAgainWhenTheSameCustomerChangesAgainInTheSameProcess(): void
+    {
+        $this->config->method('isEnabled')->willReturn(true);
+        $this->config->method('isDataSyncEnabled')->willReturn(true);
+        $this->config->method('isSyncOnUpdateEnabled')->willReturn(true);
+        $this->websiteScopeValidator->method('isWebsiteAllowed')->willReturn(true);
+
+        $this->publisher->expects($this->exactly(2))->method('publish')
+            ->with('yespo.contact.sync', ['customer_id' => 105, 'storeId' => 1]);
+
+        $customer = $this->makeCustomer(105);
+        $this->observer->execute($this->makeObserver($customer));
+
+        $customer->setOrigData('firstname', 'Changed');
+        $customer->setData('firstname', 'Changed again');
+        $this->observer->execute($this->makeObserver($customer));
+
+        $this->observer->execute($this->makeObserver($customer));
+    }
+
     public function testExecuteDoesNotPublishWhenNoWatchedFieldChanged(): void
     {
         $this->config->method('isEnabled')->willReturn(true);
@@ -213,6 +266,144 @@ class CustomerUpdateObserverTest extends TestCase
         $this->observer->execute($this->makeObserver($customer));
     }
 
+    public function testExecutePublishesWhenTheDefaultBillingAddressChangesFromAdmin(): void
+    {
+        $this->config->method('isEnabled')->willReturn(true);
+        $this->config->method('isDataSyncEnabled')->willReturn(true);
+        $this->config->method('isSyncOnUpdateEnabled')->willReturn(true);
+        $this->config->method('isSyncAddressEnabled')->willReturn(true);
+        $this->websiteScopeValidator->method('isWebsiteAllowed')->willReturn(true);
+
+        $customer = $this->makeUnchangedCustomer(5272);
+        $customer->setOrigData('default_billing', '38');
+        $customer->setData('default_billing', '39');
+
+        $this->publisher->expects($this->once())->method('publish')
+            ->with('yespo.contact.sync', ['customer_id' => 5272, 'storeId' => 1]);
+
+        $this->observer->execute($this->makeObserver($customer));
+    }
+
+    /**
+     * @return void
+     */
+    public function testExecuteRecordsTheClearRequestWhenTheDefaultAddressIsRemovedWhilePaused(): void
+    {
+        $this->config->method('isEnabled')->willReturn(true);
+        $this->config->method('isDataSyncEnabled')->willReturn(false);
+        $this->config->method('isOrdersImportComplete')->willReturn(false);
+        $this->config->method('isSyncOnUpdateEnabled')->willReturn(true);
+        $this->config->method('isSyncAddressEnabled')->willReturn(true);
+        $this->websiteScopeValidator->method('isWebsiteAllowed')->willReturn(true);
+
+        $customer = $this->makeUnchangedCustomer(5273);
+        $customer->setOrigData('default_billing', '38');
+        $customer->setData('default_billing', null);
+
+        $this->publisher->expects($this->never())->method('publish');
+        $this->pendingResyncTracker->expects($this->once())->method('record')->with(5273, true);
+
+        $this->observer->execute($this->makeObserver($customer));
+    }
+
+    public function testExecuteAsksToClearTheAddressWhenTheDefaultBillingAddressIsRemoved(): void
+    {
+        $this->config->method('isEnabled')->willReturn(true);
+        $this->config->method('isDataSyncEnabled')->willReturn(true);
+        $this->config->method('isSyncOnUpdateEnabled')->willReturn(true);
+        $this->config->method('isSyncAddressEnabled')->willReturn(true);
+        $this->websiteScopeValidator->method('isWebsiteAllowed')->willReturn(true);
+
+        $customer = $this->makeUnchangedCustomer(5272);
+        $customer->setOrigData('default_billing', '38');
+        $customer->setData('default_billing', null);
+
+        $this->publisher->expects($this->once())->method('publish')
+            ->with('yespo.contact.sync', ['customer_id' => 5272, 'storeId' => 1, 'reset_absent' => true]);
+
+        $this->observer->execute($this->makeObserver($customer));
+    }
+
+    /**
+     * @return void
+     */
+    public function testExecuteAsksToClearWhenNeitherDefaultAddressIsLeft(): void
+    {
+        $this->config->method('isEnabled')->willReturn(true);
+        $this->config->method('isDataSyncEnabled')->willReturn(true);
+        $this->config->method('isSyncOnUpdateEnabled')->willReturn(true);
+        $this->config->method('isSyncAddressEnabled')->willReturn(false);
+        $this->config->method('isSyncPhoneEnabled')->willReturn(true);
+        $this->config->method('getPhoneAttributeCode')->willReturn('');
+        $this->websiteScopeValidator->method('isWebsiteAllowed')->willReturn(true);
+
+        $customer = $this->makeUnchangedCustomer(5272);
+        $customer->setOrigData('default_billing', '38');
+        $customer->setData('default_billing', null);
+        $customer->setOrigData('default_shipping', '40');
+        $customer->setData('default_shipping', null);
+
+        $this->publisher->expects($this->once())->method('publish')
+            ->with('yespo.contact.sync', ['customer_id' => 5272, 'storeId' => 1, 'reset_absent' => true]);
+
+        $this->observer->execute($this->makeObserver($customer));
+    }
+
+    public function testExecuteDoesNotAskToClearWhileTheDefaultShippingAddressRemains(): void
+    {
+        $this->config->method('isEnabled')->willReturn(true);
+        $this->config->method('isDataSyncEnabled')->willReturn(true);
+        $this->config->method('isSyncOnUpdateEnabled')->willReturn(true);
+        $this->config->method('isSyncAddressEnabled')->willReturn(true);
+        $this->websiteScopeValidator->method('isWebsiteAllowed')->willReturn(true);
+
+        $customer = $this->makeUnchangedCustomer(5272);
+        $customer->setOrigData('default_billing', '38');
+        $customer->setData('default_billing', null);
+        $customer->setData('default_shipping', '40');
+
+        $this->publisher->expects($this->once())->method('publish')
+            ->with('yespo.contact.sync', ['customer_id' => 5272, 'storeId' => 1]);
+
+        $this->observer->execute($this->makeObserver($customer));
+    }
+
+    public function testExecuteDoesNotAskToClearWhileTheCustomerHasTheDefaultAddress(): void
+    {
+        $this->config->method('isEnabled')->willReturn(true);
+        $this->config->method('isDataSyncEnabled')->willReturn(true);
+        $this->config->method('isSyncOnUpdateEnabled')->willReturn(true);
+        $this->config->method('isSyncAddressEnabled')->willReturn(true);
+        $this->websiteScopeValidator->method('isWebsiteAllowed')->willReturn(true);
+
+        $customer = $this->makeCustomer(5272);
+        $customer->setOrigData('default_billing', '38');
+        $customer->setData('default_billing', '38');
+
+        $this->publisher->expects($this->once())->method('publish')
+            ->with('yespo.contact.sync', ['customer_id' => 5272, 'storeId' => 1]);
+
+        $this->observer->execute($this->makeObserver($customer));
+    }
+
+    public function testExecuteIgnoresADefaultAddressChangeWhenNoAddressDataIsSynced(): void
+    {
+        $this->config->method('isEnabled')->willReturn(true);
+        $this->config->method('isDataSyncEnabled')->willReturn(true);
+        $this->config->method('isSyncOnUpdateEnabled')->willReturn(true);
+        $this->config->method('isSyncAddressEnabled')->willReturn(false);
+        $this->config->method('isSyncPhoneEnabled')->willReturn(false);
+        $this->websiteScopeValidator->method('isWebsiteAllowed')->willReturn(true);
+
+        $customer = $this->makeUnchangedCustomer(5272);
+        $customer->setOrigData('default_billing', '38');
+        $customer->setData('default_billing', '39');
+
+        $this->publisher->expects($this->never())->method('publish');
+
+        $this->observer->execute($this->makeObserver($customer));
+    }
+
     public function testExecuteCatchesExceptionAndNeverRethrows(): void
     {
         $this->config->method('isEnabled')->willThrowException(new \RuntimeException('boom'));
@@ -221,5 +412,127 @@ class CustomerUpdateObserverTest extends TestCase
 
         $this->observer->execute($this->makeObserver($this->makeCustomer(106)));
         $this->assertTrue(true);
+    }
+
+    /**
+     * @return void
+     */
+    public function testExecutePublishesCustomerDataTrackingEventOnHappyPath(): void
+    {
+        $this->config->method('isEnabled')->willReturn(true);
+        $this->config->method('isDataSyncEnabled')->willReturn(true);
+        $this->config->method('isSyncOnUpdateEnabled')->willReturn(true);
+        $this->config->method('isWebTrackingEnabled')->willReturn(true);
+        $this->config->method('isCustomerDataTrackingEnabled')->willReturn(true);
+        $this->websiteScopeValidator->method('isWebsiteAllowed')->willReturn(true);
+        $customer = $this->makeCustomer(111);
+        $identity = ['externalCustomerId' => '111', 'user_phone' => '380501111111'];
+        $this->identityResolver->expects($this->once())->method('resolveForCustomer')
+            ->with($customer)->willReturn($identity);
+        $this->customerDataBuilder->expects($this->once())->method('build')
+            ->with($this->anything(), $identity)
+            ->willReturn(['GeneralInfo' => ['eventName' => 'CustomerData']]);
+
+        $published = [];
+        $this->publisher->method('publish')->willReturnCallback(
+            function (string $topic) use (&$published): void {
+                $published[] = $topic;
+            }
+        );
+
+        $this->observer->execute($this->makeObserver($customer));
+
+        $this->assertContains('yespo.event.publish', $published);
+        $this->assertContains('yespo.contact.sync', $published);
+    }
+
+    /**
+     * @return void
+     */
+    public function testExecuteStillTracksCustomerDataWhenSyncOnUpdateDisabled(): void
+    {
+        $this->config->method('isEnabled')->willReturn(true);
+        $this->config->method('isSyncOnUpdateEnabled')->willReturn(false);
+        $this->config->method('isWebTrackingEnabled')->willReturn(true);
+        $this->config->method('isCustomerDataTrackingEnabled')->willReturn(true);
+        $this->websiteScopeValidator->method('isWebsiteAllowed')->willReturn(true);
+        $this->customerDataBuilder->method('build')->willReturn(['GeneralInfo' => ['eventName' => 'CustomerData']]);
+
+        $this->publisher->expects($this->once())->method('publish')->with('yespo.event.publish', $this->anything());
+
+        $this->observer->execute($this->makeObserver($this->makeCustomer(112)));
+    }
+
+    /**
+     * @return void
+     */
+    public function testExecuteStillSyncsWhenTrackingBuilderThrows(): void
+    {
+        $this->config->method('isEnabled')->willReturn(true);
+        $this->config->method('isDataSyncEnabled')->willReturn(true);
+        $this->config->method('isSyncOnUpdateEnabled')->willReturn(true);
+        $this->config->method('isWebTrackingEnabled')->willReturn(true);
+        $this->config->method('isCustomerDataTrackingEnabled')->willReturn(true);
+        $this->websiteScopeValidator->method('isWebsiteAllowed')->willReturn(true);
+        $this->customerDataBuilder->method('build')->willThrowException(new \RuntimeException('boom'));
+
+        $this->publisher->expects($this->once())->method('publish')->with('yespo.contact.sync', $this->anything());
+
+        $this->observer->execute($this->makeObserver($this->makeCustomer(113)));
+    }
+
+    /**
+     * @return void
+     */
+    public function testExecuteSkipsCustomerDataForNewlyRegisteredCustomerButStillSyncs(): void
+    {
+        $this->enableTrackingAndSync();
+        $newCustomer = $this->makeUnchangedCustomer(120);
+        $newCustomer->setData('email', 'new@example.com');
+        $this->customerDataBuilder->expects($this->never())->method('build');
+
+        $published = [];
+        $this->publisher->method('publish')->willReturnCallback(
+            function (string $topic) use (&$published): void {
+                $published[] = $topic;
+            }
+        );
+
+        $this->observer->execute($this->makeObserver($newCustomer));
+
+        $this->assertSame(['yespo.contact.sync'], $published);
+    }
+
+    /**
+     * @return void
+     */
+    public function testExecuteSkipsCustomerDataOutsideStorefront(): void
+    {
+        $this->enableTrackingAndSync();
+        $this->customerDataBuilder->expects($this->never())->method('build');
+
+        $published = [];
+        $this->publisher->method('publish')->willReturnCallback(
+            function (string $topic) use (&$published): void {
+                $published[] = $topic;
+            }
+        );
+
+        $this->makeCustomerUpdateObserver(false)->execute($this->makeObserver($this->makeCustomer(121)));
+
+        $this->assertSame(['yespo.contact.sync'], $published);
+    }
+
+    /**
+     * @return void
+     */
+    private function enableTrackingAndSync(): void
+    {
+        $this->config->method('isEnabled')->willReturn(true);
+        $this->config->method('isDataSyncEnabled')->willReturn(true);
+        $this->config->method('isSyncOnUpdateEnabled')->willReturn(true);
+        $this->config->method('isWebTrackingEnabled')->willReturn(true);
+        $this->config->method('isCustomerDataTrackingEnabled')->willReturn(true);
+        $this->websiteScopeValidator->method('isWebsiteAllowed')->willReturn(true);
     }
 }

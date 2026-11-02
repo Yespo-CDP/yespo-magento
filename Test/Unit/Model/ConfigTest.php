@@ -1,14 +1,13 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
- * This module is developed for Magento® by Yespo.
- * Magento® is a trademark of Adobe Inc.
  */
 
 declare(strict_types=1);
 
 namespace Yespo\Cdp\Test\Unit\Model;
 
+use PHPUnit\Framework\Attributes\DataProvider;
 use Yespo\Cdp\Model\Config;
 use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Framework\App\ResourceConnection;
@@ -140,6 +139,24 @@ class ConfigTest extends TestCase
     {
         $this->scopeConfig->method('getValue')->willReturn('12345');
         $this->assertSame('12345', $this->config->getOrgId());
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetConnectionFailureSinceReturnsTheStoredTime(): void
+    {
+        $this->scopeConfig->method('getValue')->willReturn(' 2026-10-05 10:00:00 ');
+        $this->assertSame('2026-10-05 10:00:00', $this->config->getConnectionFailureSince());
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetHttpTimeoutWebPushReturnsConfiguredValue(): void
+    {
+        $this->scopeConfig->method('getValue')->willReturn('60');
+        $this->assertSame(60, $this->config->getHttpTimeoutWebPush());
     }
 
     /**
@@ -415,6 +432,42 @@ class ConfigTest extends TestCase
     /**
      * @return void
      */
+    public function testGetDefaultCallingCodeFallsBackToTheDefaultCountryWhenNotChosen(): void
+    {
+        $this->scopeConfig->method('getValue')->willReturnMap([
+            ['yespo_cdp_contacts/sync/default_calling_code', 'store', null, ''],
+            ['general/country/default', 'store', null, 'UA'],
+        ]);
+        $this->assertSame('380', $this->config->getDefaultCallingCode());
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetDefaultCallingCodeIsEmptyWhenTheCountryHasNoKnownCode(): void
+    {
+        $this->scopeConfig->method('getValue')->willReturnMap([
+            ['yespo_cdp_contacts/sync/default_calling_code', 'store', null, ''],
+            ['general/country/default', 'store', null, 'XX'],
+        ]);
+        $this->assertSame('', $this->config->getDefaultCallingCode());
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetDefaultCallingCodePrefersTheChosenCodeOverTheCountry(): void
+    {
+        $this->scopeConfig->method('getValue')->willReturnMap([
+            ['yespo_cdp_contacts/sync/default_calling_code', 'store', null, '48'],
+            ['general/country/default', 'store', null, 'UA'],
+        ]);
+        $this->assertSame('48', $this->config->getDefaultCallingCode());
+    }
+
+    /**
+     * @return void
+     */
     public function testIsSyncAddressEnabledReturnsTrueWhenFlagSet(): void
     {
         $this->scopeConfig->method('isSetFlag')->willReturn(true);
@@ -428,24 +481,6 @@ class ConfigTest extends TestCase
     {
         $this->scopeConfig->method('isSetFlag')->willReturn(false);
         $this->assertFalse($this->config->isSyncAddressEnabled());
-    }
-
-    /**
-     * @return void
-     */
-    public function testGetAddressTypeReturnsStoredValue(): void
-    {
-        $this->scopeConfig->method('getValue')->willReturn(Config::ADDRESS_TYPE_SHIPPING);
-        $this->assertSame(Config::ADDRESS_TYPE_SHIPPING, $this->config->getAddressType());
-    }
-
-    /**
-     * @return void
-     */
-    public function testGetAddressTypeDefaultsToBillingWhenUnset(): void
-    {
-        $this->scopeConfig->method('getValue')->willReturn('');
-        $this->assertSame(Config::ADDRESS_TYPE_BILLING, $this->config->getAddressType());
     }
 
     /**
@@ -478,9 +513,27 @@ class ConfigTest extends TestCase
     /**
      * @return void
      */
-    public function testGetContactDeleteModeDefaultsToGdprWhenUnset(): void
+    public function testGetContactDeleteModeDefaultsToManualWhenUnset(): void
     {
         $this->scopeConfig->method('getValue')->willReturn('');
+        $this->assertSame(Config::CONTACT_DELETE_MODE_MANUAL, $this->config->getContactDeleteMode());
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetContactDeleteModeTreatsAnUnknownValueAsManual(): void
+    {
+        $this->scopeConfig->method('getValue')->willReturn('3');
+        $this->assertSame(Config::CONTACT_DELETE_MODE_MANUAL, $this->config->getContactDeleteMode());
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetContactDeleteModeKeepsAnExplicitGdprChoice(): void
+    {
+        $this->scopeConfig->method('getValue')->willReturn(Config::CONTACT_DELETE_MODE_GDPR);
         $this->assertSame(Config::CONTACT_DELETE_MODE_GDPR, $this->config->getContactDeleteMode());
     }
 
@@ -766,6 +819,71 @@ class ConfigTest extends TestCase
     {
         $this->mockRawSyncValue('4');
         $this->assertSame(4, $this->config->getDataSyncRunId());
+    }
+
+    /**
+     * @return array<string, array{string, string, mixed}>
+     */
+    public static function adminStateReaders(): array
+    {
+        return [
+            'disabled reason'            => ['getDisabledReasonRaw', 'invalid_key', 'invalid_key'],
+            'connected website'          => ['getConnectedWebsiteIdRaw', '2', 2],
+            'no connected website'       => ['getConnectedWebsiteIdRaw', '', null],
+            'api key stored'             => ['isConnectedRaw', '0:3:abc', true],
+            'no api key'                 => ['isConnectedRaw', '', false],
+            'organisation'               => ['getOrganisationNameRaw', 'Acme', 'Acme'],
+            'domain registered'          => ['isDomainRegisteredRaw', '1', true],
+            'domain not registered'      => ['isDomainRegisteredRaw', '0', false],
+            'web push registered'        => ['isWebPushDomainRegisteredRaw', '1', true],
+            'web push created'           => ['isWebPushDomainCreatedRaw', '1', true],
+            'site script'                => ['getSiteScriptRaw', '<script></script>', '<script></script>'],
+            'web push page script'       => ['getWebPushPageScriptRaw', '<script>p</script>', '<script>p</script>'],
+            'service worker'             => ['getWebPushSwContentRaw', 'self.x', 'self.x'],
+            'data sync ever started'     => ['wasDataSyncEverStartedRaw', '1', true],
+            'backlog queue'              => ['getQueueBacklogDetectedQueueRaw', 'yespo.event.publish', 'yespo.event.publish'],
+            'amqp no consumer queue'     => ['getAmqpNoConsumerDetectedQueueRaw', 'q1', 'q1'],
+            'amqp backlog queue'         => ['getAmqpBacklogDetectedQueueRaw', 'q2', 'q2'],
+            'failure count'              => ['getConnectionFailureCountRaw', '3', 3],
+            'failure series start'       => ['getConnectionFailureSinceRaw', ' 2026-10-05 10:00:00 ', '2026-10-05 10:00:00'],
+        ];
+    }
+
+    /**
+     * What the admin shows is read straight from the database, never from the config cache
+     *
+     * @dataProvider adminStateReaders
+     * @param string $method
+     * @param string $stored
+     * @param mixed $expected
+     * @return void
+     */
+    #[DataProvider('adminStateReaders')]
+    public function testTheAdminStateIsReadStraightFromTheDatabase(string $method, string $stored, mixed $expected): void
+    {
+        $this->mockRawSyncValue($stored);
+        $this->scopeConfig->expects($this->never())->method('getValue');
+        $this->scopeConfig->expects($this->never())->method('isSetFlag');
+
+        $this->assertSame($expected, $this->config->{$method}());
+    }
+
+    /**
+     * @return void
+     */
+    public function testIsEnabledRawReadsTheFlagStraightFromTheDatabase(): void
+    {
+        $this->mockRawSyncValue('1');
+        $this->assertTrue($this->config->isEnabledRaw());
+    }
+
+    /**
+     * @return void
+     */
+    public function testIsEnabledRawIsFalseForAPausedIntegration(): void
+    {
+        $this->mockRawSyncValue('0');
+        $this->assertFalse($this->config->isEnabledRaw());
     }
 
     /**
@@ -1059,8 +1177,6 @@ class ConfigTest extends TestCase
      */
     public function testGetOrderStatusMappingReadsANativeArrayAsShippedByConfigXmlDefault(): void
     {
-        // etc/config.xml ships the default as nested XML, which scopeConfig returns as a native
-        // array (not a serialized string) -- must be handled without going through the serializer.
         $this->scopeConfig->method('getValue')->willReturn([
             'pending' => ['magento_status' => 'pending', 'yespo_status' => Config::ORDER_STATUS_INITIALIZED],
         ]);
@@ -1083,9 +1199,7 @@ class ConfigTest extends TestCase
 
         $mapping = $this->config->getOrderStatusMapping();
 
-        // Explicit admin row overrides the built-in default for the same Magento status...
         $this->assertSame(Config::ORDER_STATUS_DELIVERED, $mapping['processing']);
-        // ...while every other status not mentioned keeps its built-in default.
         $this->assertSame(Config::ORDER_STATUS_INITIALIZED, $mapping['pending']);
     }
 
@@ -1113,7 +1227,116 @@ class ConfigTest extends TestCase
 
         $mapping = $this->config->getOrderStatusMapping();
 
-        // Falls back to the built-in default since none of the malformed rows applied.
         $this->assertSame(Config::ORDER_STATUS_IN_PROGRESS, $mapping['processing']);
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetSiteIdReturnsStoredValue(): void
+    {
+        $this->scopeConfig->method('getValue')->willReturn('4E75283');
+        $this->assertSame('4E75283', $this->config->getSiteId());
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetTrackerUrlTrimsTrailingSlash(): void
+    {
+        $this->scopeConfig->method('getValue')->willReturn('https://tracker.yespo.io/api/v2/');
+        $this->assertSame('https://tracker.yespo.io/api/v2', $this->config->getTrackerUrl());
+    }
+
+    /**
+     * @return void
+     */
+    public function testIsWebTrackingEnabledReturnsTrueWhenFlagSet(): void
+    {
+        $this->scopeConfig->method('isSetFlag')->willReturn(true);
+        $this->assertTrue($this->config->isWebTrackingEnabled());
+    }
+
+    /**
+     * @return void
+     */
+    public function testIsWebTrackingEnabledReturnsFalseWhenFlagNotSet(): void
+    {
+        $this->scopeConfig->method('isSetFlag')->willReturn(false);
+        $this->assertFalse($this->config->isWebTrackingEnabled());
+    }
+
+    /**
+     * @return void
+     */
+    public function testIsCustomerDataTrackingEnabledReturnsTrueWhenFlagSet(): void
+    {
+        $this->scopeConfig->method('isSetFlag')->willReturn(true);
+        $this->assertTrue($this->config->isCustomerDataTrackingEnabled());
+    }
+
+    /**
+     * @return void
+     */
+    public function testIsStatusCartTrackingEnabledReturnsTrueWhenFlagSet(): void
+    {
+        $this->scopeConfig->method('isSetFlag')->willReturn(true);
+        $this->assertTrue($this->config->isStatusCartTrackingEnabled());
+    }
+
+    /**
+     * @return void
+     */
+    public function testIsPurchasedItemsTrackingEnabledReturnsTrueWhenFlagSet(): void
+    {
+        $this->scopeConfig->method('isSetFlag')->willReturn(true);
+        $this->assertTrue($this->config->isPurchasedItemsTrackingEnabled());
+    }
+
+    /**
+     * @return void
+     */
+    public function testIsCategoryPageTrackingEnabledReturnsTrueWhenFlagSet(): void
+    {
+        $this->scopeConfig->method('isSetFlag')->willReturn(true);
+        $this->assertTrue($this->config->isCategoryPageTrackingEnabled());
+    }
+
+    /**
+     * @return void
+     */
+    public function testIsSearchRequestTrackingEnabledReturnsFalseWhenFlagNotSet(): void
+    {
+        $this->scopeConfig->method('isSetFlag')->willReturn(false);
+        $this->assertFalse($this->config->isSearchRequestTrackingEnabled());
+    }
+
+    /**
+     * @return void
+     */
+    public function testIsAddToWishlistTrackingEnabledReturnsFalseWhenFlagNotSet(): void
+    {
+        $this->scopeConfig->method('isSetFlag')->willReturn(false);
+        $this->assertFalse($this->config->isAddToWishlistTrackingEnabled());
+    }
+
+    /**
+     * @return void
+     */
+    public function testRunBatchSizeKeepsTheValueTheImportStartedWith(): void
+    {
+        $this->mockRawSyncValue('500');
+        $this->assertSame(500, $this->config->getContactsRunBatchSize());
+        $this->assertTrue($this->config->isContactsRunBatchSizeStored());
+    }
+
+    /**
+     * @return void
+     */
+    public function testRunBatchSizeFallsBackToTheSettingWhenNothingIsStored(): void
+    {
+        $this->mockRawSyncValue(false);
+        $this->assertFalse($this->config->isOrdersRunBatchSizeStored());
+        $this->assertSame(1000, $this->config->getOrdersRunBatchSize());
     }
 }

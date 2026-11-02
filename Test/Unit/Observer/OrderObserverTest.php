@@ -33,6 +33,8 @@ class OrderObserverTest extends TestCase
      */
     protected function setUp(): void
     {
+        (new \ReflectionProperty(OrderObserver::class, 'queued'))->setValue(null, []);
+
         $this->config                    = $this->createMock(Config::class);
         $this->publisher                 = $this->createMock(Publisher::class);
         $this->websiteScopeValidator     = $this->createMock(WebsiteScopeValidator::class);
@@ -160,5 +162,43 @@ class OrderObserverTest extends TestCase
             ->with('yespo.order.sync', ['order_id' => 401, 'storeId' => 3]);
 
         $this->observer->execute($this->makeObserver($this->makeOrder(401)));
+    }
+
+    /**
+     * @return void
+     */
+    public function testSavingTheSameOrderStateAgainQueuesNothingNew(): void
+    {
+        $this->config->method('isEnabled')->willReturn(true);
+        $this->config->method('isDataSyncEnabled')->willReturn(true);
+        $this->websiteScopeValidator->method('isWebsiteAllowed')->willReturn(true);
+
+        $this->publisher->expects($this->once())->method('publish');
+
+        $order = $this->makeOrder(401);
+        $this->observer->execute($this->makeObserver($order));
+        $this->observer->execute($this->makeObserver($order));
+    }
+
+    /**
+     * @return void
+     */
+    public function testAChangedStatusQueuesAnotherMessage(): void
+    {
+        $this->config->method('isEnabled')->willReturn(true);
+        $this->config->method('isDataSyncEnabled')->willReturn(true);
+        $this->websiteScopeValidator->method('isWebsiteAllowed')->willReturn(true);
+
+        $this->publisher->expects($this->exactly(2))->method('publish');
+
+        $order = $this->makeOrder(401);
+        $order->method('getData')->willReturnOnConsecutiveCalls(
+            ...array_merge(
+                array_fill(0, 11, 'pending'),
+                array_fill(0, 11, 'processing')
+            )
+        );
+        $this->observer->execute($this->makeObserver($order));
+        $this->observer->execute($this->makeObserver($order));
     }
 }

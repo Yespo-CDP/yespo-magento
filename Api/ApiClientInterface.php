@@ -108,6 +108,21 @@ interface ApiClientInterface
     public function getGroups(): array;
 
     /**
+     * @param array<string, mixed> $payload
+     * @return array<string, mixed>
+     * @throws ApiException
+     */
+    public function sendTrackingEvent(array $payload): array;
+
+    /**
+     * @param string $url
+     * @param array<string, mixed> $body
+     * @return void
+     * @throws ApiException
+     */
+    public function postLog(string $url, array $body): void;
+
+    /**
      * @return string
      */
     public function getLastResponseBody(): string;
@@ -115,7 +130,7 @@ interface ApiClientInterface
     /**
      * @return array<string, mixed>|string
      */
-    public function getLastResponseBodyDecoded(): array|string;
+    public function getLastResponseBodyDecoded();
 
     /**
      * @return string

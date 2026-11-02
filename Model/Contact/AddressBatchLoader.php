@@ -12,13 +12,11 @@ use Magento\Customer\Model\Customer;
 use Magento\Customer\Model\ResourceModel\Address\CollectionFactory as AddressCollectionFactory;
 
 /**
- * Class AddressBatchLoader
- * @package Yespo\Cdp\Model\Contact
+ * Loads the default addresses of a batch of customers in one query.
  */
 class AddressBatchLoader
 {
     /**
-     * AddressBatchLoader constructor.
      * @param AddressCollectionFactory $addressCollectionFactory
      */
     public function __construct(
@@ -28,30 +26,37 @@ class AddressBatchLoader
 
     /**
      * @param iterable<Customer> $customers
-     * @param string $attributeCode
      * @return array<int, Address>
      */
-    public function loadDefaultAddress(iterable $customers, string $attributeCode): array
+    public function loadDefaultAddress(iterable $customers): array
     {
-        $addressIdToCustomerId = [];
+        $customerIdToAddressIds = [];
+        $addressIds = [];
         foreach ($customers as $customer) {
-            $addressId = (int) $customer->getData($attributeCode);
-            if ($addressId > 0) {
-                $addressIdToCustomerId[$addressId] = (int) $customer->getId();
-            }
+            $billingId  = (int) $customer->getData('default_billing');
+            $shippingId = (int) $customer->getData('default_shipping');
+            $customerIdToAddressIds[(int) $customer->getId()] = [$billingId, $shippingId];
+            $addressIds[] = $billingId;
+            $addressIds[] = $shippingId;
         }
-        if ($addressIdToCustomerId === []) {
+        $addressIds = array_values(array_unique(array_filter($addressIds, static fn (int $id): bool => $id > 0)));
+        if ($addressIds === []) {
             return [];
         }
 
         $addressCollection = $this->addressCollectionFactory->create();
-        $addressCollection->addFieldToFilter('entity_id', ['in' => array_keys($addressIdToCustomerId)]);
+        $addressCollection->addFieldToFilter('entity_id', ['in' => $addressIds]);
+
+        $byId = [];
+        foreach ($addressCollection as $address) {
+            /** @var Address $address */
+            $byId[(int) $address->getId()] = $address;
+        }
 
         $result = [];
-        foreach ($addressCollection as $address) {
-            $customerId = $addressIdToCustomerId[(int) $address->getId()] ?? null;
-            if ($customerId !== null) {
-                /** @var Address $address */
+        foreach ($customerIdToAddressIds as $customerId => [$billingId, $shippingId]) {
+            $address = $byId[$billingId] ?? $byId[$shippingId] ?? null;
+            if ($address !== null) {
                 $result[$customerId] = $address;
             }
         }

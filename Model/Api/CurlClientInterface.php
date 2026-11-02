@@ -8,27 +8,23 @@ declare(strict_types=1);
 namespace Yespo\Cdp\Model\Api;
 
 /**
- * interface CurlClientInterface
+ * HTTP transport for the Yespo requests.
  */
 interface CurlClientInterface
 {
     /**
-     * @param string $method GET|POST|PUT|DELETE
+     * @param string $method
      * @param string $uri
      * @param array<string, string> $headers
-     * @param array<int, mixed> $options
+     * @param array{timeout?: int, connect_timeout?: int} $options
      * @param string $body
-     * @return void
+     * @return HttpResponse
      */
-    public function request(string $method, string $uri, array $headers = [], array $options = [], string $body = ''): void;
-
-    /**
-     * @return string
-     */
-    public function getBody(): string;
-
-    /**
-     * @return int
-     */
-    public function getStatus(): int;
+    public function request(
+        string $method,
+        string $uri,
+        array $headers = [],
+        array $options = [],
+        string $body = ''
+    ): HttpResponse;
 }

@@ -9,19 +9,16 @@ namespace Yespo\Cdp\Test\Unit\Model\Contact;
 
 use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Contact\DataSyncState;
-use Magento\Framework\App\Cache\TypeListInterface;
-use Magento\Framework\App\Config\ReinitableConfigInterface;
 use Magento\Framework\App\Config\ScopeConfigInterface;
-use Magento\Framework\App\Config\Storage\WriterInterface;
+use Magento\Framework\App\ResourceConnection;
+use Magento\Framework\DB\Adapter\AdapterInterface;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
 class DataSyncStateTest extends TestCase
 {
     private Config&MockObject $config;
-    private WriterInterface&MockObject $configWriter;
-    private TypeListInterface&MockObject $cacheTypeList;
-    private ReinitableConfigInterface&MockObject $reinitableConfig;
+    private AdapterInterface&MockObject $connection;
     private DataSyncState $dataSyncState;
 
     /**
@@ -30,36 +27,35 @@ class DataSyncStateTest extends TestCase
     protected function setUp(): void
     {
         $this->config           = $this->createMock(Config::class);
-        $this->configWriter     = $this->createMock(WriterInterface::class);
-        $this->cacheTypeList    = $this->createMock(TypeListInterface::class);
-        $this->reinitableConfig = $this->createMock(ReinitableConfigInterface::class);
+        $this->connection       = $this->createMock(AdapterInterface::class);
+        $resource               = $this->createMock(ResourceConnection::class);
+        $resource->method('getConnection')->willReturn($this->connection);
+        $resource->method('getTableName')->willReturnArgument(0);
 
         $this->dataSyncState = new DataSyncState(
             $this->config,
-            $this->configWriter,
-            $this->cacheTypeList,
-            $this->reinitableConfig
+            $resource
         );
     }
 
     public function testGetSnapshotReadsAllFieldsFromConfig(): void
     {
-        $this->config->method('isDataSyncEnabled')->willReturn(true);
-        $this->config->method('getDataSyncState')->willReturn(Config::DATA_SYNC_STATE_LOADING);
-        $this->config->method('getContactsRowState')->willReturn(Config::DATA_SYNC_STATE_LOADING);
-        $this->config->method('getContactsTotal')->willReturn(100);
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(true);
+        $this->config->method('getDataSyncStateRaw')->willReturn(Config::DATA_SYNC_STATE_LOADING);
+        $this->config->method('getContactsRowStateRaw')->willReturn(Config::DATA_SYNC_STATE_LOADING);
+        $this->config->method('getContactsTotalRaw')->willReturn(100);
         $this->config->method('getContactsSynchronized')->willReturn(40);
         $this->config->method('getContactsSuccess')->willReturn(38);
         $this->config->method('getContactsFailed')->willReturn(2);
-        $this->config->method('isContactsImportComplete')->willReturn(false);
-        $this->config->method('getContactsErrorType')->willReturn(Config::CONTACTS_ERROR_TYPE_NONE);
-        $this->config->method('getOrdersRowState')->willReturn(Config::DATA_SYNC_STATE_DEFAULT);
-        $this->config->method('getOrdersTotal')->willReturn(0);
+        $this->config->method('isContactsImportCompleteRaw')->willReturn(false);
+        $this->config->method('getContactsErrorTypeRaw')->willReturn(Config::CONTACTS_ERROR_TYPE_NONE);
+        $this->config->method('getOrdersRowStateRaw')->willReturn(Config::DATA_SYNC_STATE_DEFAULT);
+        $this->config->method('getOrdersTotalRaw')->willReturn(0);
         $this->config->method('getOrdersSynchronized')->willReturn(0);
         $this->config->method('getOrdersSuccess')->willReturn(0);
         $this->config->method('getOrdersFailed')->willReturn(0);
-        $this->config->method('isOrdersImportComplete')->willReturn(false);
-        $this->config->method('getOrdersErrorType')->willReturn(Config::CONTACTS_ERROR_TYPE_NONE);
+        $this->config->method('isOrdersImportCompleteRaw')->willReturn(false);
+        $this->config->method('getOrdersErrorTypeRaw')->willReturn(Config::CONTACTS_ERROR_TYPE_NONE);
 
         $this->assertSame([
             'dataSyncEnabled'      => true,
@@ -120,18 +116,32 @@ class DataSyncStateTest extends TestCase
         ], $this->dataSyncState->getLiveSnapshot());
     }
 
-    public function testSaveWritesEachValueAtDefaultScopeAndFlushesConfigCacheOnce(): void
+    /**
+     * @param array<int, array<string, mixed>> $rows
+     * @return array<string, string>
+     */
+    private function byPath(array $rows): array
     {
-        $savedPaths = [];
-        $this->configWriter->expects($this->exactly(2))->method('save')->willReturnCallback(
-            function (string $path, string $value, string $scope, int $scopeId) use (&$savedPaths): void {
-                $this->assertSame(ScopeConfigInterface::SCOPE_TYPE_DEFAULT, $scope);
-                $this->assertSame(0, $scopeId);
-                $savedPaths[$path] = $value;
+        $out = [];
+        foreach ($rows as $row) {
+            $this->assertSame(ScopeConfigInterface::SCOPE_TYPE_DEFAULT, $row['scope']);
+            $this->assertSame(0, $row['scope_id']);
+            $out[(string) $row['path']] = (string) $row['value'];
+        }
+        return $out;
+    }
+
+    public function testSaveWritesAllValuesWithOneStatementAtDefaultScope(): void
+    {
+        $captured = [];
+        $this->connection->expects($this->once())->method('insertOnDuplicate')->willReturnCallback(
+            function (string $table, array $rows, array $update) use (&$captured): int {
+                $this->assertSame('core_config_data', $table);
+                $this->assertSame(['value'], $update);
+                $captured = $rows;
+                return 2;
             }
         );
-        $this->cacheTypeList->expects($this->once())->method('cleanType')->with('config');
-        $this->reinitableConfig->expects($this->once())->method('reinit');
 
         $this->dataSyncState->save([
             'data_sync_enabled' => true,
@@ -141,50 +151,56 @@ class DataSyncStateTest extends TestCase
         $this->assertSame([
             'yespo_cdp_contacts/sync/data_sync_enabled' => '1',
             'yespo_cdp_contacts/sync/contacts_total'    => '100',
-        ], $savedPaths);
+        ], $this->byPath($captured));
     }
 
     public function testStartNewRunBumpsRunIdAndPersistsIt(): void
     {
         $this->config->method('getDataSyncRunId')->willReturn(4);
-
-        $this->configWriter->expects($this->once())->method('save')
-            ->with('yespo_cdp_contacts/sync/data_sync_run_id', '5', ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
-        $this->cacheTypeList->expects($this->once())->method('cleanType')->with('config');
-        $this->reinitableConfig->expects($this->once())->method('reinit');
+        $captured = [];
+        $this->connection->expects($this->once())->method('insertOnDuplicate')->willReturnCallback(
+            function (string $table, array $rows) use (&$captured): int {
+                $captured = $rows;
+                return 1;
+            }
+        );
 
         $this->assertSame(5, $this->dataSyncState->startNewRun());
+        $this->assertSame(['yespo_cdp_contacts/sync/data_sync_run_id' => '5'], $this->byPath($captured));
     }
 
     public function testSaveConvertsFalseBooleanToZeroString(): void
     {
-        $this->configWriter->expects($this->once())->method('save')
-            ->with('yespo_cdp_contacts/sync/data_sync_enabled', '0', ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
-
-        $this->dataSyncState->save(['data_sync_enabled' => false]);
-    }
-
-    public function testSaveFlushesConfigCacheEvenWithEmptyValues(): void
-    {
-        $this->configWriter->expects($this->never())->method('save');
-        $this->cacheTypeList->expects($this->once())->method('cleanType')->with('config');
-        $this->reinitableConfig->expects($this->once())->method('reinit');
-
-        $this->dataSyncState->save([]);
-    }
-
-    public function testSaveProgressWritesEachValueWithoutFlushingConfigCache(): void
-    {
-        $savedPaths = [];
-        $this->configWriter->expects($this->exactly(2))->method('save')->willReturnCallback(
-            function (string $path, string $value, string $scope, int $scopeId) use (&$savedPaths): void {
-                $this->assertSame(ScopeConfigInterface::SCOPE_TYPE_DEFAULT, $scope);
-                $this->assertSame(0, $scopeId);
-                $savedPaths[$path] = $value;
+        $captured = [];
+        $this->connection->method('insertOnDuplicate')->willReturnCallback(
+            function (string $table, array $rows) use (&$captured): int {
+                $captured = $rows;
+                return 1;
             }
         );
-        $this->cacheTypeList->expects($this->never())->method('cleanType');
-        $this->reinitableConfig->expects($this->never())->method('reinit');
+
+        $this->dataSyncState->save(['data_sync_enabled' => false]);
+
+        $this->assertSame(['yespo_cdp_contacts/sync/data_sync_enabled' => '0'], $this->byPath($captured));
+    }
+
+    public function testSaveWithEmptyValuesDoesNotTouchTheDatabase(): void
+    {
+        $this->connection->expects($this->never())->method('insertOnDuplicate');
+
+        $this->dataSyncState->save([]);
+        $this->dataSyncState->saveProgress([]);
+    }
+
+    public function testSaveProgressWritesAllValuesWithOneStatement(): void
+    {
+        $captured = [];
+        $this->connection->expects($this->once())->method('insertOnDuplicate')->willReturnCallback(
+            function (string $table, array $rows) use (&$captured): int {
+                $captured = $rows;
+                return 2;
+            }
+        );
 
         $this->dataSyncState->saveProgress([
             'contacts_next_batch'   => '3',
@@ -194,6 +210,25 @@ class DataSyncStateTest extends TestCase
         $this->assertSame([
             'yespo_cdp_contacts/sync/contacts_next_batch'   => '3',
             'yespo_cdp_contacts/sync/contacts_synchronized' => '4001',
-        ], $savedPaths);
+        ], $this->byPath($captured));
+    }
+
+    public function testMarkRowFailedPutsTheRowIntoTheRetryableBatchErrorState(): void
+    {
+        $captured = [];
+        $this->connection->method('insertOnDuplicate')->willReturnCallback(
+            function (string $table, array $rows) use (&$captured): int {
+                $captured = $rows;
+                return 3;
+            }
+        );
+
+        $this->dataSyncState->markRowFailed('orders');
+
+        $this->assertSame([
+            'yespo_cdp_contacts/sync/orders_row_state'  => Config::DATA_SYNC_STATE_ERROR,
+            'yespo_cdp_contacts/sync/data_sync_state'   => Config::DATA_SYNC_STATE_ERROR,
+            'yespo_cdp_contacts/sync/orders_error_type' => Config::CONTACTS_ERROR_TYPE_BATCH,
+        ], $this->byPath($captured));
     }
 }

@@ -16,19 +16,16 @@ use Magento\Eav\Model\Entity\Attribute\AbstractAttribute;
 use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Framework\DataObject;
 use Magento\Framework\Event\ManagerInterface as EventManager;
-use Magento\Framework\Exception\NoSuchEntityException;
 use Magento\Framework\Stdlib\DateTime;
 use Magento\Store\Model\ScopeInterface;
 use Magento\Store\Model\StoreManagerInterface;
 
 /**
- * Class CustomerMapper
- * @package Yespo\Cdp\Model\Contact
+ * Maps a Magento customer to a Yespo contact.
  */
 class CustomerMapper
 {
     /**
-     * CustomerMapper constructor.
      * @param Config $config
      * @param ScopeConfigInterface $scopeConfig
      * @param StoreManagerInterface $storeManager
@@ -37,6 +34,8 @@ class CustomerMapper
      * @param EventManager $eventManager
      * @param DateTime $dateTime
      * @param CustomFieldRegistry $customFieldRegistry
+     * @param CustomerPhoneResolver $customerPhoneResolver
+     * @param string[] $additionalContactFields
      */
     public function __construct(
         private readonly Config $config,
@@ -46,7 +45,9 @@ class CustomerMapper
         private readonly PhoneNormalizer $phoneNormalizer,
         private readonly EventManager $eventManager,
         private readonly DateTime $dateTime,
-        private readonly CustomFieldRegistry $customFieldRegistry
+        private readonly CustomFieldRegistry $customFieldRegistry,
+        private readonly CustomerPhoneResolver $customerPhoneResolver,
+        private readonly array $additionalContactFields = []
     ) {
     }
 
@@ -63,8 +64,14 @@ class CustomerMapper
         $email = (string) $customer->getData('email');
 
         $contact->setData('externalCustomerId', (string) $customer->getId());
-        $contact->setData('firstName', substr((string) $customer->getData('firstname'), 0, 40));
-        $contact->setData('lastName', substr((string) $customer->getData('lastname'), 0, 40));
+        $firstName = $this->contactName((string) $customer->getData('firstname'));
+        if ($firstName !== null) {
+            $contact->setData('firstName', $firstName);
+        }
+        $lastName = $this->contactName((string) $customer->getData('lastname'));
+        if ($lastName !== null) {
+            $contact->setData('lastName', $lastName);
+        }
         $contact->setData('email', $email);
 
         $channels = [];
@@ -72,7 +79,6 @@ class CustomerMapper
             $channels[] = ['type' => 'email', 'value' => $email];
         }
 
-        $phone = '';
         if ($this->config->isSyncPhoneEnabled($storeId)) {
             $phone = $this->resolvePhone($customer, $defaultAddress);
             if ($phone !== '') {
@@ -83,7 +89,7 @@ class CustomerMapper
         $contact->setData('channels', $channels);
 
         if ($this->config->isSyncAddressEnabled($storeId)) {
-            $address = $defaultAddress ?? $this->resolveDefaultAddress($customer, $storeId);
+            $address = $defaultAddress ?? $this->customerPhoneResolver->defaultAddress($customer);
             if ($address !== null) {
                 $contact->setData('address', [
                     'address'     => implode(', ', (array) $address->getStreet()),
@@ -112,52 +118,101 @@ class CustomerMapper
     }
 
     /**
+     * @param string $name
+     * @return string|null
+     */
+    private function contactName(string $name): ?string
+    {
+        if (preg_match('/\p{L}/u', $name) !== 1) {
+            return null;
+        }
+
+        return mb_substr($name, 0, 40, 'UTF-8');
+    }
+
+    /**
+     * @param int $websiteId
+     * @return string[]
+     */
+    public function getAttributeCodesToSelect(int $websiteId): array
+    {
+        $codes = ['firstname', 'lastname', 'email'];
+        foreach ($this->getWebsiteStoreIds($websiteId) as $storeId) {
+            $phoneAttributeCode = $this->config->getPhoneAttributeCode($storeId);
+            if ($phoneAttributeCode !== '' && $this->config->isSyncPhoneEnabled($storeId)) {
+                $codes[] = $phoneAttributeCode;
+            }
+            foreach (array_keys($this->config->getContactFieldsMapping($storeId)) as $attributeCode) {
+                $codes[] = (string) $attributeCode;
+            }
+        }
+
+        return array_values(array_filter(
+            array_unique($codes),
+            fn (string $code): bool => $this->isCustomerAttribute($code)
+        ));
+    }
+
+    /**
+     * @param int $websiteId
+     * @return string[]
+     */
+    public function getContactFieldsToUpdate(int $websiteId): array
+    {
+        $fields = ['externalCustomerId', 'firstName', 'lastName', 'email', 'languageCode', 'timeZone'];
+        foreach ($this->getWebsiteStoreIds($websiteId) as $storeId) {
+            if ($this->config->isSyncPhoneEnabled($storeId)) {
+                $fields[] = 'sms';
+            }
+            if ($this->config->isSyncAddressEnabled($storeId)) {
+                array_push($fields, 'address', 'town', 'region', 'postcode', 'countryCode');
+            }
+        }
+
+        return array_values(array_unique(array_merge($fields, $this->additionalContactFields)));
+    }
+
+    /**
+     * @param int $websiteId
+     * @return array<int, int|null>
+     */
+    private function getWebsiteStoreIds(int $websiteId): array
+    {
+        try {
+            $website = $this->storeManager->getWebsite($websiteId);
+            /** @var \Magento\Store\Model\Website $website */
+            $storeIds = array_map('intval', array_values($website->getStoreIds()));
+        } catch (\Throwable) {
+            $storeIds = [];
+        }
+
+        return $storeIds !== [] ? $storeIds : [null];
+    }
+
+    /**
+     * @param string $code
+     * @return bool
+     */
+    private function isCustomerAttribute(string $code): bool
+    {
+        try {
+            $attribute = $this->eavConfig->getAttribute('customer', $code);
+            return $attribute !== false && (int) $attribute->getId() > 0;
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /**
      * @param Customer $customer
      * @param Address|null $defaultAddress
      * @return string
      */
     private function resolvePhone(Customer $customer, ?Address $defaultAddress = null): string
     {
-        $storeId  = (int) $customer->getStoreId();
-        $attrCode = $this->config->getPhoneAttributeCode($storeId);
-        if ($attrCode !== '') {
-            $phone = $this->resolvePhoneFromAttribute($customer, $attrCode);
-            if ($phone !== '') {
-                return $this->phoneNormalizer->normalize($phone, $this->config->getDefaultCallingCode($storeId));
-            }
-        }
-
-        $address = $defaultAddress ?? $this->resolveDefaultAddress($customer, $storeId);
-        $raw = '';
-        if ($address !== null) {
-            $raw = (string) $address->getData('telephone');
-        }
+        $storeId = (int) $customer->getStoreId();
+        $raw     = $this->customerPhoneResolver->resolveRaw($customer, $defaultAddress);
         return $raw !== '' ? $this->phoneNormalizer->normalize($raw, $this->config->getDefaultCallingCode($storeId)) : '';
-    }
-
-    /**
-     * @param Customer $customer
-     * @param int $storeId
-     * @return Address|null
-     */
-    // @phpstan-ignore-next-line return.unusedType (the docblock this method relies on is wrong, see above)
-    private function resolveDefaultAddress(Customer $customer, int $storeId): ?Address
-    {
-        $address = $this->config->getAddressType($storeId) === Config::ADDRESS_TYPE_SHIPPING
-            ? $customer->getDefaultShippingAddress()
-            : $customer->getDefaultBillingAddress();
-        // @phpstan-ignore-next-line ternary.elseUnreachable (the docblock this relies on is wrong, see above)
-        return $address !== false ? $address : null;
-    }
-
-    /**
-     * @param Customer $customer
-     * @param string $attributeCode
-     * @return string
-     */
-    private function resolvePhoneFromAttribute(Customer $customer, string $attributeCode): string
-    {
-        return (string) ($customer->getData($attributeCode) ?? '');
     }
 
     /**
@@ -273,21 +328,5 @@ class CustomerMapper
             ScopeInterface::SCOPE_STORE,
             $storeId
         );
-    }
-
-    /**
-     * @param Customer $customer
-     * @return string
-     * @throws \Magento\Framework\Exception\LocalizedException
-     */
-    // @phpstan-ignore-next-line
-    private function resolveMarketId(Customer $customer): string
-    {
-        try {
-            $website = $this->storeManager->getWebsite((int) $customer->getWebsiteId());
-            return $website->getCode();
-        } catch (NoSuchEntityException) {
-            return (string) $customer->getWebsiteId();
-        }
     }
 }

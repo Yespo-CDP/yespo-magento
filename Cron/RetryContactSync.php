@@ -10,13 +10,11 @@ namespace Yespo\Cdp\Cron;
 use Yespo\Cdp\Model\Queue\RetryContactSyncService;
 
 /**
- * Class RetryContactSync
- * @package Yespo\Cdp\Cron
+ * Cron job: retries failed contact and order sync messages that are due.
  */
 class RetryContactSync
 {
     /**
-     * RetryContactSync constructor.
      * @param RetryContactSyncService $retryContactSyncService
      */
     public function __construct(

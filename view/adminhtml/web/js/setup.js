@@ -8,6 +8,9 @@ define([
 
     return function (config, element) {
         var $el = $(element);
+
+        $('#save').hide();
+
         var urls = {
             apiKey:     $el.data('save-url'),
             domain:     $el.data('domain-url'),
@@ -70,7 +73,7 @@ define([
             var $msg = $step.find('.step-error, .step-success');
             if ((state === 'error' || state === 'skipped' || state === 'loading' || state === 'invalid-key' || state === 'done') && msg) {
                 $msg.empty();
-                if (msg && msg.jquery) {
+                if (msg.jquery) {
                     $msg.append(msg);
                 } else {
                     $msg.text(msg);
@@ -261,6 +264,7 @@ define([
                 }
 
                 clearFormError();
+                $el.attr('data-connected', '1');
                 $el.find('#esputnik-disconnect-btn').removeClass('yespo-hidden');
                 $el.find('.esputnik-setup-form__row').hide();
                 $el.find('#esputnik-setup-help').hide();
@@ -402,7 +406,7 @@ define([
         $el.find('#esputnik-disconnect-btn').on('click', function () {
             confirmModal({
                 title: $t('Disconnect Yespo CDP'),
-                content: $t('This permanently deletes all Yespo CDP data this module has written: the API key and every other config value, the domain/Web Push registration, the self-healing status cron schedule, the service worker file, the uploaded PWA icon, and the local log file. Business data already sent to Yespo is not affected. This cannot be undone. Continue?'),
+                content: $t('This permanently deletes all Yespo CDP data this module has written: the API key and every other config value, the domain/Web Push registration, the self-healing status cron schedule, the service worker file and the local log file. Business data already sent to Yespo is not affected. This cannot be undone. Continue?'),
                 buttons: [
                     {
                         text: $t('Cancel'),

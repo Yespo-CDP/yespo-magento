@@ -30,7 +30,8 @@
     "yespo_cdp_pending_resync": {
         "column": {
             "customer_id": true,
-            "created_at": true
+            "created_at": true,
+            "reset_absent": true
         },
         "constraint": {
             "PRIMARY": true
@@ -54,6 +55,28 @@
         },
         "constraint": {
             "PRIMARY": true
+        }
+    },
+    "yespo_cdp_tracked_order": {
+        "column": {
+            "order_id": true,
+            "tracked_order_id": true,
+            "created_at": true
+        },
+        "constraint": {
+            "PRIMARY": true
+        }
+    },
+    "yespo_cdp_cart_guid": {
+        "column": {
+            "quote_id": true,
+            "guid": true,
+            "state_hash": true,
+            "updated_at": true
+        },
+        "constraint": {
+            "PRIMARY": true,
+            "YESPO_CDP_CART_GUID_QUOTE_ID_QUOTE_ENTITY_ID": true
         }
     }
 }

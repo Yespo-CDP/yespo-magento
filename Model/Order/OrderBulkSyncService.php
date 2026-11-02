@@ -9,22 +9,26 @@ namespace Yespo\Cdp\Model\Order;
 
 use Magento\Framework\Exception\NoSuchEntityException;
 use Yespo\Cdp\Exception\ApiException;
-use Yespo\Cdp\Model\Api\ApiClient;
+use Yespo\Cdp\Api\ApiClientInterface;
 use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
+use Yespo\Cdp\Model\Queue\Sleeper;
+use Magento\Sales\Model\Order;
 use Magento\Sales\Model\ResourceModel\Order\CollectionFactory as OrderCollectionFactory;
 use Magento\Store\Model\StoreManagerInterface;
 
 /**
- * Class OrderBulkSyncService
- * @package Yespo\Cdp\Model\Order
+ * Sends orders to Yespo through the orders bulk endpoint (used by the CLI).
  */
 class OrderBulkSyncService
 {
+    private const MAX_POST_ATTEMPTS          = 5;
+    private const POST_RETRY_BACKOFF_SECONDS = 3;
+    private const MAX_RETRY_AFTER_WAIT_SECONDS = 60;
+
     /**
-     * OrderBulkSyncService constructor.
-     * @param ApiClient $apiClient
+     * @param ApiClientInterface $apiClient
      * @param Config $config
      * @param OrderMapper $orderMapper
      * @param OrderProductDataResolver $productDataResolver
@@ -32,23 +36,30 @@ class OrderBulkSyncService
      * @param OrderCollectionFactory $orderCollectionFactory
      * @param StoreManagerInterface $storeManager
      * @param MonitoringLogger $monitoringLogger
+     * @param FailedOrdersExtractor $failedOrdersExtractor
+     * @param OrderPagePreloader $orderPagePreloader
+     * @param Sleeper $sleeper
      */
     public function __construct(
-        private readonly ApiClient $apiClient,
+        private readonly ApiClientInterface $apiClient,
         private readonly Config $config,
         private readonly OrderMapper $orderMapper,
         private readonly OrderProductDataResolver $productDataResolver,
         private readonly DownloadablePurchasedLinksResolver $downloadableLinksResolver,
         private readonly OrderCollectionFactory $orderCollectionFactory,
         private readonly StoreManagerInterface $storeManager,
-        private readonly MonitoringLogger $monitoringLogger
+        private readonly MonitoringLogger $monitoringLogger,
+        private readonly FailedOrdersExtractor $failedOrdersExtractor,
+        private readonly OrderPagePreloader $orderPagePreloader,
+        private readonly Sleeper $sleeper
     ) {
     }
 
     /**
      * @param int|null $batchSizeOverride
      * @param string|null $fromDate
-     * @return array
+     * @return array{status: 'not-connected'|'empty'|'started'|'failed', total: int, rejected?: int,
+     *     stoppedAtPage?: int|null, error: ApiException|null}
      * @throws NoSuchEntityException
      */
     public function run(?int $batchSizeOverride = null, ?string $fromDate = null): array
@@ -58,71 +69,36 @@ class OrderBulkSyncService
             return ['status' => 'not-connected', 'total' => 0, 'error' => null];
         }
 
-        try {
-            $website = $this->storeManager->getWebsite($websiteId);
-            /** @var \Magento\Store\Model\Website $website */
-            $storeIds = array_map('intval', $website->getStoreIds());
-        } catch (\Throwable) {
-            $storeIds = [];
-        }
+        $storeIds = $this->resolveStoreIds($websiteId);
         if ($storeIds === []) {
             return ['status' => 'not-connected', 'total' => 0, 'error' => null];
         }
 
-        $collection = $this->orderCollectionFactory->create();
-        $collection->addFieldToFilter('store_id', ['in' => $storeIds]);
-        if ($fromDate !== null && $fromDate !== '') {
-            $collection->addFieldToFilter('created_at', ['gteq' => $fromDate]);
-        }
-
-        $pageSize = $batchSizeOverride !== null ? min($batchSizeOverride, 1000) : $this->config->getOrdersBulkBatchSize();
-        $collection->setPageSize($pageSize);
+        $collection = $this->buildCollection($storeIds, $batchSizeOverride, $fromDate);
 
         $totalCount = (int) $collection->getSize();
         if ($totalCount === 0) {
             return ['status' => 'empty', 'total' => 0, 'error' => null];
         }
 
-        $syncedCount = 0;
-        $lastError   = null;
+        $syncedCount   = 0;
+        $rejectedCount = 0;
+        $lastError     = null;
+        $stoppedAtPage = null;
 
         for ($page = 1; $page <= $collection->getLastPageNumber(); $page++) {
-            $collection->clear();
-            $collection->setCurPage($page);
-
-            /** @var list<\Magento\Sales\Model\Order> $pageOrders */
-            $pageOrders = [];
-            foreach ($collection as $order) {
-                $pageOrders[] = $order;
-            }
-            if ($pageOrders === []) {
+            $orders = $this->mapPage($collection, $page);
+            if ($orders === []) {
                 continue;
             }
 
-            $this->primeProductData($pageOrders);
-
-            $orders = [];
-            foreach ($pageOrders as $order) {
-                $orders[] = $this->orderMapper->map($order);
-            }
-
-            try {
-                $this->apiClient->ordersBulkUpdate(['orders' => $orders]);
-                $syncedCount += count($orders);
-                $this->monitoringLogger->logInfo(
-                    EventCode::SEND_ORDERS_BULK_SUCCESS,
-                    $this->monitoringLogger->buildData(['page' => $page, 'count' => count($orders)])
-                );
-            } catch (ApiException $e) {
-                $lastError = $e;
-                $this->monitoringLogger->logError(
-                    EventCode::SEND_ORDERS_BULK_FAILED,
-                    $e->getMessage(),
-                    $this->monitoringLogger->buildData(['page' => $page, 'count' => count($orders)])
-                );
-                if (!$e->isRetryable()) {
-                    break;
-                }
+            $outcome = $this->sendPage($orders, $page);
+            $syncedCount   += $outcome['accepted'];
+            $rejectedCount += $outcome['rejected'];
+            $lastError      = $outcome['error'] ?? $lastError;
+            if ($outcome['stopped']) {
+                $stoppedAtPage = $page;
+                break;
             }
         }
 
@@ -134,11 +110,143 @@ class OrderBulkSyncService
             ];
         }
 
-        return ['status' => 'started', 'total' => $syncedCount, 'error' => null];
+        return [
+            'status'        => 'started',
+            'total'         => $syncedCount,
+            'rejected'      => $rejectedCount,
+            'stoppedAtPage' => $stoppedAtPage,
+            'error'         => $stoppedAtPage !== null || $rejectedCount > 0 ? $lastError : null,
+        ];
     }
 
     /**
-     * @param array $pageOrders
+     * @param int[] $storeIds
+     * @param int|null $batchSizeOverride
+     * @param string|null $fromDate
+     * @return \Magento\Sales\Model\ResourceModel\Order\Collection
+     */
+    private function buildCollection(array $storeIds, ?int $batchSizeOverride, ?string $fromDate)
+    {
+        $collection = $this->orderCollectionFactory->create();
+        $collection->addFieldToFilter('store_id', ['in' => $storeIds]);
+        if ($fromDate !== null && $fromDate !== '') {
+            $collection->addFieldToFilter('created_at', ['gteq' => $fromDate]);
+        }
+        $collection->setPageSize(
+            $batchSizeOverride !== null ? min($batchSizeOverride, 1000) : $this->config->getOrdersBulkBatchSize()
+        );
+
+        return $collection;
+    }
+
+    /**
+     * @param \Magento\Sales\Model\ResourceModel\Order\Collection $collection
+     * @param int $page
+     * @return list<array<string, mixed>>
+     */
+    private function mapPage($collection, int $page): array
+    {
+        $collection->clear();
+        $collection->setCurPage($page);
+
+        /** @var list<Order> $pageOrders */
+        $pageOrders = [];
+        foreach ($collection as $order) {
+            $pageOrders[] = $order;
+        }
+        if ($pageOrders === []) {
+            return [];
+        }
+
+        $this->orderPagePreloader->preload($pageOrders);
+        $this->primeProductData($pageOrders);
+
+        return array_map(fn (Order $order): array => $this->orderMapper->map($order), $pageOrders);
+    }
+
+    /**
+     * @param int $websiteId
+     * @return int[]
+     */
+    private function resolveStoreIds(int $websiteId): array
+    {
+        try {
+            $website = $this->storeManager->getWebsite($websiteId);
+            /** @var \Magento\Store\Model\Website $website */
+            return array_map('intval', $website->getStoreIds());
+        } catch (\Throwable) {
+            return [];
+        }
+    }
+
+    /**
+     * @param list<array<string, mixed>> $orders
+     * @param int $page
+     * @return array{accepted: int, rejected: int, error: ApiException|null, stopped: bool}
+     */
+    private function sendPage(array $orders, int $page): array
+    {
+        try {
+            $response     = $this->postPageWithRetry($orders);
+            $failedOrders = $this->failedOrdersExtractor->extract($response);
+            $accepted     = count($orders) - count($failedOrders);
+            $error        = null;
+
+            if ($failedOrders !== []) {
+                $error = new ApiException(sprintf(
+                    'Yespo rejected %d order(s): %s',
+                    count($failedOrders),
+                    $this->failedOrdersExtractor->describe($failedOrders)
+                ), false);
+                $this->monitoringLogger->logError(
+                    EventCode::SEND_ORDERS_BULK_FAILED,
+                    $error->getMessage(),
+                    $this->monitoringLogger->buildData(['page' => $page, 'rejected' => count($failedOrders)])
+                );
+            }
+            if ($accepted > 0) {
+                $this->monitoringLogger->logInfo(
+                    EventCode::SEND_ORDERS_BULK_SUCCESS,
+                    $this->monitoringLogger->buildData(['page' => $page, 'count' => $accepted])
+                );
+            }
+
+            return ['accepted' => $accepted, 'rejected' => count($failedOrders), 'error' => $error, 'stopped' => false];
+        } catch (ApiException $e) {
+            $this->monitoringLogger->logError(
+                EventCode::SEND_ORDERS_BULK_FAILED,
+                $e->getMessage(),
+                $this->monitoringLogger->buildData(['page' => $page, 'count' => count($orders)])
+            );
+
+            return ['accepted' => 0, 'rejected' => 0, 'error' => $e, 'stopped' => true];
+        }
+    }
+
+    /**
+     * @param list<array<string, mixed>> $orders
+     * @return array<string, mixed>
+     * @throws ApiException
+     */
+    private function postPageWithRetry(array $orders): array
+    {
+        for ($attempt = 1;; $attempt++) {
+            try {
+                return $this->apiClient->ordersBulkUpdate(['orders' => $orders]);
+            } catch (ApiException $e) {
+                if (!$e->isRetryable() || $attempt >= self::MAX_POST_ATTEMPTS) {
+                    throw $e;
+                }
+                $this->sleeper->sleep(max(
+                    self::POST_RETRY_BACKOFF_SECONDS,
+                    min($e->getRetryAfter(), self::MAX_RETRY_AFTER_WAIT_SECONDS)
+                ));
+            }
+        }
+    }
+
+    /**
+     * @param list<Order> $pageOrders
      * @return void
      * @throws NoSuchEntityException
      */
@@ -148,20 +256,25 @@ class OrderBulkSyncService
             return;
         }
 
-        $productIds = [];
-        $orderIds   = [];
+        $this->productDataResolver->reset();
+        $this->downloadableLinksResolver->reset();
+
+        $productIdsByStore = [];
+        $orderIdsByStore   = [];
         foreach ($pageOrders as $order) {
-            $orderIds[] = (int) $order->getId();
+            $storeId = (int) $order->getStoreId();
+            $orderIdsByStore[$storeId][] = (int) $order->getId();
             foreach ($order->getAllVisibleItems() as $visible) {
-                $productIds[] = (int) $visible->getProductId();
+                $productIdsByStore[$storeId][] = (int) $visible->getProductId();
                 foreach ($visible->getChildrenItems() as $child) {
-                    $productIds[] = (int) $child->getProductId();
+                    $productIdsByStore[$storeId][] = (int) $child->getProductId();
                 }
             }
         }
 
-        $storeId = (int) $pageOrders[0]->getStoreId();
-        $this->productDataResolver->prime($productIds, $storeId);
-        $this->downloadableLinksResolver->prime($orderIds, $storeId);
+        foreach ($orderIdsByStore as $storeId => $orderIds) {
+            $this->productDataResolver->prime($productIdsByStore[$storeId] ?? [], $storeId);
+            $this->downloadableLinksResolver->prime($orderIds, $storeId);
+        }
     }
 }

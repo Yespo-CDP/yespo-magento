@@ -8,8 +8,7 @@ declare(strict_types=1);
 namespace Yespo\Cdp\Model;
 
 /**
- * Class PhoneNormalizer
- * @package Yespo\Cdp\Model
+ * Normalizes phone numbers to international format.
  */
 class PhoneNormalizer
 {

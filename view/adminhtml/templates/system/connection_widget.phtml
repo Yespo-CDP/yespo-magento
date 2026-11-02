@@ -7,7 +7,6 @@
 $isConnected = $block->isConnected();
 $isEnabled   = $block->isIntegrationEnabled();
 ?>
-<style>#save { display: none; }</style>
 <div class="esputnik-setup" id="yespo-setup-container"
      data-save-url="<?= $escaper->escapeHtmlAttr($block->getSaveApiKeyUrl()) ?>"
      data-domain-url="<?= $escaper->escapeHtmlAttr($block->getConnectDomainUrl()) ?>"
@@ -45,6 +44,10 @@ $isEnabled   = $block->isIntegrationEnabled();
                         <?php if ($block->isInvalidKeyError()): ?>
                             <?= $escaper->escapeHtml(
                                 __('Invalid API key. Disable integration and try again using a valid API key with Full access permissions. The configuration will restart, but any data already transferred will not be lost.')
+                            ) ?>
+                        <?php elseif ($block->isConnectionFailureError()): ?>
+                            <?= $escaper->escapeHtml(
+                                __('Data transfer is paused after repeated connection failures to the Yespo API. Check the connection to Yespo; once it is restored, select "Disable integration" and connect again. The configuration will restart, but any data already transferred will not be lost.')
                             ) ?>
                         <?php else: ?>
                             <?= $escaper->escapeHtml(
@@ -154,7 +157,8 @@ $isEnabled   = $block->isIntegrationEnabled();
     <div class="esputnik-setup-form">
         <div class="esputnik-setup-form__row">
             <?php if ($isWebsiteRequired): ?>
-                <select id="esputnik-website-id" class="admin__control-select" data-required="1">
+                <select id="esputnik-website-id" class="admin__control-select" data-required="1"
+                        aria-label="<?= $escaper->escapeHtmlAttr(__('Store')) ?>">
                     <option value=""><?= $escaper->escapeHtml(__('-- Select Store --')) ?></option>
                     <?php foreach ($block->getWebsiteOptions() as $option): ?>
                         <option value="<?= $escaper->escapeHtmlAttr($option['value']) ?>">
@@ -169,6 +173,7 @@ $isEnabled   = $block->isIntegrationEnabled();
             <input type="password"
                    id="esputnik-api-key"
                    class="admin__control-text"
+                   aria-label="<?= $escaper->escapeHtmlAttr(__('Yespo API key')) ?>"
                    placeholder="<?= $escaper->escapeHtmlAttr(__('Enter your Yespo API key')) ?>"/>
             <button id="esputnik-connect-btn" class="action-primary" type="button">
                 <?= $escaper->escapeHtml(__('Connect')) ?>
@@ -246,6 +251,7 @@ $isEnabled   = $block->isIntegrationEnabled();
     <?php endif; ?>
 
     <?php
+    $hiddenClass = 'yespo-hidden';
     $dataSync = $block->getDataSyncSnapshot();
 
     $dsEnabled     = (bool) $dataSync['dataSyncEnabled'];
@@ -256,7 +262,7 @@ $isEnabled   = $block->isIntegrationEnabled();
     $dsInvalidKey   = $block->isDataSyncInvalidKeyError();
     $ordersRowIcon  = $block->getDataSyncIconRender($dsEnabled ? $dataSync['ordersRowState'] : '');
     ?>
-    <div class="yespo-data-sync<?= $isConnected ? '' : ' yespo-hidden' ?>" id="yespo-data-sync"
+    <div class="yespo-data-sync <?= $escaper->escapeHtmlAttr($isConnected ? '' : $hiddenClass) ?>" id="yespo-data-sync"
          data-enable-url="<?= $escaper->escapeHtmlAttr($block->getEnableDataSyncUrl()) ?>"
          data-disable-url="<?= $escaper->escapeHtmlAttr($block->getDisableDataSyncUrl()) ?>"
          data-status-url="<?= $escaper->escapeHtmlAttr($block->getDataSyncStatusUrl()) ?>"
@@ -278,15 +284,15 @@ $isEnabled   = $block->isIntegrationEnabled();
                 <div class="yespo-row__subtitle" id="data-sync-help">
                     <?= $escaper->escapeHtml(
                         __(
-                            'You can configure additional contact and order field mappings in Advanced Settings. '
+                            'You can configure additional contact and order field mappings on their respective settings pages. '
                             . 'When you are ready, click Enable to transfer historical contacts and orders and '
                             . 'start ongoing data synchronization. Transferring historical data will take some time.'
                         )
                     ) ?>
                 </div>
-                <div class="yespo-row__subtitle step-error<?= $dsShowError ? '' : ' yespo-hidden' ?>"
+                <div class="yespo-row__subtitle step-error <?= $escaper->escapeHtmlAttr($dsShowError ? '' : $hiddenClass) ?>"
                      id="data-sync-error"><?= $dsShowError ? $escaper->escapeHtml($block->getDataSyncErrorText()) : '' ?></div>
-                <div class="yespo-row__subtitle step-success<?= $dsShowSuccess ? '' : ' yespo-hidden' ?>"
+                <div class="yespo-row__subtitle step-success <?= $escaper->escapeHtmlAttr($dsShowSuccess ? '' : $hiddenClass) ?>"
                      id="data-sync-success"><?= $dsShowSuccess
                         ? $escaper->escapeHtml(__('Data is successfully synchronized.'))
                         : '' ?></div>
@@ -294,11 +300,11 @@ $isEnabled   = $block->isIntegrationEnabled();
             <div class="yespo-row__actions">
                 <a href="https://yespo.io/contact-us" target="_blank" rel="noopener"
                    id="data-sync-contact-support"
-                   class="action-secondary step-contact-support<?= $dsShowError ? '' : ' yespo-hidden' ?>">
+                   class="action-secondary step-contact-support <?= $escaper->escapeHtmlAttr($dsShowError ? '' : $hiddenClass) ?>">
                     <?= $escaper->escapeHtml(__('Contact support')) ?>
                 </a>
                 <button id="data-sync-retry-btn"
-                        class="action-primary<?= ($dsShowError && !$dsInvalidKey) ? '' : ' yespo-hidden' ?>"
+                        class="action-primary <?= $escaper->escapeHtmlAttr(($dsShowError && !$dsInvalidKey) ? '' : $hiddenClass) ?>"
                         type="button">
                     <?= $escaper->escapeHtml(__('Try again')) ?>
                 </button>
@@ -308,7 +314,7 @@ $isEnabled   = $block->isIntegrationEnabled();
             </div>
         </div>
 
-        <table class="yespo-data-sync__stats<?= $dsEnabled ? '' : ' yespo-hidden' ?>" id="data-sync-stats">
+        <table class="yespo-data-sync__stats <?= $escaper->escapeHtmlAttr($dsEnabled ? '' : $hiddenClass) ?>" id="data-sync-stats">
             <thead>
                 <tr>
                     <th></th>

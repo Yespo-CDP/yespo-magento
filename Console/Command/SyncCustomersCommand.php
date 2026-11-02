@@ -16,8 +16,7 @@ use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 
 /**
- * Class SyncCustomersCommand
- * @package Yespo\Cdp\Console\Command
+ * CLI command that sends customers to Yespo.
  */
 class SyncCustomersCommand extends Command
 {
@@ -25,7 +24,6 @@ class SyncCustomersCommand extends Command
     private const COMMAND_NAME      = 'yespo:sync:customers';
 
     /**
-     * SyncCustomersCommand constructor.
      * @param BulkSyncService $bulkSyncService
      */
     public function __construct(
@@ -75,12 +73,38 @@ class SyncCustomersCommand extends Command
                 $output->writeln('<error>' . $message . '</error>');
                 return Cli::RETURN_FAILURE;
             default:
-                $output->writeln(sprintf(
-                    '<info>Sync started (session %s, %d customers). Check the Contact Sync stats table in admin for progress.</info>',
-                    (string) $result['sessionId'],
-                    $result['total']
-                ));
-                return Cli::RETURN_SUCCESS;
+                return $this->reportStarted($output, $result);
         }
+    }
+
+    /**
+     * @param OutputInterface $output
+     * @param array<string, mixed> $result
+     * @return int
+     */
+    private function reportStarted(OutputInterface $output, array $result): int
+    {
+        $output->writeln(sprintf(
+            '<info>Sync started (session %s, %d customers). Check the Contact Sync stats table in admin for progress.</info>',
+            (string) $result['sessionId'],
+            $result['total']
+        ));
+        $errorMessage = $result['error'] !== null ? $result['error']->getMessage() : '';
+        if (($result['stoppedAtPage'] ?? null) !== null) {
+            $output->writeln(sprintf(
+                '<error>Stopped at page %d, the remaining customers were not sent: %s</error>',
+                $result['stoppedAtPage'],
+                $errorMessage
+            ));
+            return Cli::RETURN_FAILURE;
+        }
+        if (($result['rejected'] ?? 0) > 0) {
+            $output->writeln(sprintf(
+                '<comment>Yespo rejected %d customer(s) and did not import them: %s</comment>',
+                $result['rejected'],
+                $errorMessage
+            ));
+        }
+        return Cli::RETURN_SUCCESS;
     }
 }

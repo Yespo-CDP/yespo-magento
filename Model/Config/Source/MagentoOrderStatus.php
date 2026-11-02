@@ -11,13 +11,11 @@ use Magento\Framework\Data\OptionSourceInterface;
 use Magento\Sales\Model\ResourceModel\Order\Status\CollectionFactory as OrderStatusCollectionFactory;
 
 /**
- * Class MagentoOrderStatus
- * @package Yespo\Cdp\Model\Config\Source
+ * Magento order statuses for the order status mapping.
  */
 class MagentoOrderStatus implements OptionSourceInterface
 {
     /**
-     * MagentoOrderStatus constructor.
      * @param OrderStatusCollectionFactory $orderStatusCollectionFactory
      */
     public function __construct(

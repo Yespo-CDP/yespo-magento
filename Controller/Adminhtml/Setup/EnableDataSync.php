@@ -15,6 +15,7 @@ use Yespo\Cdp\Model\Contact\PendingResyncTracker;
 use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
 use Yespo\Cdp\Model\Order\PendingOrderResyncTracker;
+use Yespo\Cdp\Model\Queue\Consumer\PendingResyncConsumer;
 use Yespo\Cdp\Model\Queue\Publisher;
 use Magento\Backend\App\Action;
 use Magento\Backend\App\Action\Context;
@@ -27,23 +28,18 @@ use Magento\Sales\Model\ResourceModel\Order\CollectionFactory as OrderCollection
 use Magento\Store\Model\StoreManagerInterface;
 
 /**
- * Class EnableDataSync
- * @package Yespo\Cdp\Controller\Adminhtml\Setup
+ * Turns Data Sync on and queues the initial contacts and orders import.
  */
 class EnableDataSync extends Action implements HttpPostActionInterface
 {
     public const ADMIN_RESOURCE = 'Yespo_Cdp::config_general';
 
     private const TOPIC_CONTACT_BULK_BATCH = 'yespo.contact.bulk_batch';
-    private const TOPIC_CONTACT_SYNC       = 'yespo.contact.sync';
-    private const TOPIC_CONTACT_DELETE     = 'yespo.contact.delete';
     private const TOPIC_ORDER_BULK_BATCH   = 'yespo.order.bulk_batch';
-    private const TOPIC_ORDER_SYNC         = 'yespo.order.sync';
     private const LOCK_NAME                = 'yespo_cdp_data_sync';
     private const LOCK_TIMEOUT             = 10;
 
     /**
-     * EnableDataSync constructor.
      * @param Context $context
      * @param JsonFactory $resultJsonFactory
      * @param Config $config
@@ -85,14 +81,7 @@ class EnableDataSync extends Action implements HttpPostActionInterface
 
         $result = $this->resultJsonFactory->create();
 
-        if ($this->config->getApiKey() === '' || !$this->config->isEnabled()) {
-            return $result->setData([
-                'success' => false,
-                'error'   => (string) __('Connect the integration first.'),
-            ]);
-        }
-
-        $websiteId = $this->config->getConnectedWebsiteId();
+        $websiteId = $this->connectedWebsiteId();
         if ($websiteId === null) {
             return $result->setData([
                 'success' => false,
@@ -100,7 +89,7 @@ class EnableDataSync extends Action implements HttpPostActionInterface
             ]);
         }
 
-        if ($this->config->isDataSyncEnabled()) {
+        if ($this->config->isDataSyncEnabledRaw()) {
             return $result->setData(array_merge(['success' => true], $this->dataSyncState->getSnapshot()));
         }
 
@@ -111,107 +100,191 @@ class EnableDataSync extends Action implements HttpPostActionInterface
             ]);
         }
 
+        $startedRow = null;
         try {
             // @phpstan-ignore-next-line
-            if ($this->config->isDataSyncEnabled()) {
+            if ($this->config->isDataSyncEnabledRaw()) {
                 return $result->setData(array_merge(['success' => true], $this->dataSyncState->getSnapshot()));
             }
 
-            $contactsWereComplete = $this->config->isContactsImportComplete();
-            $ordersWereComplete   = $this->config->isOrdersImportComplete();
-            $wasComplete = $contactsWereComplete && $ordersWereComplete;
+            $start      = $this->saveStartState($websiteId);
+            $startedRow = $start['contactsWereComplete'] ? 'orders' : 'contacts';
 
-            if ($wasComplete) {
-                $this->dataSyncState->save([
-                    'contacts_synchronized'           => 0,
-                    'contacts_success'                => 0,
-                    'contacts_failed'                 => 0,
-                    'contacts_next_batch'             => 1,
-                    'contacts_import_complete'        => false,
-                    'contacts_all_batches_dispatched' => false,
-                    'contacts_row_state'              => Config::DATA_SYNC_STATE_DEFAULT,
-                    'orders_synchronized'              => 0,
-                    'orders_success'                   => 0,
-                    'orders_failed'                    => 0,
-                    'orders_next_batch'                => 1,
-                    'orders_import_complete'           => false,
-                    'orders_all_batches_dispatched'    => false,
-                    'orders_row_state'                 => Config::DATA_SYNC_STATE_DEFAULT,
-                ]);
-                $this->pendingResyncTracker->clear();
-                $this->pendingDeleteTracker->clear();
-                $this->pendingOrderResyncTracker->clear();
-                $contactsWereComplete = false;
-            }
-
-            $contactsTotal = $this->countCustomers($websiteId);
-            $ordersTotal   = $this->countOrders($websiteId);
-
-            $stateToSave = [
-                'data_sync_enabled'      => true,
-                'data_sync_ever_started' => true,
-                'data_sync_state'        => Config::DATA_SYNC_STATE_LOADING,
-                'contacts_total'         => $contactsTotal,
-                'orders_total'           => $ordersTotal,
-            ];
-            if (!$contactsWereComplete) {
-                $stateToSave['contacts_row_state']  = Config::DATA_SYNC_STATE_LOADING;
-                $stateToSave['contacts_error_type'] = Config::CONTACTS_ERROR_TYPE_NONE;
-            } else {
-                $stateToSave['orders_row_state']  = Config::DATA_SYNC_STATE_LOADING;
-                $stateToSave['orders_error_type'] = Config::CONTACTS_ERROR_TYPE_NONE;
-            }
-            $this->dataSyncState->save($stateToSave);
-
-            if (!$wasComplete) {
-                $this->resyncPendingCustomers();
-                $this->resyncPendingDeletes();
-                $this->resyncPendingOrders();
-            }
-
-            $runId = $this->dataSyncState->startNewRun();
-
-            if (!$contactsWereComplete) {
-                $nextBatch = $this->config->getContactsNextBatch();
-                $this->publisher->publish(
-                    self::TOPIC_CONTACT_BULK_BATCH,
-                    ['batch' => $nextBatch, 'run_id' => $runId]
-                );
-                $this->monitoringLogger->logInfo(
-                    EventCode::SEND_CONTACTS_BULK_STARTED,
-                    $this->monitoringLogger->buildData(['total' => $contactsTotal, 'batch' => $nextBatch])
-                );
-            } else {
-                $nextBatch = $this->config->getOrdersNextBatch();
-                $this->publisher->publish(
-                    self::TOPIC_ORDER_BULK_BATCH,
-                    ['batch' => $nextBatch, 'run_id' => $runId]
-                );
-                $this->monitoringLogger->logInfo(
-                    EventCode::SEND_ORDERS_BULK_STARTED,
-                    $this->monitoringLogger->buildData(['total' => $ordersTotal, 'batch' => $nextBatch])
-                );
-            }
-
-            $this->monitoringLogger->logInfo(
-                EventCode::DATA_SYNC_ENABLED,
-                $this->monitoringLogger->buildData(['total' => $contactsTotal, 'ordersTotal' => $ordersTotal])
-            );
+            $this->startRun($start);
         } catch (\Throwable $e) {
             $this->monitoringLogger->logError(
                 EventCode::DATA_SYNC_FAILED,
                 ThrowableFormatter::describe($e),
                 $this->monitoringLogger->buildData()
             );
-            return $result->setData([
-                'success' => false,
-                'error'   => (string) __('Could not enable Data sync. Please try again.'),
-            ]);
+            return $result->setData($this->failureData($startedRow));
         } finally {
             $this->lockManager->unlock(self::LOCK_NAME);
         }
 
+        $this->_session->start();
+        $this->messageManager->addWarningMessage(
+            (string) __('Please flush the cache (System > Cache Management > Flush Magento Cache) so the storefront picks up the changed Data sync state.')
+        );
+
         return $result->setData(array_merge(['success' => true], $this->dataSyncState->getSnapshot()));
+    }
+
+    /**
+     * @return int|null
+     */
+    private function connectedWebsiteId(): ?int
+    {
+        if (!$this->config->isConnectedRaw() || !$this->config->isEnabledRaw()) {
+            return null;
+        }
+
+        return $this->config->getConnectedWebsiteIdRaw();
+    }
+
+    /**
+     * @param int $websiteId
+     * @return array{contactsWereComplete: bool, wasComplete: bool, contactsTotal: int, ordersTotal: int}
+     */
+    private function saveStartState(int $websiteId): array
+    {
+        $contactsWereComplete = $this->config->isContactsImportCompleteRaw();
+        $ordersWereComplete   = $this->config->isOrdersImportCompleteRaw();
+        $wasComplete          = $contactsWereComplete && $ordersWereComplete;
+
+        if ($wasComplete) {
+            $this->resetCompletedRuns();
+            $contactsWereComplete = false;
+        }
+
+        $contactsTotal = $this->countCustomers($websiteId);
+        $ordersTotal   = $this->countOrders($websiteId);
+
+        $stateToSave = [
+            'data_sync_enabled'      => true,
+            'data_sync_ever_started' => true,
+            'data_sync_state'        => Config::DATA_SYNC_STATE_LOADING,
+            'contacts_total'         => $contactsTotal,
+            'orders_total'           => $ordersTotal,
+        ];
+        if (!$this->config->isContactsRunBatchSizeStored()) {
+            $stateToSave['contacts_run_batch_size'] = $this->config->getContactsBulkBatchSize();
+        }
+        if (!$this->config->isOrdersRunBatchSizeStored()) {
+            $stateToSave['orders_run_batch_size'] = $this->config->getOrdersBulkBatchSize();
+        }
+        if (!$contactsWereComplete) {
+            $stateToSave['contacts_row_state']  = Config::DATA_SYNC_STATE_LOADING;
+            $stateToSave['contacts_error_type'] = Config::CONTACTS_ERROR_TYPE_NONE;
+        } else {
+            $stateToSave['orders_row_state']  = Config::DATA_SYNC_STATE_LOADING;
+            $stateToSave['orders_error_type'] = Config::CONTACTS_ERROR_TYPE_NONE;
+        }
+        $this->dataSyncState->save($stateToSave);
+
+        return [
+            'contactsWereComplete' => $contactsWereComplete,
+            'wasComplete'          => $wasComplete,
+            'contactsTotal'        => $contactsTotal,
+            'ordersTotal'          => $ordersTotal,
+        ];
+    }
+
+    /**
+     * @param array{contactsWereComplete: bool, wasComplete: bool, contactsTotal: int, ordersTotal: int} $start
+     * @return void
+     */
+    private function startRun(array $start): void
+    {
+        if (!$start['wasComplete']) {
+            $this->publisher->publish(PendingResyncConsumer::TOPIC, []);
+        }
+
+        $runId = $this->dataSyncState->startNewRun();
+
+        $this->dispatchFirstBatch($start['contactsWereComplete'], $runId, $start['contactsTotal'], $start['ordersTotal']);
+
+        $this->monitoringLogger->logInfo(
+            EventCode::DATA_SYNC_ENABLED,
+            $this->monitoringLogger->buildData(['total' => $start['contactsTotal'], 'ordersTotal' => $start['ordersTotal']])
+        );
+    }
+
+    /**
+     * @return void
+     */
+    private function resetCompletedRuns(): void
+    {
+        $this->dataSyncState->save([
+            'contacts_synchronized'           => 0,
+            'contacts_success'                => 0,
+            'contacts_failed'                 => 0,
+            'contacts_next_batch'             => 1,
+            'contacts_import_complete'        => false,
+            'contacts_all_batches_dispatched' => false,
+            'contacts_run_batch_size'         => '',
+            'contacts_row_state'              => Config::DATA_SYNC_STATE_DEFAULT,
+            'orders_synchronized'             => 0,
+            'orders_success'                  => 0,
+            'orders_failed'                   => 0,
+            'orders_next_batch'               => 1,
+            'orders_import_complete'          => false,
+            'orders_all_batches_dispatched'   => false,
+            'orders_run_batch_size'           => '',
+            'orders_row_state'                => Config::DATA_SYNC_STATE_DEFAULT,
+        ]);
+        $this->pendingResyncTracker->clear();
+        $this->pendingDeleteTracker->clear();
+        $this->pendingOrderResyncTracker->clear();
+    }
+
+    /**
+     * @param bool $contactsWereComplete
+     * @param string|int $runId
+     * @param int $contactsTotal
+     * @param int $ordersTotal
+     * @return void
+     */
+    private function dispatchFirstBatch(
+        bool $contactsWereComplete,
+        string|int $runId,
+        int $contactsTotal,
+        int $ordersTotal
+    ): void {
+        if (!$contactsWereComplete) {
+            $topic = self::TOPIC_CONTACT_BULK_BATCH;
+            $nextBatch = $this->config->getContactsNextBatch();
+            $event = EventCode::SEND_CONTACTS_BULK_STARTED;
+            $total = $contactsTotal;
+        } else {
+            $topic = self::TOPIC_ORDER_BULK_BATCH;
+            $nextBatch = $this->config->getOrdersNextBatch();
+            $event = EventCode::SEND_ORDERS_BULK_STARTED;
+            $total = $ordersTotal;
+        }
+        $this->publisher->publish($topic, ['batch' => $nextBatch, 'run_id' => $runId]);
+        $this->monitoringLogger->logInfo(
+            $event,
+            $this->monitoringLogger->buildData(['total' => $total, 'batch' => $nextBatch])
+        );
+    }
+
+    /**
+     * @param string|null $startedRow
+     * @return array<string, mixed>
+     */
+    private function failureData(?string $startedRow): array
+    {
+        $error = ['success' => false, 'error' => (string) __('Could not enable Data sync. Please try again.')];
+        if ($startedRow === null) {
+            return $error;
+        }
+        try {
+            $this->dataSyncState->markRowFailed($startedRow);
+            return array_merge($this->dataSyncState->getSnapshot(), $error);
+        } catch (\Throwable) {
+            return $error;
+        }
     }
 
     /**
@@ -245,48 +318,6 @@ class EnableDataSync extends Action implements HttpPostActionInterface
         $collection = $this->orderCollectionFactory->create();
         $collection->addFieldToFilter('store_id', ['in' => $storeIds]);
         return (int) $collection->getSize();
-    }
-
-    /**
-     * @return void
-     */
-    private function resyncPendingCustomers(): void
-    {
-        $customerIds = $this->pendingResyncTracker->getAll();
-        foreach ($customerIds as $customerId) {
-            $this->publisher->publish(self::TOPIC_CONTACT_SYNC, ['customer_id' => $customerId]);
-        }
-        $this->pendingResyncTracker->delete($customerIds);
-    }
-
-    /**
-     * @return void
-     */
-    private function resyncPendingDeletes(): void
-    {
-        $pending     = $this->pendingDeleteTracker->getAll();
-        $customerIds = [];
-        foreach ($pending as $row) {
-            $this->publisher->publish(self::TOPIC_CONTACT_DELETE, [
-                'customer_id' => $row['customer_id'],
-                'erase'       => $row['erase'],
-                'storeId'     => $row['store_id'],
-            ]);
-            $customerIds[] = $row['customer_id'];
-        }
-        $this->pendingDeleteTracker->delete($customerIds);
-    }
-
-    /**
-     * @return void
-     */
-    private function resyncPendingOrders(): void
-    {
-        $orderIds = $this->pendingOrderResyncTracker->getAll();
-        foreach ($orderIds as $orderId) {
-            $this->publisher->publish(self::TOPIC_ORDER_SYNC, ['order_id' => $orderId]);
-        }
-        $this->pendingOrderResyncTracker->delete($orderIds);
     }
 
     /**

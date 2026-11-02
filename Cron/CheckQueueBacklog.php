@@ -10,13 +10,11 @@ namespace Yespo\Cdp\Cron;
 use Yespo\Cdp\Model\Queue\BacklogMonitor;
 
 /**
- * Class CheckQueueBacklog
- * @package Yespo\Cdp\Cron
+ * Cron job: checks the database queues for a growing backlog.
  */
 class CheckQueueBacklog
 {
     /**
-     * CheckQueueBacklog constructor.
      * @param BacklogMonitor $backlogMonitor
      */
     public function __construct(

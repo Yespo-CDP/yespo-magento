@@ -52,7 +52,7 @@ class AmqpNoConsumerNotificationTest extends TestCase
      */
     public function testIsDisplayedWhenQueueIsSet(): void
     {
-        $this->config->method('getAmqpNoConsumerDetectedQueue')->willReturn('yespo.contact.sync');
+        $this->config->method('getAmqpNoConsumerDetectedQueueRaw')->willReturn('yespo.contact.sync');
 
         $this->assertTrue($this->notification->isDisplayed());
     }
@@ -62,7 +62,7 @@ class AmqpNoConsumerNotificationTest extends TestCase
      */
     public function testNotDisplayedWhenNoQueueDetected(): void
     {
-        $this->config->method('getAmqpNoConsumerDetectedQueue')->willReturn('');
+        $this->config->method('getAmqpNoConsumerDetectedQueueRaw')->willReturn('');
 
         $this->assertFalse($this->notification->isDisplayed());
     }
@@ -72,7 +72,7 @@ class AmqpNoConsumerNotificationTest extends TestCase
      */
     public function testGetTextContainsQueueThresholdAndSettingsLink(): void
     {
-        $this->config->method('getAmqpNoConsumerDetectedQueue')->willReturn('yespo.contact.sync');
+        $this->config->method('getAmqpNoConsumerDetectedQueueRaw')->willReturn('yespo.contact.sync');
         $this->config->method('getAmqpNoConsumerThresholdMinutes')->willReturn(5);
         $this->url->method('getUrl')->willReturn('http://example.com/admin/system_config/edit/section/yespo_cdp');
 

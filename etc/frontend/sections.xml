@@ -1,0 +1,18 @@
+<?xml version="1.0"?>
+<!--
+/**
+ * Copyright © Yespo CDP. All rights reserved.
+ */
+-->
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:module:Magento_Customer:etc/sections.xsd">
+    <action name="customer/ajax/login">
+        <section name="yespo-identity"/>
+    </action>
+    <action name="customer/address/formPost">
+        <section name="yespo-identity"/>
+    </action>
+    <action name="customer/address/delete">
+        <section name="yespo-identity"/>
+    </action>
+</config>

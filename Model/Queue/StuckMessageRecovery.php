@@ -13,27 +13,16 @@ use Yespo\Cdp\Model\Contact\DataSyncState;
 use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
 use Magento\Framework\App\ResourceConnection;
+use Magento\Framework\MessageQueue\Consumer\ConfigInterface as ConsumerConfigInterface;
 use Magento\Framework\Serialize\SerializerInterface;
 use Magento\MysqlMq\Model\QueueManagement;
 
 /**
- * Class StuckMessageRecovery
- * @package Yespo\Cdp\Model\Queue
+ * Releases queue messages locked by a dead consumer.
  */
 class StuckMessageRecovery
 {
     private const BATCH_LIMIT = 50;
-
-    /**
-     * @var string[]
-     */
-    private const QUEUES = [
-        'yespo.contact.sync',
-        'yespo.contact.delete',
-        'yespo.contact.bulk_batch',
-        'yespo.order.sync',
-        'yespo.order.bulk_batch',
-    ];
 
     /**
      * @var array<string, string>
@@ -44,9 +33,9 @@ class StuckMessageRecovery
     ];
 
     /**
-     * StuckMessageRecovery constructor.
      * @param ResourceConnection $resourceConnection
      * @param QueueManagement $queueManagement
+     * @param ConsumerConfigInterface $consumerConfig
      * @param SerializerInterface $serializer
      * @param Config $config
      * @param DataSyncState $dataSyncState
@@ -56,6 +45,7 @@ class StuckMessageRecovery
     public function __construct(
         private readonly ResourceConnection $resourceConnection,
         private readonly QueueManagement $queueManagement,
+        private readonly ConsumerConfigInterface $consumerConfig,
         private readonly SerializerInterface $serializer,
         private readonly Config $config,
         private readonly DataSyncState $dataSyncState,
@@ -79,7 +69,7 @@ class StuckMessageRecovery
     }
 
     /**
-     * @return list<array{relationId: int, numberOfTrials: int, queueName: string, body: string}>
+     * @return list<array{relationId: int, messageId: int, numberOfTrials: int, queueName: string, body: string}>
      */
     private function findStuckMessages(): array
     {
@@ -87,7 +77,11 @@ class StuckMessageRecovery
         $select     = $connection->select()
             ->from(
                 ['qms' => $this->resourceConnection->getTableName('queue_message_status')],
-                ['relationId' => 'qms.id', 'numberOfTrials' => 'qms.number_of_trials']
+                [
+                    'relationId'     => 'qms.id',
+                    'messageId'      => 'qms.message_id',
+                    'numberOfTrials' => 'qms.number_of_trials',
+                ]
             )
             ->joinInner(
                 ['q' => $this->resourceConnection->getTableName('queue')],
@@ -100,7 +94,7 @@ class StuckMessageRecovery
                 ['body' => 'qm.body']
             )
             ->where('qms.status = ?', QueueManagement::MESSAGE_STATUS_IN_PROGRESS)
-            ->where('q.name IN (?)', self::QUEUES)
+            ->where('q.name IN (?)', Topics::ALL)
             ->where('qms.updated_at < DATE_SUB(NOW(), INTERVAL ? MINUTE)', $this->config->getStuckMessageThresholdMinutes())
             ->order('qms.id ASC')
             ->limit(self::BATCH_LIMIT);
@@ -109,6 +103,7 @@ class StuckMessageRecovery
         foreach ($connection->fetchAll($select) as $row) {
             $result[] = [
                 'relationId'     => (int) $row['relationId'],
+                'messageId'      => (int) $row['messageId'],
                 'numberOfTrials' => (int) $row['numberOfTrials'],
                 'queueName'      => (string) $row['queueName'],
                 'body'           => (string) $row['body'],
@@ -118,11 +113,12 @@ class StuckMessageRecovery
     }
 
     /**
-     * @param array{relationId: int, numberOfTrials: int, queueName: string, body: string} $message
+     * @param array{relationId: int, messageId: int, numberOfTrials: int, queueName: string, body: string} $message
      * @return void
      */
     private function retry(array $message): void
     {
+        $this->releaseLock($message['queueName'], $message['messageId']);
         $this->queueManagement->pushToQueueForRetry($message['relationId']);
 
         $text = sprintf(
@@ -141,7 +137,40 @@ class StuckMessageRecovery
     }
 
     /**
-     * @param array{relationId: int, numberOfTrials: int, queueName: string, body: string} $message
+     * @param string $queueName
+     * @param int $messageId
+     * @return void
+     */
+    private function releaseLock(string $queueName, int $messageId): void
+    {
+        $codes = [];
+        foreach ($this->consumerConfig->getConsumers() as $consumer) {
+            if ($consumer->getQueue() === $queueName) {
+                // Must equal the lock code MessageController builds (md5); a lookup key, not security.
+                $codes[] = hash('md5', $consumer->getName() . '-' . $messageId);
+            }
+        }
+        if ($codes === []) {
+            return;
+        }
+
+        try {
+            $this->resourceConnection->getConnection()->delete(
+                $this->resourceConnection->getTableName('queue_lock'),
+                ['message_code IN (?)' => $codes]
+            );
+        } catch (\Throwable $e) {
+            $this->logger->warning(sprintf(
+                'Yespo CDP: could not release the queue lock of stuck message #%d on "%s": %s',
+                $messageId,
+                $queueName,
+                $e->getMessage()
+            ));
+        }
+    }
+
+    /**
+     * @param array{relationId: int, messageId: int, numberOfTrials: int, queueName: string, body: string} $message
      * @return void
      */
     private function fail(array $message): void
@@ -169,7 +198,7 @@ class StuckMessageRecovery
 
     /**
      * @param string $row
-     * @param array{relationId: int, numberOfTrials: int, queueName: string, body: string} $message
+     * @param array{relationId: int, messageId: int, numberOfTrials: int, queueName: string, body: string} $message
      * @return void
      */
     private function markRowFailed(string $row, array $message): void
@@ -205,6 +234,9 @@ class StuckMessageRecovery
     {
         try {
             $decoded = $this->serializer->unserialize($body);
+            if (is_string($decoded)) {
+                $decoded = $this->serializer->unserialize($decoded);
+            }
         } catch (\InvalidArgumentException) {
             return [];
         }

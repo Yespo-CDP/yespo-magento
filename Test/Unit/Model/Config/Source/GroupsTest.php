@@ -8,6 +8,7 @@ declare(strict_types=1);
 namespace Yespo\Cdp\Test\Unit\Model\Config\Source;
 
 use Yespo\Cdp\Api\ApiClientInterface;
+use Yespo\Cdp\Exception\ApiException;
 use Yespo\Cdp\Model\Config as YespoConfig;
 use Yespo\Cdp\Model\Config\Source\Groups;
 use Magento\Framework\App\CacheInterface;
@@ -168,5 +169,20 @@ class GroupsTest extends TestCase
             . 'then click Refresh Options above to load available groups.',
             $this->source->getCommentText('')
         );
+    }
+
+    /**
+     * @return void
+     */
+    public function testApiFailureGivesNoOptionsWithoutCachingThem(): void
+    {
+        $this->cache->method('load')->willReturn(false);
+        $this->scopeConfig->method('isSetFlag')->willReturn(true);
+        $this->apiClient->method('getGroups')->willThrowException(new ApiException('HTTP 503', true, 503));
+
+        $this->cache->expects($this->never())->method('save');
+        $this->logger->expects($this->once())->method('warning')->with($this->stringContains('HTTP 503'));
+
+        $this->assertSame([], $this->source->toOptionArray());
     }
 }

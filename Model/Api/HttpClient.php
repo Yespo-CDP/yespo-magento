@@ -10,17 +10,15 @@ namespace Yespo\Cdp\Model\Api;
 use Yespo\Cdp\Exception\ApiException;
 use Yespo\Cdp\Logger\Logger;
 use Yespo\Cdp\Model\Config;
-use Magento\Framework\App\Cache\TypeListInterface;
 use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Framework\App\Config\Storage\WriterInterface;
 
 /**
- * Class HttpClient
- * @package Yespo\Cdp\Model\Api
+ * HTTP client for the Yespo API.
  */
 class HttpClient
 {
-    private const MODULE_UA = 'Yespo-Cdp/1.0 (Magento2)';
+    private const MODULE_UA = 'Yespo-Cdp/1.3.0 (Magento2)';
 
     /**
      * @var array<int, string>
@@ -45,6 +43,13 @@ class HttpClient
 
     private const LOG_BODY_MAX_LEN = 1000;
 
+    private const CONNECTION_FAILURE_COUNT_PATH = 'yespo_cdp_options/advanced/connection_failure_count';
+    private const CONNECTION_FAILURE_SINCE_PATH = 'yespo_cdp_options/advanced/connection_failure_since';
+    private const WEB_PUSH_PATH = '/site/webpush/';
+    private const DATA_TRANSFER_PATHS = ['/api/v1/contact', '/api/v1/orders', '/api/v1/importstatus'];
+
+    private const RETRYABLE_STATUSES = [429, 500, 502, 503, 504];
+
     private int $lastStatusCode = 0;
 
     private string $lastResponseBody = '';
@@ -52,11 +57,9 @@ class HttpClient
     private string $lastRequestId = '';
 
     /**
-     * HttpClient constructor.
      * @param CurlClientInterface $curl
      * @param Config $config
      * @param WriterInterface $configWriter
-     * @param TypeListInterface $cacheTypeList
      * @param Logger $logger
      * @param RateLimiter $rateLimiter
      */
@@ -64,7 +67,6 @@ class HttpClient
         private readonly CurlClientInterface $curl,
         private readonly Config $config,
         private readonly WriterInterface $configWriter,
-        private readonly TypeListInterface $cacheTypeList,
         private readonly Logger $logger,
         private readonly RateLimiter $rateLimiter
     ) {
@@ -77,7 +79,7 @@ class HttpClient
      * @return string|array<mixed>
      * @throws ApiException
      */
-    public function get(string $path, array $params = [], bool $rawResponse = false): string|array
+    public function get(string $path, array $params = [], bool $rawResponse = false)
     {
         $this->lastRequestId = $this->newRequestId();
         $url                 = $this->buildUrl($path);
@@ -87,9 +89,9 @@ class HttpClient
 
         $this->throttle($path);
         $this->logRequest('GET', $url);
-        $this->curl->request('GET', $url, $this->buildHeaders(true, $rawResponse, null, false), $this->buildOptions());
+        $response = $this->curl->request('GET', $url, $this->buildHeaders(true, $rawResponse, null, false), $this->buildOptions($path));
 
-        return $this->processResponse($rawResponse, $path);
+        return $this->processResponse($response, $rawResponse, $path);
     }
 
     /**
@@ -111,35 +113,16 @@ class HttpClient
         $jsonBody            = $this->encodeBody($body);
 
         $this->throttle($path);
-        $this->logRequest('POST', $url, $jsonBody);
-        $this->curl->request(
+        $this->logRequest('POST', $url);
+        $response = $this->curl->request(
             'POST',
             $url,
             $this->buildHeaders($auth, false, $userAgent),
-            $this->buildOptions(),
+            $this->buildOptions($path),
             $jsonBody
         );
 
-        return (array) $this->processResponse(false, $path);
-    }
-
-    /**
-     * @param string $path
-     * @param array<string, mixed> $body
-     * @return array<mixed>
-     * @throws ApiException
-     */
-    public function put(string $path, array $body = []): array
-    {
-        $this->lastRequestId = $this->newRequestId();
-        $url                 = $this->buildUrl($path);
-        $jsonBody            = $this->encodeBody($body);
-
-        $this->throttle($path);
-        $this->logRequest('PUT', $url, $jsonBody);
-        $this->curl->request('PUT', $url, $this->buildHeaders(), $this->buildOptions(), $jsonBody);
-
-        return (array) $this->processResponse(false, $path);
+        return (array) $this->processResponse($response, false, $path, $auth);
     }
 
     /**
@@ -149,7 +132,7 @@ class HttpClient
      * @return string|array<mixed>
      * @throws ApiException
      */
-    public function delete(string $path, array $params = [], bool $rawResponse = false): string|array
+    public function delete(string $path, array $params = [], bool $rawResponse = false)
     {
         $this->lastRequestId = $this->newRequestId();
         $url                 = $this->buildUrl($path);
@@ -159,9 +142,33 @@ class HttpClient
 
         $this->throttle($path);
         $this->logRequest('DELETE', $url);
-        $this->curl->request('DELETE', $url, $this->buildHeaders(true, $rawResponse, null, false), $this->buildOptions());
+        $response = $this->curl->request('DELETE', $url, $this->buildHeaders(true, $rawResponse, null, false), $this->buildOptions($path));
 
-        return $this->processResponse($rawResponse, $path);
+        return $this->processResponse($response, $rawResponse, $path);
+    }
+
+    /**
+     * @param string $url
+     * @param array<string, mixed> $body
+     * @return void
+     * @throws ApiException
+     */
+    public function postLog(string $url, array $body): void
+    {
+        $response = $this->curl->request('POST', $url, $this->buildHeaders(false), $this->buildOptions($url), $this->encodeBody($body));
+
+        if ($response->isTransportError()) {
+            throw new ApiException(sprintf('Yespo log delivery failed: %s', $response->error), true, 0);
+        }
+
+        $status = $response->status;
+        if ($status < 200 || $status >= 300) {
+            throw new ApiException(
+                sprintf('Yespo log delivery failed: HTTP %d%s', $status, $this->bodyForLog($response->body)),
+                $status === 429 || $status >= 500,
+                $status
+            );
+        }
     }
 
     /**
@@ -197,8 +204,20 @@ class HttpClient
         try {
             return bin2hex(random_bytes(4));
         } catch (\Throwable) {
-            return substr(md5(uniqid('', true)), 0, 8);
+            return substr(hash('sha256', uniqid('', true)), 0, 8);
         }
+    }
+
+    /**
+     * The response body can hold an email address, so it is logged only with debug on.
+     *
+     * @param string $body
+     * @param string $prefix
+     * @return string
+     */
+    private function bodyForLog(string $body, string $prefix = ' - '): string
+    {
+        return $this->config->isDebugEnabled() ? $prefix . $this->truncateBody($body) : '';
     }
 
     /**
@@ -225,21 +244,49 @@ class HttpClient
     /**
      * @param string $method
      * @param string $url
-     * @param string $body
      * @return void
      */
-    private function logRequest(string $method, string $url, string $body = ''): void
+    private function logRequest(string $method, string $url): void
     {
         if (!$this->config->isDebugEnabled()) {
             return;
         }
 
-        $line = sprintf('Yespo API request [%s]: %s %s', $this->lastRequestId, $method, $url);
-        if ($body !== '') {
-            $line .= ' - ' . $this->truncateBody($body);
+        $this->logger->info(sprintf('Yespo API request [%s]: %s %s', $this->lastRequestId, $method, $url));
+    }
+
+    /**
+     * @param HttpResponse $response
+     * @param string $path
+     * @return void
+     */
+    private function logTiming(HttpResponse $response, string $path): void
+    {
+        if ($response->isTransportError()) {
+            return;
         }
 
-        $this->logger->info($line);
+        if ($this->config->isDebugEnabled()) {
+            $this->logger->info(sprintf(
+                'Yespo API response [%s]: HTTP %d %s in %d ms',
+                $this->lastRequestId,
+                $response->status,
+                $path,
+                $response->durationMs
+            ));
+        }
+
+        $timeout   = $this->timeoutFor($path);
+        $timeoutMs = $timeout * 1000;
+        if ($timeoutMs > 0 && $response->durationMs * 2 > $timeoutMs) {
+            $this->logger->warning(sprintf(
+                'Yespo API slow response [%s]: %s took %d ms (timeout %d s)',
+                $this->lastRequestId,
+                $path,
+                $response->durationMs,
+                $timeout
+            ));
+        }
     }
 
     /**
@@ -313,14 +360,31 @@ class HttpClient
     }
 
     /**
-     * @return array<int, mixed>
+     * @param string $path
+     * @return array{timeout: int, connect_timeout: int}
      */
-    private function buildOptions(): array
+    private function buildOptions(string $path): array
     {
         return [
-            CURLOPT_TIMEOUT        => $this->config->getHttpTimeout(),
-            CURLOPT_CONNECTTIMEOUT => $this->config->getHttpConnectTimeout(),
+            'timeout'         => $this->timeoutFor($path),
+            'connect_timeout' => $this->config->getHttpConnectTimeout(),
         ];
+    }
+
+    /**
+     * @param string $path
+     * @return int
+     */
+    private function timeoutFor(string $path): int
+    {
+        if (str_contains($path, self::WEB_PUSH_PATH)) {
+            $webPush = $this->config->getHttpTimeoutWebPush();
+            if ($webPush > 0) {
+                return $webPush;
+            }
+        }
+
+        return $this->config->getHttpTimeout();
     }
 
     /**
@@ -344,20 +408,31 @@ class HttpClient
     }
 
     /**
+     * @param HttpResponse $response
      * @param bool $rawResponse
      * @param string $path
+     * @param bool $affectsIntegrationState
      * @return string|array<mixed>
      * @throws ApiException
      */
-    private function processResponse(bool $rawResponse, string $path): string|array
+    private function processResponse(
+        HttpResponse $response,
+        bool $rawResponse,
+        string $path,
+        bool $affectsIntegrationState = true
+    ): string|array
     {
-        $status = $this->curl->getStatus();
-        $body   = $this->curl->getBody();
+        $error  = $response->error;
+        $status = $response->isTransportError() ? 0 : $response->status;
+        $body   = $response->body;
 
         $this->lastStatusCode   = $status;
         $this->lastResponseBody = $body;
 
-        $this->handleError($status, $body, $path);
+        $this->logTiming($response, $path);
+
+        $countsTowardsPause = $affectsIntegrationState && $this->isDataTransfer($path);
+        $this->handleError($status, $body, $path, $error, $response->retryAfter, $countsTowardsPause);
 
         if ($rawResponse) {
             return $body;
@@ -371,14 +446,18 @@ class HttpClient
             $decoded = json_decode($body, true, 512, JSON_THROW_ON_ERROR);
         } catch (\JsonException $e) {
             $message = sprintf(
-                'Yespo API returned invalid JSON for %s (status %d) [%s]: %s - body: %s',
+                'Yespo API returned invalid JSON for %s (status %d) [%s]: %s%s',
                 $path,
                 $status,
                 $this->lastRequestId,
                 $e->getMessage(),
-                $this->truncateBody($body)
+                $this->bodyForLog($body, ' - body: ')
             );
-            $this->logger->error($message);
+            if ($status >= 200 && $status < 300) {
+                $this->logger->debug($message);
+            } else {
+                $this->logger->error($message);
+            }
 
             throw new ApiException($message, true, $status);
         }
@@ -390,46 +469,113 @@ class HttpClient
      * @param int $status
      * @param string $body
      * @param string $path
+     * @param string $transportError
+     * @param int $retryAfter
+     * @param bool $countsTowardsPause
      * @return void
      * @throws ApiException
      */
-    private function handleError(int $status, string $body, string $path): void
+    private function handleError(
+        int $status,
+        string $body,
+        string $path,
+        string $transportError = '',
+        int $retryAfter = 0,
+        bool $countsTowardsPause = true
+    ): void
     {
         if ($status >= 200 && $status < 300) {
-            $this->resetConnectionFailureCount();
+            if ($countsTowardsPause) {
+                $this->resetConnectionFailureCount();
+            }
             return;
         }
 
         $exceptionMessage = sprintf(
-            'Yespo API error [%s]: HTTP %d %s - %s',
+            'Yespo API error [%s]: HTTP %d %s%s',
             $this->lastRequestId,
             $status,
             $path,
-            $this->truncateBody($body)
+            $this->bodyForLog($body)
         );
-        $logMessage       = $exceptionMessage;
 
         if ($status === 0) {
-            $this->logger->warning($logMessage);
-            $this->registerConnectionFailure();
-            throw new ApiException($exceptionMessage, true, $status);
+            $this->throwTransportError($exceptionMessage, $path, $transportError, $countsTowardsPause);
         }
 
         if ($status === 401) {
-            if ($this->config->getDisabledReason() !== Config::DISABLED_REASON_INVALID_KEY) {
-                $this->logger->error($logMessage);
-                $this->disableIntegration(Config::DISABLED_REASON_INVALID_KEY);
-            }
-            throw new ApiException($exceptionMessage, false, $status);
+            $this->throwUnauthorized($exceptionMessage);
         }
 
-        if ($status === 429 || $status === 500 || $status === 502 || $status === 503 || $status === 504) {
-            $this->logger->warning($logMessage);
-            throw new ApiException($exceptionMessage, true, $status);
+        if (in_array($status, self::RETRYABLE_STATUSES, true)) {
+            $this->logger->warning(
+                $retryAfter > 0
+                    ? $exceptionMessage . sprintf(' (Retry-After: %ds)', $retryAfter)
+                    : $exceptionMessage
+            );
+            throw new ApiException($exceptionMessage, true, $status, null, $retryAfter);
         }
 
-        $this->logger->error($logMessage);
+        $this->logger->error($exceptionMessage);
         throw new ApiException($exceptionMessage, false, $status);
+    }
+
+    /**
+     * @param string $exceptionMessage
+     * @param string $path
+     * @param string $transportError
+     * @param bool $countsTowardsPause
+     * @return never
+     * @throws ApiException
+     */
+    private function throwTransportError(
+        string $exceptionMessage,
+        string $path,
+        string $transportError,
+        bool $countsTowardsPause
+    ): never {
+        if ($transportError !== '') {
+            $exceptionMessage = sprintf(
+                'Yespo API connection error [%s]: %s - %s',
+                $this->lastRequestId,
+                $path,
+                $transportError
+            );
+        }
+        $this->logger->warning($exceptionMessage);
+        if ($countsTowardsPause) {
+            $this->registerConnectionFailure();
+        }
+        throw new ApiException($exceptionMessage, true, 0);
+    }
+
+    /**
+     * @param string $exceptionMessage
+     * @return never
+     * @throws ApiException
+     */
+    private function throwUnauthorized(string $exceptionMessage): never
+    {
+        if ($this->config->getDisabledReasonRaw() !== Config::DISABLED_REASON_INVALID_KEY) {
+            $this->logger->error($exceptionMessage);
+            $this->disableIntegration(Config::DISABLED_REASON_INVALID_KEY);
+        }
+        throw new ApiException($exceptionMessage, false, 401);
+    }
+
+    /**
+     * @param string $path
+     * @return bool
+     */
+    private function isDataTransfer(string $path): bool
+    {
+        foreach (self::DATA_TRANSFER_PATHS as $prefix) {
+            if (str_starts_with($path, $prefix)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -437,17 +583,17 @@ class HttpClient
      */
     private function resetConnectionFailureCount(): void
     {
-        if ($this->config->getConnectionFailureCount() === 0) {
+        if ($this->config->getConnectionFailureCountRaw() === 0) {
             return;
         }
 
         $this->configWriter->save(
-            'yespo_cdp_options/advanced/connection_failure_count',
+            self::CONNECTION_FAILURE_COUNT_PATH,
             '0',
             ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
             0
         );
-        $this->cacheTypeList->cleanType('config');
+        $this->configWriter->delete(self::CONNECTION_FAILURE_SINCE_PATH, ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
     }
 
     /**
@@ -455,15 +601,24 @@ class HttpClient
      */
     private function registerConnectionFailure(): void
     {
-        if (!$this->config->isEnabled()) {
+        if (!$this->config->isEnabledRaw()) {
             return;
         }
 
-        $count = $this->config->getConnectionFailureCount() + 1;
+        $count = $this->config->getConnectionFailureCountRaw() + 1;
+
+        if ($count === 1 || $this->config->getConnectionFailureSinceRaw() === '') {
+            $this->configWriter->save(
+                self::CONNECTION_FAILURE_SINCE_PATH,
+                gmdate('Y-m-d H:i:s'),
+                ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
+                0
+            );
+        }
 
         if ($count >= $this->config->getConnectionFailureThreshold()) {
             $this->configWriter->save(
-                'yespo_cdp_options/advanced/connection_failure_count',
+                self::CONNECTION_FAILURE_COUNT_PATH,
                 '0',
                 ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
                 0
@@ -476,12 +631,11 @@ class HttpClient
         }
 
         $this->configWriter->save(
-            'yespo_cdp_options/advanced/connection_failure_count',
+            self::CONNECTION_FAILURE_COUNT_PATH,
             (string) $count,
             ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
             0
         );
-        $this->cacheTypeList->cleanType('config');
     }
 
     /**
@@ -502,6 +656,5 @@ class HttpClient
             ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
             0
         );
-        $this->cacheTypeList->cleanType('config');
     }
 }

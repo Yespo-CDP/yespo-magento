@@ -16,19 +16,17 @@ use Magento\Framework\Data\Form\Element\AbstractElement;
 use Magento\Store\Model\StoreManagerInterface;
 
 /**
- * Class ConnectionWidget
- * @package Yespo\Cdp\Block\Adminhtml\Form\Field
+ * Connection widget of the Yespo admin config.
  */
 class ConnectionWidget extends BaseField
 {
     /**
-     * ConnectionWidget constructor.
      * @param Context $context
      * @param Config $config
      * @param WebsiteResolver $websiteResolver
      * @param StoreManagerInterface $storeManager
      * @param DataSyncState $dataSyncState
-     * @param array $data
+     * @param array<string, mixed> $data
      */
     public function __construct(
         Context $context,
@@ -46,7 +44,7 @@ class ConnectionWidget extends BaseField
      */
     public function isConnected(): bool
     {
-        return $this->config->getApiKey() !== '';
+        return $this->config->isConnectedRaw();
     }
 
     /**
@@ -54,7 +52,7 @@ class ConnectionWidget extends BaseField
      */
     public function getOrganisationName(): string
     {
-        return $this->config->getOrganisationName();
+        return $this->config->getOrganisationNameRaw();
     }
 
     /**
@@ -62,7 +60,7 @@ class ConnectionWidget extends BaseField
      */
     public function isIntegrationEnabled(): bool
     {
-        return $this->config->isEnabled();
+        return $this->config->isEnabledRaw();
     }
 
     /**
@@ -70,7 +68,7 @@ class ConnectionWidget extends BaseField
      */
     public function isInvalidKeyError(): bool
     {
-        return $this->config->getDisabledReason() === Config::DISABLED_REASON_INVALID_KEY;
+        return $this->config->getDisabledReasonRaw() === Config::DISABLED_REASON_INVALID_KEY;
     }
 
     /**
@@ -78,7 +76,7 @@ class ConnectionWidget extends BaseField
      */
     public function isConnectionFailureError(): bool
     {
-        return $this->config->getDisabledReason() === Config::DISABLED_REASON_CONNECTION_FAILURE;
+        return $this->config->getDisabledReasonRaw() === Config::DISABLED_REASON_CONNECTION_FAILURE;
     }
 
     /**
@@ -118,7 +116,7 @@ class ConnectionWidget extends BaseField
      */
     public function isDomainRegistered(): bool
     {
-        return $this->config->isDomainRegistered();
+        return $this->config->isDomainRegisteredRaw();
     }
 
     /**
@@ -126,7 +124,7 @@ class ConnectionWidget extends BaseField
      */
     public function isSiteTrackingInstalled(): bool
     {
-        return $this->config->isDomainRegistered() && $this->config->getSiteScript() !== '';
+        return $this->config->isDomainRegisteredRaw() && $this->config->getSiteScriptRaw() !== '';
     }
 
     /**
@@ -134,7 +132,9 @@ class ConnectionWidget extends BaseField
      */
     public function isWebPushRegistered(): bool
     {
-        return $this->config->isWebPushDomainRegistered();
+        return $this->config->isWebPushDomainRegisteredRaw()
+            && $this->config->getWebPushPageScriptRaw() !== ''
+            && $this->config->getWebPushSwContentRaw() !== '';
     }
 
     /**
@@ -192,7 +192,7 @@ class ConnectionWidget extends BaseField
      */
     public function getConnectedWebsiteId(): ?int
     {
-        return $this->config->getConnectedWebsiteId();
+        return $this->config->getConnectedWebsiteIdRaw();
     }
 
     /**
@@ -200,7 +200,7 @@ class ConnectionWidget extends BaseField
      */
     public function getConnectedWebsiteName(): string
     {
-        $websiteId = $this->config->getConnectedWebsiteId();
+        $websiteId = $this->config->getConnectedWebsiteIdRaw();
         return $websiteId !== null ? $this->websiteResolver->getWebsiteName($websiteId) : '';
     }
 
@@ -216,8 +216,7 @@ class ConnectionWidget extends BaseField
     }
 
     /**
-     * @param string $state one of {@see Config::DATA_SYNC_STATE_LOADING}/_SUCCESS/_ERROR, or '' for
-     *     the hidden default icon
+     * @param string $state
      * @return array{class: string, symbol: string}
      */
     public function getDataSyncIconRender(string $state): array
@@ -274,7 +273,7 @@ class ConnectionWidget extends BaseField
     {
         if ($this->isDataSyncInvalidKeyError()) {
             return (string) __(
-                'Invalid API key. Deactivate the module and try again using a valid API key with Full '
+                'Invalid API key. Disable integration and try again using a valid API key with Full '
                 . 'access permissions. The configuration will restart, but any data already transferred '
                 . 'will not be lost.'
             );
@@ -322,6 +321,7 @@ class ConnectionWidget extends BaseField
     /**
      * @param AbstractElement $element
      * @return string
+     * @SuppressWarnings(PHPMD.UnusedFormalParameter)
      */
     protected function _getElementHtml(AbstractElement $element): string
     {

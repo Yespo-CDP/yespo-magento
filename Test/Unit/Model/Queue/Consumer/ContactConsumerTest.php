@@ -20,6 +20,7 @@ use Yespo\Cdp\Model\Queue\Consumer\ContactConsumer;
 use Yespo\Cdp\Model\Queue\RetryQueue;
 use Magento\Customer\Model\Customer;
 use Magento\Customer\Model\CustomerFactory;
+use Magento\Customer\Model\ResourceModel\Customer as CustomerResource;
 use Magento\Framework\Serialize\SerializerInterface;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -54,7 +55,7 @@ class ContactConsumerTest extends TestCase
         $this->monitoringLogger       = $this->createMock(MonitoringLogger::class);
         $this->dataSyncState          = $this->createMock(DataSyncState::class);
 
-        $this->config->method('isEnabled')->willReturn(true);
+        $this->config->method('isEnabledRaw')->willReturn(true);
         $this->config->method('isDataSyncEnabledRaw')->willReturn(true);
         $this->deleteEraseRateLimiter->method('tryReserveSlot')->willReturn(true);
         $this->monitoringLogger->method('buildData')->willReturnCallback(
@@ -64,6 +65,7 @@ class ContactConsumerTest extends TestCase
         $this->consumer = new ContactConsumer(
             $this->serializer,
             $this->customerFactory,
+            $this->createMock(CustomerResource::class),
             $this->customerMapper,
             $this->apiClient,
             $this->retryQueue,
@@ -85,7 +87,6 @@ class ContactConsumerTest extends TestCase
             ->disableOriginalConstructor()
             ->onlyMethods(['load'])
             ->getMock();
-        $customer->method('load')->willReturnSelf();
         $customer->setId($id);
         return $customer;
     }
@@ -105,6 +106,64 @@ class ContactConsumerTest extends TestCase
         $this->retryQueue->expects($this->never())->method('recordAttemptFailure');
 
         $this->consumer->processSyncMessage('{"customer_id":5,"_retry_id":9}');
+    }
+
+    /**
+     * @return void
+     */
+    public function testProcessSyncMessageClearsAbsentFieldsThroughTheBulkImport(): void
+    {
+        $customer = $this->makeLoadedCustomer(5);
+        $customer->setData('website_id', 2);
+
+        $this->serializer->method('unserialize')->willReturn(['customer_id' => 5, 'reset_absent' => true, '_retry_id' => 9]);
+        $this->customerFactory->method('create')->willReturn($customer);
+        $this->customerMapper->method('map')->willReturn(['externalCustomerId' => '5', 'email' => 'a@b.c']);
+        $this->customerMapper->method('getContactFieldsToUpdate')->with(2)->willReturn(['email', 'sms', 'address']);
+        $this->config->method('getCustomFieldIds')->willReturn([10]);
+
+        $this->apiClient->expects($this->never())->method('addOrUpdateContact');
+        $this->apiClient->expects($this->once())->method('contactsBulkUpdate')->with([
+            'contacts'        => [['externalCustomerId' => '5', 'email' => 'a@b.c']],
+            'dedupeOn'        => 'externalCustomerId',
+            'contactFields'   => ['email', 'sms', 'address'],
+            'customFieldsIDs' => [10],
+        ])->willReturn(['asyncSessionId' => 's-1']);
+        $this->retryQueue->expects($this->once())->method('delete')->with(9);
+
+        $this->consumer->processSyncMessage('{}');
+    }
+
+    public function testProcessSyncMessageLogsAContactTheBulkImportRejectedWithoutRetrying(): void
+    {
+        $this->serializer->method('unserialize')->willReturn(['customer_id' => 5, 'reset_absent' => true]);
+        $this->customerFactory->method('create')->willReturn($this->makeLoadedCustomer(5));
+        $this->customerMapper->method('map')->willReturn(['externalCustomerId' => '5']);
+        $this->config->method('getCustomFieldIds')->willReturn([]);
+        $this->serializer->method('serialize')->willReturn('[{"index":0,"errorCode":"INVALID_EMAIL"}]');
+        $this->apiClient->method('contactsBulkUpdate')
+            ->with($this->callback(static fn (array $payload): bool => !isset($payload['customFieldsIDs'])))
+            ->willReturn(['failedContacts' => [['index' => 0, 'errorCode' => 'INVALID_EMAIL']]]);
+
+        $this->logger->expects($this->once())->method('warning')->with($this->stringContains('INVALID_EMAIL'));
+        $this->retryQueue->expects($this->never())->method('createFirstFailure');
+
+        $this->consumer->processSyncMessage('{}');
+    }
+
+    public function testProcessSyncMessageRetriesAFailedBulkClearLikeAnyContactSync(): void
+    {
+        $payload = ['customer_id' => 5, 'reset_absent' => true];
+        $this->serializer->method('unserialize')->willReturn($payload);
+        $this->customerFactory->method('create')->willReturn($this->makeLoadedCustomer(5));
+        $this->customerMapper->method('map')->willReturn(['externalCustomerId' => '5']);
+        $this->config->method('getCustomFieldIds')->willReturn([]);
+        $this->apiClient->method('contactsBulkUpdate')->willThrowException(new ApiException('HTTP 503', true, 503));
+
+        $this->retryQueue->expects($this->once())->method('createFirstFailure')
+            ->with('yespo.contact.sync', $payload);
+
+        $this->consumer->processSyncMessage('{}');
     }
 
     public function testProcessSyncMessageSuccessWithoutRetryIdDoesNotTouchRetryQueue(): void
@@ -129,7 +188,6 @@ class ContactConsumerTest extends TestCase
             ->disableOriginalConstructor()
             ->onlyMethods(['load'])
             ->getMock();
-        $customer->method('load')->willReturnSelf();
 
         $this->serializer->method('unserialize')->willReturn($payload);
         $this->customerFactory->method('create')->willReturn($customer);
@@ -149,7 +207,6 @@ class ContactConsumerTest extends TestCase
             ->disableOriginalConstructor()
             ->onlyMethods(['load'])
             ->getMock();
-        $customer->method('load')->willReturnSelf();
 
         $this->serializer->method('unserialize')->willReturn($payload);
         $this->customerFactory->method('create')->willReturn($customer);
@@ -189,9 +246,66 @@ class ContactConsumerTest extends TestCase
         $this->apiClient->method('addOrUpdateContact')->willThrowException(new ApiException('boom', true, 500));
 
         $this->retryQueue->expects($this->once())->method('recordAttemptFailure')
-            ->with(9, $this->isType('string'), 'boom', $this->anything());
+            ->with(9, $this->callback('is_string'), 'boom', $this->anything());
         $this->retryQueue->expects($this->never())->method('createFirstFailure');
         $this->retryQueue->expects($this->never())->method('delete');
+
+        $this->consumer->processSyncMessage('{"customer_id":5,"_retry_id":9}');
+    }
+
+    /**
+     * @return void
+     */
+    public function testProcessSyncMessageRateLimitAndConnectionErrorsAreRetriedLater(): void
+    {
+        foreach ([new ApiException('HTTP 429', true, 429), new ApiException('Connection refused', true, 0)] as $error) {
+            $this->setUp();
+            $this->serializer->method('unserialize')->willReturn(['customer_id' => 5]);
+            $this->customerFactory->method('create')->willReturn($this->makeLoadedCustomer(5));
+            $this->customerMapper->method('map')->willReturn(['externalCustomerId' => '5']);
+            $this->apiClient->method('addOrUpdateContact')->willThrowException($error);
+
+            $this->retryQueue->expects($this->once())->method('createFirstFailure')
+                ->with('yespo.contact.sync', ['customer_id' => 5], RetryQueue::PROFILE_REALTIME);
+            $this->monitoringLogger->expects($this->never())->method('logError');
+            $this->dataSyncState->expects($this->never())->method('save');
+
+            $this->consumer->processSyncMessage('{"customer_id":5}');
+        }
+    }
+
+    /**
+     * @return void
+     */
+    public function testProcessDeleteMessageRateLimitAndConnectionErrorsAreRetriedLater(): void
+    {
+        foreach ([new ApiException('HTTP 429', true, 429), new ApiException('Connection refused', true, 0)] as $error) {
+            $this->setUp();
+            $this->serializer->method('unserialize')->willReturn(['customer_id' => 5, 'erase' => false]);
+            $this->apiClient->method('deleteContactByExternalId')->willThrowException($error);
+
+            $this->retryQueue->expects($this->once())->method('createFirstFailure')
+                ->with('yespo.contact.delete', ['customer_id' => 5, 'erase' => false], RetryQueue::PROFILE_REALTIME);
+            $this->monitoringLogger->expects($this->never())->method('logError');
+            $this->dataSyncState->expects($this->never())->method('save');
+
+            $this->consumer->processDeleteMessage('{"customer_id":5,"erase":false}');
+        }
+    }
+
+    /**
+     * @return void
+     */
+    public function testProcessSyncMessageRetriesARateLimitedContactNoSoonerThanRetryAfter(): void
+    {
+        $this->serializer->method('unserialize')->willReturn(['customer_id' => 5, '_retry_id' => 9]);
+        $this->customerFactory->method('create')->willReturn($this->makeLoadedCustomer(5));
+        $this->customerMapper->method('map')->willReturn(['externalCustomerId' => '5']);
+        $this->apiClient->method('addOrUpdateContact')
+            ->willThrowException(new ApiException('HTTP 429', true, 429, null, 600));
+
+        $this->retryQueue->expects($this->once())->method('recordAttemptFailure')
+            ->with(9, $this->anything(), $this->anything(), ['customerId' => 5], RetryQueue::PROFILE_REALTIME, 600);
 
         $this->consumer->processSyncMessage('{"customer_id":5,"_retry_id":9}');
     }
@@ -258,6 +372,50 @@ class ContactConsumerTest extends TestCase
         $this->consumer->processSyncMessage('{"customer_id":5}');
     }
 
+    /**
+     * @return void
+     */
+    public function testProcessSyncMessageHttp401AfterACompleteExportKeepsTheDataSyncSectionSuccessful(): void
+    {
+        $payload  = ['customer_id' => 5];
+        $customer = $this->makeLoadedCustomer(5);
+        $this->serializer->method('unserialize')->willReturn($payload);
+        $this->customerFactory->method('create')->willReturn($customer);
+        $this->customerMapper->method('map')->willReturn(['externalCustomerId' => '5']);
+        $this->apiClient->method('addOrUpdateContact')->willThrowException(new ApiException('Unauthorized', false, 401));
+        $this->config->method('isContactsImportCompleteRaw')->willReturn(true);
+        $this->config->method('isOrdersImportCompleteRaw')->willReturn(true);
+
+        $this->dataSyncState->expects($this->never())->method('save');
+        $this->monitoringLogger->expects($this->once())->method('logError')
+            ->with(EventCode::SEND_CONTACT_FAILED, 'Invalid API key detected during ongoing contact sync.', $this->anything());
+        $this->retryQueue->expects($this->never())->method('createFirstFailure');
+
+        $this->consumer->processSyncMessage('{"customer_id":5}');
+    }
+
+    /**
+     * @return void
+     */
+    public function testProcessSyncMessageHttp401DuringAnUnfinishedExportPutsTheDataSyncSectionInError(): void
+    {
+        $payload  = ['customer_id' => 5];
+        $customer = $this->makeLoadedCustomer(5);
+        $this->serializer->method('unserialize')->willReturn($payload);
+        $this->customerFactory->method('create')->willReturn($customer);
+        $this->customerMapper->method('map')->willReturn(['externalCustomerId' => '5']);
+        $this->apiClient->method('addOrUpdateContact')->willThrowException(new ApiException('Unauthorized', false, 401));
+        $this->config->method('isContactsImportCompleteRaw')->willReturn(true);
+        $this->config->method('isOrdersImportCompleteRaw')->willReturn(false);
+
+        $this->dataSyncState->expects($this->once())->method('save')->with($this->callback(
+            static fn (array $state): bool => $state['data_sync_state'] === Config::DATA_SYNC_STATE_ERROR
+                && $state['contacts_error_type'] === Config::CONTACTS_ERROR_TYPE_INVALID_KEY
+        ));
+
+        $this->consumer->processSyncMessage('{"customer_id":5}');
+    }
+
     public function testProcessDeleteMessageHttp401NeverQueuesRetry(): void
     {
         $payload = ['customer_id' => 5, 'erase' => true];
@@ -313,6 +471,46 @@ class ContactConsumerTest extends TestCase
         $this->retryQueue->expects($this->never())->method('recordAttemptFailure');
 
         $this->consumer->processSyncMessage('{"customer_id":5,"_retry_id":9}');
+    }
+
+    /**
+     * @return void
+     */
+    public function testProcessSyncMessageDuplicatedRequestIs409IsTreatedAsDone(): void
+    {
+        $payload  = ['customer_id' => 5, '_retry_id' => 9];
+        $customer = $this->makeLoadedCustomer(5);
+        $this->serializer->method('unserialize')->willReturn($payload);
+        $this->customerFactory->method('create')->willReturn($customer);
+        $this->customerMapper->method('map')->willReturn(['externalCustomerId' => '5']);
+        $this->apiClient->method('addOrUpdateContact')
+            ->willThrowException(new ApiException('Duplicated request', false, 409, null, 60));
+
+        $this->monitoringLogger->expects($this->never())->method('logError');
+        $this->retryQueue->expects($this->once())->method('delete')->with(9);
+        $this->retryQueue->expects($this->never())->method('createFirstFailure');
+        $this->retryQueue->expects($this->never())->method('recordAttemptFailure');
+
+        $this->consumer->processSyncMessage('{"customer_id":5,"_retry_id":9}');
+    }
+
+    /**
+     * @return void
+     */
+    public function testProcessDeleteMessageContactNotFoundInYespoIsTreatedAsDone(): void
+    {
+        $payload = ['customer_id' => 5, 'erase' => true, '_retry_id' => 9];
+        $this->serializer->method('unserialize')->willReturn($payload);
+        $this->apiClient->method('deleteContactByExternalId')->willThrowException(
+            new ApiException('Yespo API error: HTTP 400 - Contact with externalCustomerId 5 was not found', false, 400)
+        );
+
+        $this->monitoringLogger->expects($this->never())->method('logError');
+        $this->retryQueue->expects($this->once())->method('delete')->with(9);
+        $this->retryQueue->expects($this->never())->method('createFirstFailure');
+        $this->retryQueue->expects($this->never())->method('recordAttemptFailure');
+
+        $this->consumer->processDeleteMessage('{"customer_id":5,"erase":true,"_retry_id":9}');
     }
 
     public function testProcessDeleteMessageNonRetryableFailureLogsImmediatelyAndNeverQueues(): void
@@ -389,6 +587,7 @@ class ContactConsumerTest extends TestCase
         $this->consumer = new ContactConsumer(
             $this->serializer,
             $this->customerFactory,
+            $this->createMock(CustomerResource::class),
             $this->customerMapper,
             $this->apiClient,
             $this->retryQueue,
@@ -418,6 +617,7 @@ class ContactConsumerTest extends TestCase
         $this->consumer = new ContactConsumer(
             $this->serializer,
             $this->customerFactory,
+            $this->createMock(CustomerResource::class),
             $this->customerMapper,
             $this->apiClient,
             $this->retryQueue,
@@ -458,7 +658,7 @@ class ContactConsumerTest extends TestCase
         $this->apiClient->method('deleteContactByExternalId')->willThrowException(new ApiException('boom', true, 500));
 
         $this->retryQueue->expects($this->once())->method('recordAttemptFailure')
-            ->with(4, $this->isType('string'), 'boom', $this->anything());
+            ->with(4, $this->callback('is_string'), 'boom', $this->anything());
         $this->retryQueue->expects($this->never())->method('createFirstFailure');
 
         $this->consumer->processDeleteMessage('{"customer_id":5,"erase":true,"_retry_id":4}');
@@ -475,10 +675,11 @@ class ContactConsumerTest extends TestCase
     public function testProcessSyncMessageSkipsWhenAccountDisconnected(): void
     {
         $this->config = $this->createMock(Config::class);
-        $this->config->method('isEnabled')->willReturn(false);
+        $this->config->method('isEnabledRaw')->willReturn(false);
         $this->consumer = new ContactConsumer(
             $this->serializer,
             $this->customerFactory,
+            $this->createMock(CustomerResource::class),
             $this->customerMapper,
             $this->apiClient,
             $this->retryQueue,
@@ -503,10 +704,11 @@ class ContactConsumerTest extends TestCase
     public function testProcessDeleteMessageSkipsWhenAccountDisconnected(): void
     {
         $this->config = $this->createMock(Config::class);
-        $this->config->method('isEnabled')->willReturn(false);
+        $this->config->method('isEnabledRaw')->willReturn(false);
         $this->consumer = new ContactConsumer(
             $this->serializer,
             $this->customerFactory,
+            $this->createMock(CustomerResource::class),
             $this->customerMapper,
             $this->apiClient,
             $this->retryQueue,
@@ -530,11 +732,12 @@ class ContactConsumerTest extends TestCase
     public function testProcessSyncMessageSkipsWhenDataSyncDisabled(): void
     {
         $this->config = $this->createMock(Config::class);
-        $this->config->method('isEnabled')->willReturn(true);
+        $this->config->method('isEnabledRaw')->willReturn(true);
         $this->config->method('isDataSyncEnabledRaw')->willReturn(false);
         $this->consumer = new ContactConsumer(
             $this->serializer,
             $this->customerFactory,
+            $this->createMock(CustomerResource::class),
             $this->customerMapper,
             $this->apiClient,
             $this->retryQueue,
@@ -559,11 +762,12 @@ class ContactConsumerTest extends TestCase
     public function testProcessDeleteMessageSkipsWhenDataSyncDisabled(): void
     {
         $this->config = $this->createMock(Config::class);
-        $this->config->method('isEnabled')->willReturn(true);
+        $this->config->method('isEnabledRaw')->willReturn(true);
         $this->config->method('isDataSyncEnabledRaw')->willReturn(false);
         $this->consumer = new ContactConsumer(
             $this->serializer,
             $this->customerFactory,
+            $this->createMock(CustomerResource::class),
             $this->customerMapper,
             $this->apiClient,
             $this->retryQueue,
@@ -582,5 +786,17 @@ class ContactConsumerTest extends TestCase
         $this->retryQueue->expects($this->never())->method('recordAttemptFailure');
 
         $this->consumer->processDeleteMessage('{"customer_id":5,"erase":true,"_retry_id":11}');
+    }
+
+    /**
+     * @return void
+     */
+    public function testAnUnreadableSyncMessageIsSkippedWithoutAnException(): void
+    {
+        $this->serializer->method('unserialize')->willThrowException(new \InvalidArgumentException('Unable to unserialize value.'));
+        $this->apiClient->expects($this->never())->method('addOrUpdateContact');
+
+        $this->consumer->processSyncMessage('not json');
+        $this->addToAssertionCount(1);
     }
 }

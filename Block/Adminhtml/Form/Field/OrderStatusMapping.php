@@ -15,8 +15,7 @@ use Magento\Framework\DataObject;
 use Magento\Framework\Exception\LocalizedException;
 
 /**
- * Class OrderStatusMapping
- * @package Yespo\Cdp\Block\Adminhtml\Form\Field
+ * Maps Magento order statuses to Yespo order statuses.
  */
 class OrderStatusMapping extends AbstractFieldArray
 {
@@ -24,7 +23,6 @@ class OrderStatusMapping extends AbstractFieldArray
     private ?YespoOrderStatusColumn $yespoStatusRenderer = null;
 
     /**
-     * OrderStatusMapping constructor.
      * @param Context $context
      * @param Config $config
      * @param array<string, mixed> $data
@@ -81,17 +79,19 @@ class OrderStatusMapping extends AbstractFieldArray
      */
     protected function _getElementHtml(AbstractElement $element): string
     {
-        if (!$this->config->isDataSyncEnabled() && !$this->config->wasDataSyncEverStarted()) {
+        if (!$this->config->isDataSyncEnabledRaw() && !$this->config->wasDataSyncEverStartedRaw()) {
             return parent::_getElementHtml($element);
         }
 
         $element->setData('disabled', true);
-        $note = '<p class="note" style="margin-top:8px">' . $this->escapeHtml(
+        /** @var string $message Escaper::escapeHtml() returns a string for a string input */
+        $message = $this->_escaper->escapeHtml(
             (string) __(
                 'Locked because the historical import has been started. Reconnect the integration '
                 . 'from scratch to change the mapping.'
             )
-        ) . '</p>';
+        );
+        $note = '<p class="note" style="margin-top:8px">' . $message . '</p>';
 
         return parent::_getElementHtml($element) . $note;
     }

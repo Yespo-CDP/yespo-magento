@@ -17,7 +17,7 @@
     </testsuites>
     <coverage>
         <report>
-            <html outputDirectory="../../../../../../../../var/report/unit/Yespo_Cdp"/>
+            <html outputDirectory="../../../../../../var/report/unit/Yespo_Cdp"/>
         </report>
     </coverage>
     <php>
@@ -26,10 +26,11 @@
     </php>
     <source>
         <include>
-            <directory suffix=".php">../../../</directory>
+            <directory suffix=".php">../../</directory>
         </include>
         <exclude>
-            <directory>../../../Test</directory>
+            <directory>../../Test</directory>
+            <file>../../registration.php</file>
         </exclude>
     </source>
 </phpunit>

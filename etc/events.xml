@@ -4,13 +4,31 @@
     <event name="customer_save_after">
         <observer name="yespo_cdp_customer_update" instance="Yespo\Cdp\Observer\CustomerUpdateObserver"/>
     </event>
+    <event name="customer_address_save_before">
+        <observer name="yespo_cdp_customer_address_snapshot" instance="Yespo\Cdp\Observer\CustomerAddressSnapshotObserver"/>
+    </event>
     <event name="customer_address_save_after">
         <observer name="yespo_cdp_customer_address_update" instance="Yespo\Cdp\Observer\CustomerAddressUpdateObserver"/>
+    </event>
+    <event name="customer_address_delete_before">
+        <observer name="yespo_cdp_customer_address_delete_snapshot" instance="Yespo\Cdp\Observer\CustomerAddressDeleteSnapshotObserver"/>
+    </event>
+    <event name="customer_address_delete_commit_after">
+        <observer name="yespo_cdp_customer_address_delete" instance="Yespo\Cdp\Observer\CustomerAddressDeleteObserver"/>
     </event>
     <event name="customer_delete_after">
         <observer name="yespo_cdp_customer_delete" instance="Yespo\Cdp\Observer\CustomerDeleteObserver"/>
     </event>
+    <event name="sales_quote_save_commit_after">
+        <observer name="yespo_cdp_cart_change" instance="Yespo\Cdp\Observer\CartChangeObserver"/>
+    </event>
     <event name="sales_order_save_after">
         <observer name="yespo_cdp_order_update" instance="Yespo\Cdp\Observer\OrderObserver"/>
+    </event>
+    <event name="sales_order_place_after">
+        <observer name="yespo_cdp_order_placed_tracking" instance="Yespo\Cdp\Observer\OrderPlacedObserver"/>
+    </event>
+    <event name="customer_login">
+        <observer name="yespo_cdp_customer_login_tracking" instance="Yespo\Cdp\Observer\CustomerLoginObserver"/>
     </event>
 </config>

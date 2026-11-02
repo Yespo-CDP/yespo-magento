@@ -10,8 +10,7 @@ namespace Yespo\Cdp\Model\Contact;
 use Magento\Framework\App\ResourceConnection;
 
 /**
- * Class BulkSessionTracker
- * @package Yespo\Cdp\Model\Contact
+ * Stores pending contact bulk import sessions.
  */
 class BulkSessionTracker
 {

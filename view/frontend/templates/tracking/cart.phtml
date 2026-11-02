@@ -1,0 +1,14 @@
+<?php
+/**
+ * Copyright © Yespo CDP. All rights reserved.
+ * @var \Yespo\Cdp\Block\Frontend\Tracking $block
+ *
+ * StatusCartPage on every cart and checkout page view (Yespo docs).
+ */
+if (!$block->isWebTrackingEnabled() || !$block->isStatusCartTrackingEnabled()) {
+    return;
+}
+?>
+<script type="text/x-magento-init">
+<?= /* @noEscape */ $block->getTrackingInitJson('StatusCartPage') ?>
+</script>

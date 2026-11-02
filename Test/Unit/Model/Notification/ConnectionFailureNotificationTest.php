@@ -1,8 +1,6 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
- * This module is developed for Magento® by Yespo.
- * Magento® is a trademark of Adobe Inc.
  */
 
 declare(strict_types=1);
@@ -54,9 +52,9 @@ class ConnectionFailureNotificationTest extends TestCase
      */
     public function testIsDisplayedWhenApiKeySetDisabledAndReasonIsConnectionFailure(): void
     {
-        $this->config->method('getApiKey')->willReturn('some-api-key');
-        $this->config->method('isEnabled')->willReturn(false);
-        $this->config->method('getDisabledReason')->willReturn(Config::DISABLED_REASON_CONNECTION_FAILURE);
+        $this->config->method('isConnectedRaw')->willReturn(true);
+        $this->config->method('isEnabledRaw')->willReturn(false);
+        $this->config->method('getDisabledReasonRaw')->willReturn(Config::DISABLED_REASON_CONNECTION_FAILURE);
 
         $this->assertTrue($this->notification->isDisplayed());
     }
@@ -66,9 +64,9 @@ class ConnectionFailureNotificationTest extends TestCase
      */
     public function testNotDisplayedWhenApiKeyEmpty(): void
     {
-        $this->config->method('getApiKey')->willReturn('');
-        $this->config->method('isEnabled')->willReturn(false);
-        $this->config->method('getDisabledReason')->willReturn(Config::DISABLED_REASON_CONNECTION_FAILURE);
+        $this->config->method('isConnectedRaw')->willReturn(false);
+        $this->config->method('isEnabledRaw')->willReturn(false);
+        $this->config->method('getDisabledReasonRaw')->willReturn(Config::DISABLED_REASON_CONNECTION_FAILURE);
 
         $this->assertFalse($this->notification->isDisplayed());
     }
@@ -78,9 +76,9 @@ class ConnectionFailureNotificationTest extends TestCase
      */
     public function testNotDisplayedWhenModuleEnabled(): void
     {
-        $this->config->method('getApiKey')->willReturn('some-api-key');
-        $this->config->method('isEnabled')->willReturn(true);
-        $this->config->method('getDisabledReason')->willReturn(Config::DISABLED_REASON_CONNECTION_FAILURE);
+        $this->config->method('isConnectedRaw')->willReturn(true);
+        $this->config->method('isEnabledRaw')->willReturn(true);
+        $this->config->method('getDisabledReasonRaw')->willReturn(Config::DISABLED_REASON_CONNECTION_FAILURE);
 
         $this->assertFalse($this->notification->isDisplayed());
     }
@@ -90,9 +88,9 @@ class ConnectionFailureNotificationTest extends TestCase
      */
     public function testNotDisplayedWhenDisabledReasonIsInvalidKey(): void
     {
-        $this->config->method('getApiKey')->willReturn('some-api-key');
-        $this->config->method('isEnabled')->willReturn(false);
-        $this->config->method('getDisabledReason')->willReturn(Config::DISABLED_REASON_INVALID_KEY);
+        $this->config->method('isConnectedRaw')->willReturn(true);
+        $this->config->method('isEnabledRaw')->willReturn(false);
+        $this->config->method('getDisabledReasonRaw')->willReturn(Config::DISABLED_REASON_INVALID_KEY);
 
         $this->assertFalse($this->notification->isDisplayed());
     }

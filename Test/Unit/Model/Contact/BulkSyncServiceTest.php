@@ -8,30 +8,31 @@ declare(strict_types=1);
 namespace Yespo\Cdp\Test\Unit\Model\Contact;
 
 use Yespo\Cdp\Exception\ApiException;
-use Yespo\Cdp\Model\Api\ApiClient;
+use Yespo\Cdp\Api\ApiClientInterface;
 use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Contact\AddressBatchLoader;
 use Yespo\Cdp\Model\Contact\BulkSyncService;
 use Yespo\Cdp\Model\Contact\CustomerMapper;
+use Yespo\Cdp\Model\Contact\FailedContactsExtractor;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
 use Yespo\Cdp\Model\Queue\Sleeper;
 use Magento\Customer\Model\Customer;
 use Magento\Customer\Model\ResourceModel\Customer\Collection as CustomerCollection;
 use Magento\Customer\Model\ResourceModel\Customer\CollectionFactory as CustomerCollectionFactory;
-use Magento\Framework\App\Cache\TypeListInterface;
 use Magento\Framework\App\Config\Storage\WriterInterface;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
 class BulkSyncServiceTest extends TestCase
 {
-    private ApiClient&MockObject $apiClient;
+    private const CONTACT_FIELDS = ['externalCustomerId', 'firstName', 'email'];
+
+    private ApiClientInterface&MockObject $apiClient;
     private Config&MockObject $config;
     private CustomerMapper&MockObject $customerMapper;
     private CustomerCollectionFactory&MockObject $customerCollectionFactory;
     private AddressBatchLoader&MockObject $addressBatchLoader;
     private WriterInterface&MockObject $configWriter;
-    private TypeListInterface&MockObject $cacheTypeList;
     private MonitoringLogger&MockObject $monitoringLogger;
     private Sleeper&MockObject $sleeper;
     private BulkSyncService $service;
@@ -41,13 +42,13 @@ class BulkSyncServiceTest extends TestCase
      */
     protected function setUp(): void
     {
-        $this->apiClient                 = $this->createMock(ApiClient::class);
+        $this->apiClient                 = $this->createMock(ApiClientInterface::class);
         $this->config                    = $this->createMock(Config::class);
         $this->customerMapper            = $this->createMock(CustomerMapper::class);
+        $this->customerMapper->method('getContactFieldsToUpdate')->with(1)->willReturn(self::CONTACT_FIELDS);
         $this->customerCollectionFactory = $this->createMock(CustomerCollectionFactory::class);
         $this->addressBatchLoader        = $this->createMock(AddressBatchLoader::class);
         $this->configWriter              = $this->createMock(WriterInterface::class);
-        $this->cacheTypeList             = $this->createMock(TypeListInterface::class);
         $this->monitoringLogger          = $this->createMock(MonitoringLogger::class);
         $this->sleeper                   = $this->createMock(Sleeper::class);
 
@@ -58,7 +59,6 @@ class BulkSyncServiceTest extends TestCase
         $this->config->method('getSubscriptionGroupNames')->willReturn([]);
         $this->config->method('getEventKeyForNewContacts')->willReturn('');
         $this->addressBatchLoader->method('loadDefaultAddress')->willReturn([]);
-        $this->config->method('getAddressType')->willReturn(Config::ADDRESS_TYPE_BILLING);
 
         $this->service = new BulkSyncService(
             $this->apiClient,
@@ -67,9 +67,9 @@ class BulkSyncServiceTest extends TestCase
             $this->customerCollectionFactory,
             $this->addressBatchLoader,
             $this->configWriter,
-            $this->cacheTypeList,
             $this->monitoringLogger,
-            $this->sleeper
+            $this->sleeper,
+            new FailedContactsExtractor()
         );
     }
 
@@ -124,6 +124,25 @@ class BulkSyncServiceTest extends TestCase
         $this->assertSame(['status' => 'empty', 'sessionId' => null, 'total' => 0, 'error' => null], $result);
     }
 
+    public function testRunSelectsTheAttributesTheMapperReads(): void
+    {
+        $this->config->method('getConnectedWebsiteId')->willReturn(1);
+        $this->config->method('getContactsBulkBatchSize')->willReturn(2000);
+        $this->customerMapper->method('getAttributeCodesToSelect')->with(1)
+            ->willReturn(['firstname', 'lastname', 'email', 'mobile_phone']);
+
+        $collection = $this->createMock(CustomerCollection::class);
+        $collection->expects($this->once())->method('addAttributeToSelect')
+            ->with(['firstname', 'lastname', 'email', 'mobile_phone', 'default_billing', 'default_shipping'])
+            ->willReturnSelf();
+        $collection->method('addFieldToFilter')->willReturnSelf();
+        $collection->method('setPageSize')->willReturnSelf();
+        $collection->method('getSize')->willReturn(0);
+        $this->customerCollectionFactory->method('create')->willReturn($collection);
+
+        $this->assertSame('empty', $this->service->run()['status']);
+    }
+
     public function testRunHappyPathSinglePageSubmitsAndSavesSessionState(): void
     {
         $this->config->method('getConnectedWebsiteId')->willReturn(1);
@@ -134,7 +153,11 @@ class BulkSyncServiceTest extends TestCase
 
         $this->customerMapper->method('map')->willReturn(['externalCustomerId' => '1']);
         $this->apiClient->expects($this->once())->method('contactsBulkUpdate')
-            ->with(['contacts' => array_fill(0, 3, ['externalCustomerId' => '1']), 'dedupeOn' => 'externalCustomerId'])
+            ->with([
+                'contacts'      => array_fill(0, 3, ['externalCustomerId' => '1']),
+                'dedupeOn'      => 'externalCustomerId',
+                'contactFields' => self::CONTACT_FIELDS,
+            ])
             ->willReturn(['asyncSessionId' => 'sess-1']);
 
         $savedPaths = [];
@@ -143,7 +166,6 @@ class BulkSyncServiceTest extends TestCase
                 $savedPaths[$path] = $value;
             }
         );
-        $this->cacheTypeList->expects($this->once())->method('cleanType')->with('config');
         $loggedInfoCodes = [];
         $this->monitoringLogger->expects($this->exactly(2))->method('logInfo')->willReturnCallback(
             function (string $eventCode) use (&$loggedInfoCodes): void {
@@ -154,7 +176,10 @@ class BulkSyncServiceTest extends TestCase
         $result = $this->service->run();
 
         $this->assertSame(['SEND_CONTACTS_BULK_SUCCESS', 'SEND_CONTACTS_BULK_STARTED'], $loggedInfoCodes);
-        $this->assertSame(['status' => 'started', 'sessionId' => 'sess-1', 'total' => 3, 'error' => null], $result);
+        $this->assertSame(
+            ['status' => 'started', 'sessionId' => 'sess-1', 'total' => 3, 'rejected' => 0, 'stoppedAtPage' => null, 'error' => null],
+            $result
+        );
         $this->assertSame('sess-1', $savedPaths['yespo_cdp_contacts/sync/last_bulk_session_id']);
         $this->assertSame(Config::BULK_SYNC_STATUS_RUNNING, $savedPaths['yespo_cdp_contacts/sync/last_bulk_status']);
     }
@@ -174,7 +199,6 @@ class BulkSyncServiceTest extends TestCase
         $result = $this->service->run();
 
         $this->assertSame('started', $result['status']);
-        // 2 customers per page mocked × 3 pages - a stale bug reported only the last page's count (2).
         $this->assertSame(6, $result['total']);
     }
 
@@ -235,7 +259,7 @@ class BulkSyncServiceTest extends TestCase
         $this->customerMapper->method('map')->willReturn(['externalCustomerId' => '1']);
         $this->apiClient->expects($this->once())->method('contactsBulkUpdate')
             ->with($this->callback(function (array $payload): bool {
-                return array_keys($payload) === ['contacts', 'dedupeOn'];
+                return array_keys($payload) === ['contacts', 'dedupeOn', 'contactFields'];
             }))
             ->willReturn(['asyncSessionId' => 'sess-1']);
 
@@ -258,9 +282,9 @@ class BulkSyncServiceTest extends TestCase
             $this->customerCollectionFactory,
             $this->addressBatchLoader,
             $this->configWriter,
-            $this->cacheTypeList,
             $this->monitoringLogger,
-            $this->sleeper
+            $this->sleeper,
+            new FailedContactsExtractor()
         );
 
         $customers  = [$this->makeCustomer()];
@@ -272,6 +296,7 @@ class BulkSyncServiceTest extends TestCase
             ->with([
                 'contacts'               => [['externalCustomerId' => '1']],
                 'dedupeOn'               => 'externalCustomerId',
+                'contactFields'          => self::CONTACT_FIELDS,
                 'customFieldsIDs'        => [10, 11],
                 'groupNames'             => ['VIP', 'Newsletter'],
                 'eventKeyForNewContacts' => 'new_contact_event',
@@ -279,6 +304,28 @@ class BulkSyncServiceTest extends TestCase
             ->willReturn(['asyncSessionId' => 'sess-1']);
 
         $this->service->run();
+    }
+
+    public function testRunWaitsForTheRetryAfterUpToOneMinute(): void
+    {
+        $this->config->method('getConnectedWebsiteId')->willReturn(1);
+        $this->config->method('getContactsBulkBatchSize')->willReturn(2000);
+        $this->customerCollectionFactory->method('create')->willReturn($this->makeCollection(1, 1, [$this->makeCustomer()]));
+        $this->customerMapper->method('map')->willReturn(['externalCustomerId' => '1']);
+        $this->apiClient->method('contactsBulkUpdate')->willReturnOnConsecutiveCalls(
+            $this->throwException(new ApiException('Rate limited', true, 429, null, 20)),
+            $this->throwException(new ApiException('Rate limited', true, 429, null, 1000)),
+            $this->throwException(new ApiException('Server error', true, 503)),
+            ['asyncSessionId' => 'sess-1']
+        );
+
+        $waits = [];
+        $this->sleeper->method('sleep')->willReturnCallback(function (int $seconds) use (&$waits): void {
+            $waits[] = $seconds;
+        });
+
+        $this->assertSame('started', $this->service->run()['status']);
+        $this->assertSame([20, 60, 3], $waits);
     }
 
     public function testRunRetriesRetryableFailureAndSucceedsOnSecondAttempt(): void
@@ -344,5 +391,157 @@ class BulkSyncServiceTest extends TestCase
 
         $this->assertSame('failed', $result['status']);
         $this->assertSame($exception, $result['error']);
+    }
+
+    /**
+     * @return void
+     */
+    public function testRunReportsThePageItStoppedAtAfterEarlierPagesWentThrough(): void
+    {
+        $this->config->method('getConnectedWebsiteId')->willReturn(1);
+        $this->config->method('getContactsBulkBatchSize')->willReturn(1);
+        $collection = $this->makeCollection(3, 3, [$this->makeCustomer()]);
+        $this->customerCollectionFactory->method('create')->willReturn($collection);
+        $this->customerMapper->method('map')->willReturn(['externalCustomerId' => '1']);
+
+        $exception = new ApiException('Bad request', false, 400);
+        $calls     = 0;
+        $this->apiClient->method('contactsBulkUpdate')->willReturnCallback(
+            function () use (&$calls, $exception): array {
+                if (++$calls === 1) {
+                    return ['asyncSessionId' => 'sess-1'];
+                }
+                throw $exception;
+            }
+        );
+
+        $result = $this->service->run();
+
+        $this->assertSame(2, $calls, 'page 3 must not be attempted');
+        $this->assertSame('started', $result['status']);
+        $this->assertSame('sess-1', $result['sessionId']);
+        $this->assertSame(1, $result['total']);
+        $this->assertSame(2, $result['stoppedAtPage'] ?? null);
+        $this->assertSame($exception, $result['error']);
+    }
+
+    /**
+     * @param int $customers
+     * @return void
+     */
+    private function onePageOf(int $customers): void
+    {
+        $this->config->method('getConnectedWebsiteId')->willReturn(1);
+        $this->config->method('getContactsBulkBatchSize')->willReturn(2000);
+        $collection = $this->makeCollection($customers, 1, array_map(fn (): Customer&MockObject => $this->makeCustomer(), range(1, $customers)));
+        $this->customerCollectionFactory->method('create')->willReturn($collection);
+        $this->customerMapper->method('map')->willReturn(['externalCustomerId' => '1']);
+    }
+
+    /**
+     * @return void
+     */
+    public function testRunCountsContactsYespoRefusedInlineAndReportsTheReason(): void
+    {
+        $this->onePageOf(3);
+        $this->apiClient->method('contactsBulkUpdate')->willReturn([
+            'asyncSessionId' => 'sess-1',
+            'failedContacts' => ['channels' => [], 'error' => 'Invalid phone number'],
+        ]);
+        $this->monitoringLogger->expects($this->once())->method('logError')
+            ->with('SEND_CONTACTS_BULK_FAILED', 'Yespo rejected 1 contact(s): Invalid phone number', $this->anything());
+
+        $result = $this->service->run();
+
+        $this->assertSame('started', $result['status']);
+        $this->assertSame(2, $result['total']);
+        $this->assertSame(1, $result['rejected'] ?? null);
+        $this->assertNull($result['stoppedAtPage'] ?? null);
+        $this->assertInstanceOf(ApiException::class, $result['error']);
+        $this->assertSame('Yespo rejected 1 contact(s): Invalid phone number', $result['error']->getMessage());
+    }
+
+    /**
+     * @return void
+     */
+    public function testRunAddsUpTheRejectionsOfSeveralPages(): void
+    {
+        $this->config->method('getConnectedWebsiteId')->willReturn(1);
+        $this->config->method('getContactsBulkBatchSize')->willReturn(2);
+        $collection = $this->makeCollection(4, 2, [$this->makeCustomer(), $this->makeCustomer()]);
+        $this->customerCollectionFactory->method('create')->willReturn($collection);
+        $this->customerMapper->method('map')->willReturn(['externalCustomerId' => '1']);
+        $this->apiClient->method('contactsBulkUpdate')->willReturn([
+            'asyncSessionId' => 'sess-1',
+            'failedContacts' => [['error' => 'a'], ['error' => 'b']],
+        ]);
+
+        $result = $this->service->run();
+
+        $this->assertSame(0, $result['total']);
+        $this->assertSame(4, $result['rejected'] ?? null);
+    }
+
+    /**
+     * @return void
+     */
+    public function testRunFailsWhenYespoRefusedEverythingAndGaveNoSession(): void
+    {
+        $this->onePageOf(2);
+        $this->apiClient->method('contactsBulkUpdate')->willReturn([
+            'failedContacts' => [['error' => 'Invalid email address'], ['error' => 'Invalid email address']],
+        ]);
+        $this->configWriter->expects($this->never())->method('save');
+
+        $result = $this->service->run();
+
+        $this->assertSame('failed', $result['status']);
+        $this->assertSame(0, $result['total']);
+        $this->assertSame('Yespo rejected 2 contact(s): Invalid email address', $result['error']?->getMessage());
+    }
+
+    /**
+     * @return void
+     */
+    public function testRunTreatsAnAnswerWithNeitherSessionNorRejectionsAsARetryableError(): void
+    {
+        $this->onePageOf(1);
+        $this->apiClient->expects($this->exactly(5))->method('contactsBulkUpdate')->willReturn(['failedContacts' => []]);
+
+        $result = $this->service->run();
+
+        $this->assertSame('failed', $result['status']);
+        $this->assertTrue($result['error']?->isRetryable());
+    }
+
+    /**
+     * @return void
+     */
+    public function testRunMarksTheRunFailedWhenItStoppedAtAPage(): void
+    {
+        $this->config->method('getConnectedWebsiteId')->willReturn(1);
+        $this->config->method('getContactsBulkBatchSize')->willReturn(1);
+        $collection = $this->makeCollection(2, 2, [$this->makeCustomer()]);
+        $this->customerCollectionFactory->method('create')->willReturn($collection);
+        $this->customerMapper->method('map')->willReturn(['externalCustomerId' => '1']);
+        $calls = 0;
+        $this->apiClient->method('contactsBulkUpdate')->willReturnCallback(
+            function () use (&$calls): array {
+                if (++$calls === 1) {
+                    return ['asyncSessionId' => 'sess-1'];
+                }
+                throw new ApiException('Unauthorized', false, 401);
+            }
+        );
+        $saved = [];
+        $this->configWriter->method('save')->willReturnCallback(
+            function (string $path, string $value) use (&$saved): void {
+                $saved[$path] = $value;
+            }
+        );
+
+        $this->service->run();
+
+        $this->assertSame(Config::BULK_SYNC_STATUS_FAILED, $saved['yespo_cdp_contacts/sync/last_bulk_status']);
     }
 }

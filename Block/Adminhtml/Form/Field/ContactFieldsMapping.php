@@ -16,8 +16,7 @@ use Magento\Framework\Exception\LocalizedException;
 use Magento\Framework\View\Helper\SecureHtmlRenderer;
 
 /**
- * Class ContactFieldsMapping
- * @package Yespo\Cdp\Block\Adminhtml\Form\Field
+ * Maps Magento customer attributes to Yespo contact fields.
  */
 class ContactFieldsMapping extends AbstractFieldArray
 {
@@ -25,10 +24,9 @@ class ContactFieldsMapping extends AbstractFieldArray
     private ?YespoFieldIdColumn $yespoFieldIdRenderer = null;
 
     /**
-     * ContactFieldsMapping constructor.
      * @param Context $context
      * @param Config $config
-     * @param array $data
+     * @param array<string, mixed> $data
      * @param SecureHtmlRenderer|null $secureRenderer
      */
     public function __construct(
@@ -43,11 +41,10 @@ class ContactFieldsMapping extends AbstractFieldArray
     /**
      * @param AbstractElement $element
      * @return string
-     * @throws LocalizedException
      */
     protected function _getElementHtml(AbstractElement $element): string
     {
-        if ($this->config->isDataSyncEnabled()) {
+        if ($this->config->isDataSyncEnabledRaw()) {
             $element->setData('disabled', true);
         }
         return parent::_getElementHtml($element);

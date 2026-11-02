@@ -9,7 +9,7 @@ namespace Yespo\Cdp\Test\Unit\Controller\Adminhtml\Setup;
 
 use Yespo\Cdp\Controller\Adminhtml\Setup\SaveApiKey;
 use Yespo\Cdp\Exception\ApiException;
-use Yespo\Cdp\Model\Api\ApiClient;
+use Yespo\Cdp\Api\ApiClientInterface;
 use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
 use Magento\Backend\App\Action\Context;
@@ -28,7 +28,7 @@ use PHPUnit\Framework\TestCase;
 class SaveApiKeyTest extends TestCase
 {
     private JsonFactory&MockObject $resultJsonFactory;
-    private ApiClient&MockObject $apiClient;
+    private ApiClientInterface&MockObject $apiClient;
     private Config&MockObject $config;
     private WriterInterface&MockObject $configWriter;
     private TypeListInterface&MockObject $cacheTypeList;
@@ -46,7 +46,7 @@ class SaveApiKeyTest extends TestCase
         $context->method('getRequest')->willReturn($this->request);
 
         $this->resultJsonFactory = $this->createMock(JsonFactory::class);
-        $this->apiClient         = $this->createMock(ApiClient::class);
+        $this->apiClient         = $this->createMock(ApiClientInterface::class);
         $this->config            = $this->createMock(Config::class);
         $this->configWriter      = $this->createMock(WriterInterface::class);
         $this->cacheTypeList     = $this->createMock(TypeListInterface::class);
@@ -56,7 +56,7 @@ class SaveApiKeyTest extends TestCase
         $this->storeManager      = $this->createMock(StoreManagerInterface::class);
 
         $this->encryptor->method('encrypt')->willReturnCallback(static fn (string $v): string => 'enc:' . $v);
-        $this->config->method('getConnectedWebsiteId')->willReturn(null);
+        $this->config->method('getConnectedWebsiteIdRaw')->willReturn(null);
         $this->storeManager->method('getWebsites')->willReturn([1 => $this->makeWebsite(1)]);
 
         $this->controller = new SaveApiKey(
@@ -104,7 +104,7 @@ class SaveApiKeyTest extends TestCase
         $json = $this->makeJson();
         $this->request->method('getParam')->with('api_key')->willReturn('new-key');
         $this->config = $this->createMock(Config::class);
-        $this->config->method('getConnectedWebsiteId')->willReturn(1);
+        $this->config->method('getConnectedWebsiteIdRaw')->willReturn(1);
 
         $controller = $this->rebuildControllerWithConfig($this->config);
 
@@ -185,7 +185,7 @@ class SaveApiKeyTest extends TestCase
         $this->apiClient->method('getAccountInfo')->willThrowException(new ApiException('Unauthorized', false, 401));
 
         $deletedPaths = [];
-        $this->configWriter->expects($this->exactly(7))->method('delete')->willReturnCallback(
+        $this->configWriter->expects($this->exactly(8))->method('delete')->willReturnCallback(
             function (string $path) use (&$deletedPaths): void {
                 $deletedPaths[] = $path;
             }
@@ -202,6 +202,7 @@ class SaveApiKeyTest extends TestCase
         $this->assertContains('yespo_cdp/integration/connected_website_id', $deletedPaths);
         $this->assertContains('yespo_cdp/integration/disabled_reason', $deletedPaths);
         $this->assertContains('yespo_cdp_options/advanced/connection_failure_count', $deletedPaths);
+        $this->assertContains('yespo_cdp_options/advanced/connection_failure_since', $deletedPaths);
     }
 
     public function testExecuteReturnsGenericErrorAndForwardsRetryableOnOtherApiException(): void
@@ -210,7 +211,7 @@ class SaveApiKeyTest extends TestCase
         $this->request->method('getParam')->with('api_key')->willReturn('bad-key');
         $this->apiClient->method('getAccountInfo')->willThrowException(new ApiException('Server error', true, 500));
 
-        $this->configWriter->expects($this->exactly(7))->method('delete');
+        $this->configWriter->expects($this->exactly(8))->method('delete');
         $json->expects($this->once())->method('setData')->with([
             'success'   => false,
             'error'     => 'API key validation failed. Please check the key and try again.',

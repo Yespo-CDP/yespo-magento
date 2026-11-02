@@ -10,13 +10,11 @@ namespace Yespo\Cdp\Cron;
 use Yespo\Cdp\Model\Queue\AmqpQueueMonitor;
 
 /**
- * Class CheckAmqpQueues
- * @package Yespo\Cdp\Cron
+ * Cron job: checks the AMQP queues for missing consumers and backlog.
  */
 class CheckAmqpQueues
 {
     /**
-     * CheckAmqpQueues constructor.
      * @param AmqpQueueMonitor $amqpQueueMonitor
      */
     public function __construct(

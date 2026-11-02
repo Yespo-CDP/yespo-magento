@@ -9,10 +9,8 @@ namespace Yespo\Cdp\Test\Unit\Model\Contact;
 
 use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Contact\DeleteEraseRateLimiter;
-use Magento\Framework\App\Cache\TypeListInterface;
-use Magento\Framework\App\Config\ReinitableConfigInterface;
-use Magento\Framework\App\Config\ScopeConfigInterface;
-use Magento\Framework\App\Config\Storage\WriterInterface;
+use Magento\Framework\App\ResourceConnection;
+use Magento\Framework\DB\Adapter\AdapterInterface;
 use Magento\Framework\Stdlib\DateTime\DateTime;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -23,10 +21,7 @@ class DeleteEraseRateLimiterTest extends TestCase
     private const XML_PATH_WINDOW_COUNT      = 'yespo_cdp_contacts/delete_throttle/erase_window_count';
 
     private Config&MockObject $config;
-    private ScopeConfigInterface&MockObject $scopeConfig;
-    private WriterInterface&MockObject $configWriter;
-    private TypeListInterface&MockObject $cacheTypeList;
-    private ReinitableConfigInterface&MockObject $reinitableConfig;
+    private AdapterInterface&MockObject $connection;
     private DateTime&MockObject $dateTime;
     private DeleteEraseRateLimiter $rateLimiter;
 
@@ -36,20 +31,18 @@ class DeleteEraseRateLimiterTest extends TestCase
     protected function setUp(): void
     {
         $this->config           = $this->createMock(Config::class);
-        $this->scopeConfig      = $this->createMock(ScopeConfigInterface::class);
-        $this->configWriter     = $this->createMock(WriterInterface::class);
-        $this->cacheTypeList    = $this->createMock(TypeListInterface::class);
-        $this->reinitableConfig = $this->createMock(ReinitableConfigInterface::class);
+        $this->connection       = $this->createMock(AdapterInterface::class);
         $this->dateTime         = $this->createMock(DateTime::class);
 
         $this->config->method('getContactDeleteEraseRateLimit')->willReturn(13);
 
+        $resource = $this->createMock(ResourceConnection::class);
+        $resource->method('getConnection')->willReturn($this->connection);
+        $resource->method('getTableName')->willReturnArgument(0);
+
         $this->rateLimiter = new DeleteEraseRateLimiter(
             $this->config,
-            $this->scopeConfig,
-            $this->configWriter,
-            $this->cacheTypeList,
-            $this->reinitableConfig,
+            $resource,
             $this->dateTime
         );
     }
@@ -61,11 +54,11 @@ class DeleteEraseRateLimiterTest extends TestCase
      */
     private function mockStoredWindow(int $windowStartedAt, int $count): void
     {
-        $this->scopeConfig->method('getValue')->willReturnCallback(
+        $this->config->method('getStoredValue')->willReturnCallback(
             static fn (string $path) => match ($path) {
-                self::XML_PATH_WINDOW_STARTED_AT => $windowStartedAt,
-                self::XML_PATH_WINDOW_COUNT       => $count,
-                default                           => null,
+                self::XML_PATH_WINDOW_STARTED_AT => (string) $windowStartedAt,
+                self::XML_PATH_WINDOW_COUNT       => (string) $count,
+                default                           => '',
             }
         );
     }
@@ -79,13 +72,14 @@ class DeleteEraseRateLimiterTest extends TestCase
         $this->dateTime->method('gmtTimestamp')->willReturn(1000);
 
         $saved = [];
-        $this->configWriter->method('save')->willReturnCallback(
-            function (string $path, $value) use (&$saved): void {
-                $saved[$path] = $value;
+        $this->connection->expects($this->once())->method('insertOnDuplicate')->willReturnCallback(
+            function (string $table, array $rows) use (&$saved): int {
+                foreach ($rows as $row) {
+                    $saved[$row['path']] = $row['value'];
+                }
+                return 2;
             }
         );
-        $this->cacheTypeList->expects($this->once())->method('cleanType')->with('config');
-        $this->reinitableConfig->expects($this->once())->method('reinit');
 
         $this->assertTrue($this->rateLimiter->tryReserveSlot());
         $this->assertSame('1000', $saved[self::XML_PATH_WINDOW_STARTED_AT]);
@@ -101,9 +95,12 @@ class DeleteEraseRateLimiterTest extends TestCase
         $this->dateTime->method('gmtTimestamp')->willReturn(1500);
 
         $saved = [];
-        $this->configWriter->method('save')->willReturnCallback(
-            function (string $path, $value) use (&$saved): void {
-                $saved[$path] = $value;
+        $this->connection->expects($this->once())->method('insertOnDuplicate')->willReturnCallback(
+            function (string $table, array $rows) use (&$saved): int {
+                foreach ($rows as $row) {
+                    $saved[$row['path']] = $row['value'];
+                }
+                return 2;
             }
         );
 
@@ -121,9 +118,12 @@ class DeleteEraseRateLimiterTest extends TestCase
         $this->dateTime->method('gmtTimestamp')->willReturn(1500);
 
         $saved = [];
-        $this->configWriter->method('save')->willReturnCallback(
-            function (string $path, $value) use (&$saved): void {
-                $saved[$path] = $value;
+        $this->connection->expects($this->once())->method('insertOnDuplicate')->willReturnCallback(
+            function (string $table, array $rows) use (&$saved): int {
+                foreach ($rows as $row) {
+                    $saved[$row['path']] = $row['value'];
+                }
+                return 2;
             }
         );
 
@@ -140,9 +140,12 @@ class DeleteEraseRateLimiterTest extends TestCase
         $this->dateTime->method('gmtTimestamp')->willReturn(4600);
 
         $saved = [];
-        $this->configWriter->method('save')->willReturnCallback(
-            function (string $path, $value) use (&$saved): void {
-                $saved[$path] = $value;
+        $this->connection->expects($this->once())->method('insertOnDuplicate')->willReturnCallback(
+            function (string $table, array $rows) use (&$saved): int {
+                foreach ($rows as $row) {
+                    $saved[$row['path']] = $row['value'];
+                }
+                return 2;
             }
         );
 
@@ -158,12 +161,12 @@ class DeleteEraseRateLimiterTest extends TestCase
     {
         $this->config = $this->createMock(Config::class);
         $this->config->method('getContactDeleteEraseRateLimit')->willReturn(2);
+        $resource = $this->createMock(ResourceConnection::class);
+        $resource->method('getConnection')->willReturn($this->connection);
+        $resource->method('getTableName')->willReturnArgument(0);
         $this->rateLimiter = new DeleteEraseRateLimiter(
             $this->config,
-            $this->scopeConfig,
-            $this->configWriter,
-            $this->cacheTypeList,
-            $this->reinitableConfig,
+            $resource,
             $this->dateTime
         );
 

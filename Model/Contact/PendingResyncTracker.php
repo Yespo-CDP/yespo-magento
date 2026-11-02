@@ -10,15 +10,13 @@ namespace Yespo\Cdp\Model\Contact;
 use Magento\Framework\App\ResourceConnection;
 
 /**
- * Class PendingResyncTracker
- * @package Yespo\Cdp\Model\Contact
+ * Stores customers to resend after the import.
  */
 class PendingResyncTracker
 {
     private const TABLE = 'yespo_cdp_pending_resync';
 
     /**
-     * PendingResyncTracker constructor.
      * @param ResourceConnection $resourceConnection
      */
     public function __construct(
@@ -28,15 +26,16 @@ class PendingResyncTracker
 
     /**
      * @param int $customerId
+     * @param bool $resetAbsent
      * @return void
      */
-    public function record(int $customerId): void
+    public function record(int $customerId, bool $resetAbsent = false): void
     {
         $connection = $this->resourceConnection->getConnection();
         $connection->insertOnDuplicate(
             $this->resourceConnection->getTableName(self::TABLE),
-            ['customer_id' => $customerId],
-            ['customer_id']
+            ['customer_id' => $customerId, 'reset_absent' => (int) $resetAbsent],
+            ['reset_absent' => new \Zend_Db_Expr('GREATEST(`reset_absent`, VALUES(`reset_absent`))')]
         );
     }
 
@@ -48,6 +47,25 @@ class PendingResyncTracker
         $connection = $this->resourceConnection->getConnection();
         $select     = $connection->select()->from($this->resourceConnection->getTableName(self::TABLE), ['customer_id']);
         return array_map('intval', $connection->fetchCol($select));
+    }
+
+    /**
+     * @param int $limit
+     * @return array<int, bool>
+     */
+    public function getBatch(int $limit): array
+    {
+        $connection = $this->resourceConnection->getConnection();
+        $select     = $connection->select()
+            ->from($this->resourceConnection->getTableName(self::TABLE), ['customer_id', 'reset_absent'])
+            ->order('customer_id ASC')
+            ->limit($limit);
+
+        $batch = [];
+        foreach ($connection->fetchPairs($select) as $customerId => $resetAbsent) {
+            $batch[(int) $customerId] = (bool) $resetAbsent;
+        }
+        return $batch;
     }
 
     /**

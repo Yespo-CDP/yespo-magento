@@ -12,16 +12,14 @@ use Magento\Framework\View\Element\Context;
 use Magento\Framework\View\Element\Html\Select;
 
 /**
- * Class CustomerAttributeColumn
- * @package Yespo\Cdp\Block\Adminhtml\Form\Field
+ * Customer attribute select column for the contact fields mapping grid.
  */
 class CustomerAttributeColumn extends Select
 {
     /**
-     * CustomerAttributeColumn constructor.
      * @param Context $context
      * @param ContactFieldMappingAttributes $attributeSource
-     * @param array $data
+     * @param array<string, mixed> $data
      */
     public function __construct(
         Context $context,

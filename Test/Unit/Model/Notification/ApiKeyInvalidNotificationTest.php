@@ -1,8 +1,6 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
- * This module is developed for Magento® by Yespo.
- * Magento® is a trademark of Adobe Inc.
  */
 
 declare(strict_types=1);
@@ -54,9 +52,9 @@ class ApiKeyInvalidNotificationTest extends TestCase
      */
     public function testIsDisplayedWhenApiKeySetDisabledAndReasonIsInvalidKey(): void
     {
-        $this->config->method('getApiKey')->willReturn('some-api-key');
-        $this->config->method('isEnabled')->willReturn(false);
-        $this->config->method('getDisabledReason')->willReturn(Config::DISABLED_REASON_INVALID_KEY);
+        $this->config->method('isConnectedRaw')->willReturn(true);
+        $this->config->method('isEnabledRaw')->willReturn(false);
+        $this->config->method('getDisabledReasonRaw')->willReturn(Config::DISABLED_REASON_INVALID_KEY);
 
         $this->assertTrue($this->notification->isDisplayed());
     }
@@ -66,9 +64,9 @@ class ApiKeyInvalidNotificationTest extends TestCase
      */
     public function testNotDisplayedWhenApiKeyEmpty(): void
     {
-        $this->config->method('getApiKey')->willReturn('');
-        $this->config->method('isEnabled')->willReturn(false);
-        $this->config->method('getDisabledReason')->willReturn(Config::DISABLED_REASON_INVALID_KEY);
+        $this->config->method('isConnectedRaw')->willReturn(false);
+        $this->config->method('isEnabledRaw')->willReturn(false);
+        $this->config->method('getDisabledReasonRaw')->willReturn(Config::DISABLED_REASON_INVALID_KEY);
 
         $this->assertFalse($this->notification->isDisplayed());
     }
@@ -78,9 +76,9 @@ class ApiKeyInvalidNotificationTest extends TestCase
      */
     public function testNotDisplayedWhenModuleEnabled(): void
     {
-        $this->config->method('getApiKey')->willReturn('some-api-key');
-        $this->config->method('isEnabled')->willReturn(true);
-        $this->config->method('getDisabledReason')->willReturn(Config::DISABLED_REASON_INVALID_KEY);
+        $this->config->method('isConnectedRaw')->willReturn(true);
+        $this->config->method('isEnabledRaw')->willReturn(true);
+        $this->config->method('getDisabledReasonRaw')->willReturn(Config::DISABLED_REASON_INVALID_KEY);
 
         $this->assertFalse($this->notification->isDisplayed());
     }
@@ -90,9 +88,9 @@ class ApiKeyInvalidNotificationTest extends TestCase
      */
     public function testNotDisplayedWhenDisabledReasonIsConnectionFailure(): void
     {
-        $this->config->method('getApiKey')->willReturn('some-api-key');
-        $this->config->method('isEnabled')->willReturn(false);
-        $this->config->method('getDisabledReason')->willReturn(Config::DISABLED_REASON_CONNECTION_FAILURE);
+        $this->config->method('isConnectedRaw')->willReturn(true);
+        $this->config->method('isEnabledRaw')->willReturn(false);
+        $this->config->method('getDisabledReasonRaw')->willReturn(Config::DISABLED_REASON_CONNECTION_FAILURE);
 
         $this->assertFalse($this->notification->isDisplayed());
     }
@@ -108,6 +106,19 @@ class ApiKeyInvalidNotificationTest extends TestCase
         $text = $this->notification->getText();
 
         $this->assertStringContainsString('system_config/edit/section/yespo_cdp', $text);
-        $this->assertStringContainsString('Yespo CDP', $text);
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetTextIsTheRequirementsMessageWordForWord(): void
+    {
+        $this->url->method('getUrl')->willReturn('http://example.com/admin/system_config/edit/section/yespo_cdp');
+
+        $this->assertSame(
+            'Invalid API key. Disable integration and try again using a valid API key with Full access permissions. '
+            . 'The configuration will restart, but any data already transferred will not be lost.',
+            strip_tags($this->notification->getText())
+        );
     }
 }

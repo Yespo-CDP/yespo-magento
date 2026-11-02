@@ -9,19 +9,20 @@ namespace Yespo\Cdp\Model\Api;
 
 use Yespo\Cdp\Api\ApiClientInterface;
 use Yespo\Cdp\Exception\ApiException;
+use Yespo\Cdp\Model\Config;
 
 /**
- * Class ApiClient
- * @package Yespo\Cdp\Model\Api
+ * Yespo REST API client: one method per endpoint the module uses.
  */
 class ApiClient implements ApiClientInterface
 {
     /**
-     * ApiClient constructor.
      * @param HttpClient $httpClient
+     * @param Config $config
      */
     public function __construct(
-        private readonly HttpClient $httpClient
+        private readonly HttpClient $httpClient,
+        private readonly Config $config
     ) {
     }
 
@@ -206,6 +207,27 @@ class ApiClient implements ApiClientInterface
     }
 
     /**
+     * @param array<string, mixed> $payload
+     * @return array<string, mixed>
+     * @throws ApiException
+     */
+    public function sendTrackingEvent(array $payload): array
+    {
+        return $this->httpClient->post($this->config->getTrackerUrl(), $payload, false);
+    }
+
+    /**
+     * @param string $url
+     * @param array<string, mixed> $body
+     * @return void
+     * @throws ApiException
+     */
+    public function postLog(string $url, array $body): void
+    {
+        $this->httpClient->postLog($url, $body);
+    }
+
+    /**
      * @return string
      */
     public function getLastResponseBody(): string
@@ -216,7 +238,7 @@ class ApiClient implements ApiClientInterface
     /**
      * @return array<string, mixed>|string
      */
-    public function getLastResponseBodyDecoded(): array|string
+    public function getLastResponseBodyDecoded()
     {
         $body    = $this->httpClient->getLastResponseBody();
         $decoded = json_decode($body, true);

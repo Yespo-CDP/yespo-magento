@@ -12,8 +12,7 @@ use Magento\Framework\Exception\FileSystemException;
 use Magento\Framework\Filesystem;
 
 /**
- * Class Writer
- * @package Yespo\Cdp\Model\ServiceWorker
+ * Writes, reads and deletes the per-website Web Push service worker file.
  */
 class Writer
 {
@@ -22,7 +21,6 @@ class Writer
     private const SW_FILENAME_REGEX = '/^push-yespo-sw-(\d+)\.js$/';
 
     /**
-     * Writer constructor.
      * @param Filesystem $filesystem
      */
     public function __construct(private readonly Filesystem $filesystem)

@@ -16,8 +16,7 @@ use Symfony\Component\Console\Input\InputOption;
 use Symfony\Component\Console\Output\OutputInterface;
 
 /**
- * Class SyncOrdersCommand
- * @package Yespo\Cdp\Console\Command
+ * CLI command that sends orders to Yespo.
  */
 class SyncOrdersCommand extends Command
 {
@@ -26,7 +25,6 @@ class SyncOrdersCommand extends Command
     private const COMMAND_NAME      = 'yespo:sync:orders';
 
     /**
-     * SyncOrdersCommand constructor.
      * @param OrderBulkSyncService $orderBulkSyncService
      */
     public function __construct(
@@ -84,11 +82,37 @@ class SyncOrdersCommand extends Command
                 $output->writeln('<error>' . $message . '</error>');
                 return Cli::RETURN_FAILURE;
             default:
-                $output->writeln(sprintf(
-                    '<info>Sync started (%d orders). Check the Order Sync stats table in admin for progress.</info>',
-                    $result['total']
-                ));
-                return Cli::RETURN_SUCCESS;
+                return $this->reportStarted($output, $result);
         }
+    }
+
+    /**
+     * @param OutputInterface $output
+     * @param array<string, mixed> $result
+     * @return int
+     */
+    private function reportStarted(OutputInterface $output, array $result): int
+    {
+        $output->writeln(sprintf(
+            '<info>Sync started (%d orders). Check the Order Sync stats table in admin for progress.</info>',
+            $result['total']
+        ));
+        $errorMessage = $result['error'] !== null ? $result['error']->getMessage() : '';
+        if (($result['stoppedAtPage'] ?? null) !== null) {
+            $output->writeln(sprintf(
+                '<error>Stopped at page %d, the remaining orders were not sent: %s</error>',
+                $result['stoppedAtPage'],
+                $errorMessage
+            ));
+            return Cli::RETURN_FAILURE;
+        }
+        if (($result['rejected'] ?? 0) > 0) {
+            $output->writeln(sprintf(
+                '<comment>Yespo rejected %d order(s): %s</comment>',
+                $result['rejected'],
+                $errorMessage
+            ));
+        }
+        return Cli::RETURN_SUCCESS;
     }
 }

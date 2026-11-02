@@ -10,13 +10,11 @@ namespace Yespo\Cdp\Cron;
 use Yespo\Cdp\Model\Contact\BulkSessionStatusChecker;
 
 /**
- * Class CheckContactBulkSessions
- * @package Yespo\Cdp\Cron
+ * Cron job: checks the status of pending Yespo contacts bulk import sessions.
  */
 class CheckContactBulkSessions
 {
     /**
-     * CheckContactBulkSessions constructor.
      * @param BulkSessionStatusChecker $bulkSessionStatusChecker
      */
     public function __construct(

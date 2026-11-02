@@ -26,19 +26,25 @@ class CustomerPhoneAttributesTest extends TestCase
     protected function setUp(): void
     {
         $this->eavConfig = $this->createMock(EavConfig::class);
-        $this->source     = new CustomerPhoneAttributes($this->eavConfig);
+        $this->source     = new CustomerPhoneAttributes($this->eavConfig, ['dob', 'password_hash']);
     }
 
     /**
      * @param string $backendType
      * @param string $code
      * @param string $label
+     * @param string $input
      * @return EavAttribute&MockObject
      */
-    private function makeAttribute(string $backendType, string $code, string $label = ''): EavAttribute&MockObject
-    {
+    private function makeAttribute(
+        string $backendType,
+        string $code,
+        string $label = '',
+        string $input = 'text'
+    ): EavAttribute&MockObject {
         $attribute = $this->createMock(EavAttribute::class);
         $attribute->method('getBackendType')->willReturn($backendType);
+        $attribute->method('getFrontendInput')->willReturn($input);
         $attribute->method('getAttributeCode')->willReturn($code);
         $attribute->method('getData')->with('frontend_label')->willReturn($label);
         return $attribute;
@@ -67,7 +73,7 @@ class CustomerPhoneAttributesTest extends TestCase
         $options = $this->source->toOptionArray();
 
         $this->assertSame(
-            ['value' => '', 'label' => '-- Use Billing Address Telephone --'],
+            ['value' => '', 'label' => '-- Use Default Address Phone Number --'],
             $options[0]
         );
     }
@@ -97,13 +103,56 @@ class CustomerPhoneAttributesTest extends TestCase
     public function testToOptionArrayExcludesAttributesOutsideAllowedBackendTypes(): void
     {
         $this->mockAttributes([
-            $this->makeAttribute('static', 'dob', 'Date of Birth'),
             $this->makeAttribute('datetime', 'created_at', 'Created At'),
+            $this->makeAttribute('decimal', 'score', 'Score'),
         ]);
 
         $options = $this->source->toOptionArray();
 
         $this->assertCount(1, $options);
+    }
+
+    /**
+     * @return void
+     */
+    public function testToOptionArrayIncludesStaticTextAttributes(): void
+    {
+        $this->mockAttributes([$this->makeAttribute('static', 'phone_static', 'Phone (static)')]);
+
+        $options = $this->source->toOptionArray();
+
+        $this->assertCount(2, $options);
+        $this->assertSame(
+            ['value' => 'phone_static', 'label' => 'Phone (static) (phone_static)'],
+            $options[1]
+        );
+    }
+
+    /**
+     * @return void
+     */
+    public function testToOptionArrayExcludesConfiguredStaticCodes(): void
+    {
+        $this->mockAttributes([
+            $this->makeAttribute('static', 'password_hash', 'Password Hash'),
+            $this->makeAttribute('static', 'dob', 'Date of Birth', 'date'),
+            $this->makeAttribute('static', 'taxvat', 'Tax/VAT Number'),
+        ]);
+
+        $options = $this->source->toOptionArray();
+
+        $this->assertCount(2, $options);
+        $this->assertSame('taxvat', $options[1]['value']);
+    }
+
+    /**
+     * @return void
+     */
+    public function testToOptionArrayExcludesStaticAttributesWithNonTextInput(): void
+    {
+        $this->mockAttributes([$this->makeAttribute('static', 'flag_col', 'Flag', 'boolean')]);
+
+        $this->assertCount(1, $this->source->toOptionArray());
     }
 
     /**
@@ -128,7 +177,7 @@ class CustomerPhoneAttributesTest extends TestCase
         $options = $this->source->toOptionArray();
 
         $this->assertSame(
-            [['value' => '', 'label' => '-- Use Billing Address Telephone --']],
+            [['value' => '', 'label' => '-- Use Default Address Phone Number --']],
             $options
         );
     }

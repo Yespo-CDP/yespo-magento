@@ -12,13 +12,11 @@ use Magento\Framework\Notification\MessageInterface;
 use Magento\Framework\UrlInterface;
 
 /**
- * Class ConnectionFailureNotification
- * @package Yespo\Cdp\Model\Notification
+ * Admin notice about the connection-failure pause.
  */
 class ConnectionFailureNotification implements MessageInterface
 {
     /**
-     * ConnectionFailureNotification constructor.
      * @param Config $config
      * @param UrlInterface $url
      */
@@ -41,9 +39,9 @@ class ConnectionFailureNotification implements MessageInterface
      */
     public function isDisplayed(): bool
     {
-        return $this->config->getApiKey() !== ''
-            && !$this->config->isEnabled()
-            && $this->config->getDisabledReason() === Config::DISABLED_REASON_CONNECTION_FAILURE;
+        return $this->config->isConnectedRaw()
+            && !$this->config->isEnabledRaw()
+            && $this->config->getDisabledReasonRaw() === Config::DISABLED_REASON_CONNECTION_FAILURE;
     }
 
     /**

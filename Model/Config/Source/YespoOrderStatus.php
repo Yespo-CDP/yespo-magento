@@ -12,8 +12,7 @@ use Magento\Framework\Data\OptionSourceInterface;
 use Magento\Framework\Phrase;
 
 /**
- * Class YespoOrderStatus
- * @package Yespo\Cdp\Model\Config\Source
+ * Yespo order statuses for the order status mapping.
  */
 class YespoOrderStatus implements OptionSourceInterface
 {

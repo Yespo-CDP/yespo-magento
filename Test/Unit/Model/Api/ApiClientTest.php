@@ -1,8 +1,6 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
- * This module is developed for Magento® by Yespo.
- * Magento® is a trademark of Adobe Inc.
  */
 
 declare(strict_types=1);
@@ -12,18 +10,21 @@ namespace Yespo\Cdp\Test\Unit\Model\Api;
 use Yespo\Cdp\Exception\ApiException;
 use Yespo\Cdp\Model\Api\ApiClient;
 use Yespo\Cdp\Model\Api\HttpClient;
+use Yespo\Cdp\Model\Config;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
 class ApiClientTest extends TestCase
 {
     private HttpClient&MockObject $httpClient;
+    private Config&MockObject $config;
     private ApiClient $apiClient;
 
     protected function setUp(): void
     {
         $this->httpClient = $this->createMock(HttpClient::class);
-        $this->apiClient  = new ApiClient($this->httpClient);
+        $this->config     = $this->createMock(Config::class);
+        $this->apiClient  = new ApiClient($this->httpClient, $this->config);
     }
 
     public function testGetAccountInfoCallsCorrectEndpoint(): void
@@ -105,8 +106,6 @@ class ApiClientTest extends TestCase
     }
 
     /**
-     * A genuine ownership conflict comes back as a real HTTP error status - rethrow it.
-     *
      * @return void
      */
     public function testEnableWebPushDomainRethrowsAnotherOrganizationConflict(): void
@@ -123,9 +122,6 @@ class ApiClientTest extends TestCase
     }
 
     /**
-     * Belt-and-braces: even if the conflict were returned as HTTP 2xx text, the wording marks
-     * it as another organization's domain and must not be normalized to success.
-     *
      * @return void
      */
     public function testEnableWebPushDomainDoesNotNormalizeForeignOrgTextOnHttp200(): void
@@ -347,5 +343,151 @@ class ApiClientTest extends TestCase
         $this->httpClient->method('get')->willReturn('not an array');
 
         $this->assertSame([], $this->apiClient->getGroups());
+    }
+
+    /**
+     * @return void
+     * @throws ApiException
+     */
+    public function testSendTrackingEventPostsToTrackerUrlWithoutAuth(): void
+    {
+        $this->config->method('getTrackerUrl')->willReturn('https://tracker.yespo.io/api/v2');
+        $payload = ['GeneralInfo' => ['eventName' => 'ProductPage']];
+
+        $this->httpClient->expects($this->once())->method('post')
+            ->with('https://tracker.yespo.io/api/v2', $payload, false)
+            ->willReturn([]);
+
+        $this->assertSame([], $this->apiClient->sendTrackingEvent($payload));
+    }
+
+    /**
+     * @return void
+     * @throws ApiException
+     */
+    public function testGetDomainsReturnsTheDocumentedList(): void
+    {
+        $this->httpClient->expects($this->once())->method('get')->with('/api/v1/site/domains')->willReturn([
+            ['domain' => 'shop.example.com', 'siteId' => 'S1'],
+            ['domain' => 'blog.example.com', 'siteId' => 'S2'],
+        ]);
+
+        $this->assertSame([
+            ['domain' => 'shop.example.com', 'siteId' => 'S1'],
+            ['domain' => 'blog.example.com', 'siteId' => 'S2'],
+        ], $this->apiClient->getDomains());
+    }
+
+    /**
+     * @return void
+     * @throws ApiException
+     */
+    public function testGetDomainsWrapsASingleBareObject(): void
+    {
+        $this->httpClient->method('get')->willReturn(['domain' => 'shop.example.com', 'siteId' => 'S1']);
+
+        $this->assertSame([['domain' => 'shop.example.com', 'siteId' => 'S1']], $this->apiClient->getDomains());
+    }
+
+    /**
+     * @return void
+     * @throws ApiException
+     */
+    public function testGetDomainsReturnsAnEmptyListForAnEmptyResponse(): void
+    {
+        $this->httpClient->method('get')->willReturn([]);
+
+        $this->assertSame([], $this->apiClient->getDomains());
+    }
+
+    /**
+     * @return void
+     * @throws ApiException
+     */
+    public function testGetDomainsReindexesAKeyedResponse(): void
+    {
+        $this->httpClient->method('get')->willReturn([3 => ['domain' => 'shop.example.com']]);
+
+        $this->assertSame([['domain' => 'shop.example.com']], $this->apiClient->getDomains());
+    }
+
+    /**
+     * @return void
+     * @throws ApiException
+     */
+    public function testGetWebPushDomainsReturnsTheDocumentedDomainsList(): void
+    {
+        $domain = [
+            'domain'             => 'shop.example.com',
+            'serviceWorkerName'  => 'push-yespo-sw.js',
+            'serviceWorkerPath'  => '/',
+            'serviceWorkerScope' => '/',
+        ];
+        $this->httpClient->expects($this->once())->method('get')->with('/api/v1/site/webpush/domains')
+            ->willReturn(['domains' => [$domain]]);
+
+        $this->assertSame([$domain], $this->apiClient->getWebPushDomains());
+    }
+
+    /**
+     * @return void
+     * @throws ApiException
+     */
+    public function testGetWebPushDomainsWrapsASingleBareObject(): void
+    {
+        $this->httpClient->method('get')->willReturn(['domains' => ['domain' => 'shop.example.com']]);
+
+        $this->assertSame([['domain' => 'shop.example.com']], $this->apiClient->getWebPushDomains());
+    }
+
+    /**
+     * @return void
+     * @throws ApiException
+     */
+    public function testGetWebPushDomainsReturnsAnEmptyListWhenTheKeyIsMissingEmptyOrNotAList(): void
+    {
+        foreach ([[], ['domains' => []], ['domains' => 'shop.example.com'], ['other' => [['domain' => 'x']]]] as $response) {
+            $httpClient = $this->createMock(HttpClient::class);
+            $httpClient->method('get')->willReturn($response);
+
+            $this->assertSame([], (new ApiClient($httpClient, $this->config))->getWebPushDomains());
+        }
+    }
+
+    /**
+     * @return void
+     * @throws ApiException
+     */
+    public function testDomainListFailuresPropagate(): void
+    {
+        $this->httpClient->method('get')->willThrowException(new ApiException('HTTP 503', true, 503));
+
+        $this->expectException(ApiException::class);
+        $this->apiClient->getWebPushDomains();
+    }
+
+    /**
+     * @return void
+     * @throws ApiException
+     */
+    public function testOrdersBulkUpdatePostsToOrdersEndpointAndReturnsTheResponse(): void
+    {
+        $payload  = ['orders' => [['externalOrderId' => '100000001']]];
+        $response = ['failedOrders' => [['order' => ['externalOrderId' => '100000001'], 'error' => 'Invalid date']]];
+        $this->httpClient->expects($this->once())->method('post')->with('/api/v1/orders', $payload)
+            ->willReturn($response);
+
+        $this->assertSame($response, $this->apiClient->ordersBulkUpdate($payload));
+    }
+
+    /**
+     * @return void
+     * @throws ApiException
+     */
+    public function testDeleteContactByExternalIdTreatsARawBodyAsAnEmptyResult(): void
+    {
+        $this->httpClient->method('delete')->willReturn('');
+
+        $this->assertSame([], $this->apiClient->deleteContactByExternalId('42'));
     }
 }

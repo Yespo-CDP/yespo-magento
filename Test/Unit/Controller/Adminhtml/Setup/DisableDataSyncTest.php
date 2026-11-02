@@ -14,6 +14,7 @@ use Yespo\Cdp\Model\Logging\MonitoringLogger;
 use Magento\Backend\App\Action\Context;
 use Magento\Backend\Model\Session;
 use Magento\Framework\Controller\Result\Json;
+use Magento\Framework\Message\ManagerInterface;
 use Magento\Framework\Controller\Result\JsonFactory;
 use Magento\Framework\Lock\LockManagerInterface;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -34,6 +35,7 @@ class DisableDataSyncTest extends TestCase
     {
         $context = $this->getMockBuilder(Context::class)->disableOriginalConstructor()->getMock();
         $context->method('getSession')->willReturn($this->createMock(Session::class));
+        $context->method('getMessageManager')->willReturn($this->createMock(ManagerInterface::class));
 
         $this->resultJsonFactory = $this->createMock(JsonFactory::class);
         $this->dataSyncState     = $this->createMock(DataSyncState::class);

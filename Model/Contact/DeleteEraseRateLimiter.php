@@ -8,15 +8,12 @@ declare(strict_types=1);
 namespace Yespo\Cdp\Model\Contact;
 
 use Yespo\Cdp\Model\Config;
-use Magento\Framework\App\Cache\TypeListInterface;
-use Magento\Framework\App\Config\ReinitableConfigInterface;
 use Magento\Framework\App\Config\ScopeConfigInterface;
-use Magento\Framework\App\Config\Storage\WriterInterface;
+use Magento\Framework\App\ResourceConnection;
 use Magento\Framework\Stdlib\DateTime\DateTime;
 
 /**
- * Class DeleteEraseRateLimiter
- * @package Yespo\Cdp\Model\Contact
+ * Limits how many GDPR erase requests are sent to Yespo per hour.
  */
 class DeleteEraseRateLimiter
 {
@@ -25,20 +22,13 @@ class DeleteEraseRateLimiter
     private const WINDOW_SECONDS             = 3600;
 
     /**
-     * DeleteEraseRateLimiter constructor.
      * @param Config $config
-     * @param ScopeConfigInterface $scopeConfig
-     * @param WriterInterface $configWriter
-     * @param TypeListInterface $cacheTypeList
-     * @param ReinitableConfigInterface $reinitableConfig
+     * @param ResourceConnection $resourceConnection
      * @param DateTime $dateTime
      */
     public function __construct(
         private readonly Config $config,
-        private readonly ScopeConfigInterface $scopeConfig,
-        private readonly WriterInterface $configWriter,
-        private readonly TypeListInterface $cacheTypeList,
-        private readonly ReinitableConfigInterface $reinitableConfig,
+        private readonly ResourceConnection $resourceConnection,
         private readonly DateTime $dateTime
     ) {
     }
@@ -49,8 +39,8 @@ class DeleteEraseRateLimiter
     public function tryReserveSlot(): bool
     {
         $now             = (int) $this->dateTime->gmtTimestamp();
-        $windowStartedAt = (int) $this->scopeConfig->getValue(self::XML_PATH_WINDOW_STARTED_AT);
-        $count           = (int) $this->scopeConfig->getValue(self::XML_PATH_WINDOW_COUNT);
+        $windowStartedAt = (int) $this->config->getStoredValue(self::XML_PATH_WINDOW_STARTED_AT);
+        $count           = (int) $this->config->getStoredValue(self::XML_PATH_WINDOW_COUNT);
 
         if ($windowStartedAt <= 0 || $now - $windowStartedAt >= self::WINDOW_SECONDS) {
             $windowStartedAt = $now;
@@ -73,19 +63,24 @@ class DeleteEraseRateLimiter
      */
     private function save(int $windowStartedAt, int $count): void
     {
-        $this->configWriter->save(
-            self::XML_PATH_WINDOW_STARTED_AT,
-            (string) $windowStartedAt,
-            ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
-            0
+        $rows = [];
+        foreach ([
+            self::XML_PATH_WINDOW_STARTED_AT => $windowStartedAt,
+            self::XML_PATH_WINDOW_COUNT      => $count,
+        ] as $path => $value) {
+            $rows[] = [
+                'scope'    => ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
+                'scope_id' => 0,
+                'path'     => $path,
+                'value'    => (string) $value,
+            ];
+        }
+
+        // No config writer: it puts a poison pill
+        $this->resourceConnection->getConnection()->insertOnDuplicate(
+            $this->resourceConnection->getTableName('core_config_data'),
+            $rows,
+            ['value']
         );
-        $this->configWriter->save(
-            self::XML_PATH_WINDOW_COUNT,
-            (string) $count,
-            ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
-            0
-        );
-        $this->cacheTypeList->cleanType('config');
-        $this->reinitableConfig->reinit();
     }
 }

@@ -7,7 +7,6 @@ declare(strict_types=1);
 
 namespace Yespo\Cdp\Test\Unit\Block\Adminhtml\Form\Field;
 
-use Yespo\Cdp\Block\Adminhtml\Form\Field\DataSyncLockedField;
 use Yespo\Cdp\Model\Config;
 use Magento\Backend\Block\Template\Context;
 use Magento\Framework\App\ObjectManager;
@@ -15,21 +14,6 @@ use Magento\Framework\Data\Form\Element\AbstractElement;
 use Magento\Framework\ObjectManagerInterface;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
-
-/**
- * Exposes the protected renderer so the disable/readonly toggle can be asserted directly.
- */
-class TestableDataSyncLockedField extends DataSyncLockedField
-{
-    /**
-     * @param AbstractElement $element
-     * @return string
-     */
-    public function renderElement(AbstractElement $element): string
-    {
-        return $this->_getElementHtml($element);
-    }
-}
 
 class DataSyncLockedFieldTest extends TestCase
 {
@@ -81,8 +65,8 @@ class DataSyncLockedFieldTest extends TestCase
      */
     public function testFieldIsEditableWhenSyncNeverStarted(): void
     {
-        $this->config->method('isDataSyncEnabled')->willReturn(false);
-        $this->config->method('wasDataSyncEverStarted')->willReturn(false);
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(false);
+        $this->config->method('wasDataSyncEverStartedRaw')->willReturn(false);
 
         $this->field->renderElement($this->makeElement());
 
@@ -94,8 +78,8 @@ class DataSyncLockedFieldTest extends TestCase
      */
     public function testFieldIsLockedWhileDataSyncIsEnabled(): void
     {
-        $this->config->method('isDataSyncEnabled')->willReturn(true);
-        $this->config->method('wasDataSyncEverStarted')->willReturn(false);
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(true);
+        $this->config->method('wasDataSyncEverStartedRaw')->willReturn(false);
 
         $this->field->renderElement($this->makeElement());
 
@@ -103,14 +87,12 @@ class DataSyncLockedFieldTest extends TestCase
     }
 
     /**
-     * The lock must survive a Disable Data sync: only a from-scratch reconnect clears the flag.
-     *
      * @return void
      */
     public function testFieldStaysLockedAfterSyncIsStoppedWhenItRanBefore(): void
     {
-        $this->config->method('isDataSyncEnabled')->willReturn(false);
-        $this->config->method('wasDataSyncEverStarted')->willReturn(true);
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(false);
+        $this->config->method('wasDataSyncEverStartedRaw')->willReturn(true);
 
         $this->field->renderElement($this->makeElement());
 

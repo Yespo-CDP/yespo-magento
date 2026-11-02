@@ -69,6 +69,40 @@ class SyncOrdersCommandTest extends TestCase
     /**
      * @return void
      */
+    public function testFailsAndNamesThePageWhenTheRunStoppedPartway(): void
+    {
+        $this->service->method('run')->willReturn([
+            'status'        => 'started',
+            'total'         => 1000,
+            'rejected'      => 0,
+            'stoppedAtPage' => 2,
+            'error'         => new ApiException('Yespo API error: HTTP 503', true, 503),
+        ]);
+
+        $this->assertSame(Cli::RETURN_FAILURE, $this->tester->execute([]));
+        $this->assertStringContainsString('Stopped at page 2', $this->tester->getDisplay());
+        $this->assertStringContainsString('HTTP 503', $this->tester->getDisplay());
+    }
+
+    /**
+     * @return void
+     */
+    public function testPrintsTheRejectedOrdersWhenYespoRefusedSome(): void
+    {
+        $this->service->method('run')->willReturn([
+            'status'   => 'started',
+            'total'    => 40,
+            'rejected' => 2,
+            'error'    => new ApiException('Yespo rejected 2 order(s): Invalid date format', false),
+        ]);
+
+        $this->assertSame(Cli::RETURN_SUCCESS, $this->tester->execute([]));
+        $this->assertStringContainsString('Yespo rejected 2 order(s)', $this->tester->getDisplay());
+    }
+
+    /**
+     * @return void
+     */
     public function testReturnsSuccessWithTheOrderCountWhenStarted(): void
     {
         $this->service->method('run')->willReturn(['status' => 'started', 'total' => 42, 'error' => null]);

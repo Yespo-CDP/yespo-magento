@@ -21,4 +21,12 @@
               queue="yespo.order.bulk_batch"
               maxMessages="1000"
               handler="Yespo\Cdp\Model\Queue\Consumer\OrderBulkBatchConsumer::processBatch"/>
+    <consumer name="yespo.event.publish"
+              queue="yespo.event.publish"
+              maxMessages="1000"
+              handler="Yespo\Cdp\Model\Queue\Consumer\EventConsumer::process"/>
+    <consumer name="yespo.pending.resync"
+              queue="yespo.pending.resync"
+              maxMessages="1000"
+              handler="Yespo\Cdp\Model\Queue\Consumer\PendingResyncConsumer::process"/>
 </config>

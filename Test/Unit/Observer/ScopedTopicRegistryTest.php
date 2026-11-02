@@ -27,7 +27,7 @@ class ScopedTopicRegistryTest extends TestCase
     public function testEveryObserverPublishingAScopedTopicSetsTheScopeKeySomewhereInTheClass(): void
     {
         $observerDir = dirname(__DIR__, 3) . '/Observer';
-        $files       = glob($observerDir . '/*.php');
+        $files       = glob($observerDir . '/*.php') ?: [];
         self::assertNotEmpty($files, "No Observer files found under $observerDir - check the path.");
 
         $matchedAnyFile = false;

@@ -17,15 +17,13 @@ use Magento\Framework\Controller\Result\Json;
 use Magento\Framework\Controller\Result\JsonFactory;
 
 /**
- * Class RefreshOptionsCache
- * @package Yespo\Cdp\Controller\Adminhtml\Setup
+ * Clears the cached Yespo groups and custom fields and loads them again.
  */
 class RefreshOptionsCache extends Action implements HttpPostActionInterface
 {
     public const ADMIN_RESOURCE = 'Yespo_Cdp::config_general';
 
     /**
-     * RefreshOptionsCache constructor.
      * @param Context $context
      * @param JsonFactory $resultJsonFactory
      * @param TypeListInterface $cacheTypeList

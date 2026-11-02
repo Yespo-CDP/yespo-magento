@@ -12,36 +12,51 @@ use Yespo\Cdp\Logger\ThrowableFormatter;
 use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Contact\PendingResyncTracker;
 use Yespo\Cdp\Model\Queue\Publisher;
+use Yespo\Cdp\Model\Tracking\CustomerDataBuilder;
+use Yespo\Cdp\Model\Tracking\IdentityResolver;
+use Yespo\Cdp\Model\Tracking\ScCookieReader;
+use Yespo\Cdp\Model\Tracking\StorefrontGuard;
 use Yespo\Cdp\Model\WebsiteScopeValidator;
 use Magento\Customer\Model\Customer;
 use Magento\Framework\Event\Observer;
 use Magento\Framework\Event\ObserverInterface;
 
 /**
- * Class CustomerUpdateObserver
- * @package Yespo\Cdp\Observer
+ * Queues a contact sync when a customer is saved with changed synced fields.
  */
 class CustomerUpdateObserver implements ObserverInterface
 {
-    private const TOPIC = 'yespo.contact.sync';
+    private const TOPIC          = 'yespo.contact.sync';
+    private const TRACKING_TOPIC = 'yespo.event.publish';
 
-    /** @var array<int, true> */
-    private static array $processing = [];
+    private const QUEUED_CAP = 10000;
 
     /**
-     * CustomerUpdateObserver constructor.
+     * @var array<int, string>
+     */
+    private static array $queued = [];
+
+    /**
      * @param Config $config
      * @param Publisher $publisher
      * @param Logger $logger
      * @param WebsiteScopeValidator $websiteScopeValidator
      * @param PendingResyncTracker $pendingResyncTracker
+     * @param CustomerDataBuilder $customerDataBuilder
+     * @param IdentityResolver $identityResolver
+     * @param ScCookieReader $scCookieReader
+     * @param StorefrontGuard $storefrontGuard
      */
     public function __construct(
         private readonly Config $config,
         private readonly Publisher $publisher,
         private readonly Logger $logger,
         private readonly WebsiteScopeValidator $websiteScopeValidator,
-        private readonly PendingResyncTracker $pendingResyncTracker
+        private readonly PendingResyncTracker $pendingResyncTracker,
+        private readonly CustomerDataBuilder $customerDataBuilder,
+        private readonly IdentityResolver $identityResolver,
+        private readonly ScCookieReader $scCookieReader,
+        private readonly StorefrontGuard $storefrontGuard
     ) {
     }
 
@@ -52,50 +67,94 @@ class CustomerUpdateObserver implements ObserverInterface
     public function execute(Observer $observer): void
     {
         try {
-            if (!$this->config->isEnabled() || !$this->config->isSyncOnUpdateEnabled()) {
+            $customer = $this->savedCustomer($observer);
+            if ($customer === null) {
                 return;
             }
 
-            $customerData = $observer->getData('customer');
-            if (!$customerData instanceof Customer) {
-                return;
-            }
-            $customerId = (int) $customerData->getId();
-            if ($customerId <= 0 || isset(self::$processing[$customerId])) {
-                return;
-            }
+            $hasRelevantChange = $this->hasRelevantChange($customer);
+            $isWebsiteAllowed  = $this->websiteScopeValidator->isWebsiteAllowed((int) $customer->getWebsiteId());
+            $isRelevant        = $hasRelevantChange && $isWebsiteAllowed;
 
-            if (!$this->hasRelevantChange($customerData)) {
-                return;
+            if ($isRelevant) {
+                $this->trackCustomerData($customer);
             }
 
-            if (!$this->websiteScopeValidator->isWebsiteAllowed((int) $customerData->getWebsiteId())) {
-                return;
+            if ($this->config->isSyncOnUpdateEnabled() && $isRelevant && !$this->isQueuedAlready($customer)) {
+                $this->queueSync($customer);
             }
-
-            self::$processing[$customerId] = true;
-
-            if (!$this->config->isDataSyncEnabled()) {
-                if (!$this->config->isOrdersImportComplete()) {
-                    $this->pendingResyncTracker->record($customerId);
-                }
-                return;
-            }
-
-            $this->publisher->publish(self::TOPIC, [
-                'customer_id' => $customerId,
-                'storeId'     => (int) $customerData->getStoreId(),
-            ]);
         } catch (\Throwable $e) {
             $this->logger->error('CustomerUpdateObserver: ' . ThrowableFormatter::describe($e));
         }
     }
 
     /**
+     * @param Observer $observer
+     * @return Customer|null
+     */
+    private function savedCustomer(Observer $observer): ?Customer
+    {
+        if (!$this->config->isEnabled()) {
+            return null;
+        }
+
+        $customer = $observer->getData('customer');
+        if (!$customer instanceof Customer || (int) $customer->getId() <= 0) {
+            return null;
+        }
+
+        return $customer;
+    }
+
+    /**
      * @param Customer $customer
      * @return bool
      */
-    private function hasRelevantChange(Customer $customer): bool
+    private function isQueuedAlready(Customer $customer): bool
+    {
+        $customerId  = (int) $customer->getId();
+        $fingerprint = $this->fingerprint($customer);
+        if ((self::$queued[$customerId] ?? null) === $fingerprint) {
+            return true;
+        }
+        if (count(self::$queued) >= self::QUEUED_CAP) {
+            self::$queued = [];
+        }
+        self::$queued[$customerId] = $fingerprint;
+
+        return false;
+    }
+
+    /**
+     * @param Customer $customer
+     * @return void
+     */
+    private function queueSync(Customer $customer): void
+    {
+        $customerId = (int) $customer->getId();
+
+        if (!$this->config->isDataSyncEnabled()) {
+            if (!$this->config->isOrdersImportComplete()) {
+                $this->pendingResyncTracker->record($customerId, $this->clearsTrackedDefault($customer));
+            }
+            return;
+        }
+
+        $message = [
+            'customer_id' => $customerId,
+            'storeId'     => (int) $customer->getStoreId(),
+        ];
+        if ($this->clearsTrackedDefault($customer)) {
+            $message['reset_absent'] = true;
+        }
+        $this->publisher->publish(self::TOPIC, $message);
+    }
+
+    /**
+     * @param Customer $customer
+     * @return string[]
+     */
+    private function watchedFields(Customer $customer): array
     {
         $storeId = (int) $customer->getStoreId();
         $watched = ['firstname', 'lastname', 'email'];
@@ -105,14 +164,94 @@ class CustomerUpdateObserver implements ObserverInterface
             $watched[] = $phoneAttributeCode;
         }
 
+        $addressFeedsContact = $this->config->isSyncAddressEnabled($storeId)
+            || ($this->config->isSyncPhoneEnabled($storeId) && $phoneAttributeCode === '');
+        if ($addressFeedsContact) {
+            $watched[] = 'default_billing';
+            $watched[] = 'default_shipping';
+        }
+
         $watched = array_merge($watched, array_keys($this->config->getContactFieldsMapping($storeId)));
 
-        foreach (array_unique($watched) as $field) {
+        return array_values(array_unique($watched));
+    }
+
+    /**
+     * @param Customer $customer
+     * @return bool
+     */
+    private function hasRelevantChange(Customer $customer): bool
+    {
+        foreach ($this->watchedFields($customer) as $field) {
             if ($customer->dataHasChangedFor($field)) {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /**
+     * @param Customer $customer
+     * @return bool
+     */
+    private function clearsTrackedDefault(Customer $customer): bool
+    {
+        $storeId = (int) $customer->getStoreId();
+        $addressFeedsContact = $this->config->isSyncAddressEnabled($storeId)
+            || ($this->config->isSyncPhoneEnabled($storeId) && $this->config->getPhoneAttributeCode($storeId) === '');
+        if (!$addressFeedsContact) {
+            return false;
+        }
+
+        return (int) $customer->getData('default_billing') <= 0
+            && (int) $customer->getData('default_shipping') <= 0;
+    }
+
+    /**
+     * @param Customer $customer
+     * @return string
+     */
+    private function fingerprint(Customer $customer): string
+    {
+        $values = [];
+        foreach ($this->watchedFields($customer) as $field) {
+            $values[$field] = $customer->getData($field);
+        }
+
+        return hash('sha256', (string) json_encode($values));
+    }
+
+    /**
+     * @param Customer $customer
+     * @return void
+     */
+    private function trackCustomerData(Customer $customer): void
+    {
+        try {
+            if (!$this->config->isWebTrackingEnabled() || !$this->config->isCustomerDataTrackingEnabled()) {
+                return;
+            }
+            if (!$this->storefrontGuard->isCustomerSession()) {
+                return;
+            }
+            if (empty($customer->getOrigData())) {
+                return;
+            }
+
+            $storeId  = (int) $customer->getStoreId();
+            $identity = $this->identityResolver->resolveForCustomer($customer);
+
+            $scCookie = $this->scCookieReader->read();
+            $payload  = $this->customerDataBuilder->build(
+                $storeId,
+                $identity,
+                $scCookie !== '' ? $scCookie : null
+            );
+
+            $this->publisher->publish(self::TRACKING_TOPIC, $payload);
+        } catch (\Throwable $e) {
+            $this->logger->error('CustomerUpdateObserver (tracking): ' . ThrowableFormatter::describe($e));
+        }
     }
 }

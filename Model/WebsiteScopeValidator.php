@@ -10,13 +10,11 @@ namespace Yespo\Cdp\Model;
 use Magento\Store\Model\StoreManagerInterface;
 
 /**
- * Class WebsiteScopeValidator
- * @package Yespo\Cdp\Model
+ * Checks whether a website is the one connected to Yespo.
  */
 class WebsiteScopeValidator
 {
     /**
-     * WebsiteScopeValidator constructor.
      * @param Config $config
      * @param StoreManagerInterface $storeManager
      */

@@ -12,13 +12,11 @@ use Magento\Framework\Notification\MessageInterface;
 use Magento\Framework\UrlInterface;
 
 /**
- * Class AmqpBacklogNotification
- * @package Yespo\Cdp\Model\Notification
+ * Admin notice shown when a Yespo AMQP queue has a growing backlog.
  */
 class AmqpBacklogNotification implements MessageInterface
 {
     /**
-     * AmqpBacklogNotification constructor.
      * @param Config $config
      * @param UrlInterface $url
      */
@@ -41,7 +39,7 @@ class AmqpBacklogNotification implements MessageInterface
      */
     public function isDisplayed(): bool
     {
-        return $this->config->getAmqpBacklogDetectedQueue() !== '';
+        return $this->config->getAmqpBacklogDetectedQueueRaw() !== '';
     }
 
     /**
@@ -55,7 +53,7 @@ class AmqpBacklogNotification implements MessageInterface
             . 'stalled or can\'t keep up with the load. Check that the consumer process is running '
             . 'and consider adding more consumer workers. '
             . '<a href="%3">Go to Yespo CDP Settings</a>.',
-            $this->config->getAmqpBacklogDetectedQueue(),
+            $this->config->getAmqpBacklogDetectedQueueRaw(),
             $this->config->getQueueBacklogThreshold(),
             $url
         );

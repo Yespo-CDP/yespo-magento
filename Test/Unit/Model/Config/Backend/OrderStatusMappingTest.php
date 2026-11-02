@@ -9,6 +9,8 @@ namespace Yespo\Cdp\Test\Unit\Model\Config\Backend;
 
 use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Config\Backend\OrderStatusMapping;
+use Magento\Framework\Serialize\Serializer\Json;
+use Magento\Framework\TestFramework\Unit\Helper\ObjectManager;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
@@ -38,7 +40,6 @@ class OrderStatusMappingTest extends TestCase
         $model->method('getOldValue')->willReturn(self::STORED);
 
         $prop = new \ReflectionProperty(OrderStatusMapping::class, 'yespoConfig');
-        $prop->setAccessible(true);
         $prop->setValue($model, $this->yespoConfig);
 
         return $model;
@@ -73,5 +74,31 @@ class OrderStatusMappingTest extends TestCase
         $model->beforeSave();
 
         $this->assertSame(self::STORED, $model->getValue());
+    }
+
+    /**
+     * @return void
+     */
+    public function testSubmittedGridIsSavedAsJsonBeforeTheFirstSync(): void
+    {
+        $this->yespoConfig->method('isDataSyncEnabled')->willReturn(false);
+        $this->yespoConfig->method('wasDataSyncEverStarted')->willReturn(false);
+
+        /** @var OrderStatusMapping $model */
+        $model = (new ObjectManager($this))->getObject(OrderStatusMapping::class, [
+            'yespoConfig' => $this->yespoConfig,
+            'serializer'  => new Json(),
+        ]);
+        $model->setData('value', [
+            '__empty' => '',
+            'row_1'   => ['magento_status' => 'complete', 'yespo_status' => 'DELIVERED'],
+        ]);
+
+        $model->beforeSave();
+
+        $this->assertSame(
+            '{"row_1":{"magento_status":"complete","yespo_status":"DELIVERED"}}',
+            $model->getValue()
+        );
     }
 }

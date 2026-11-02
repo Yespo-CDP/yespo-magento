@@ -10,13 +10,11 @@ namespace Yespo\Cdp\Model;
 use Magento\Store\Model\StoreManagerInterface;
 
 /**
- * Class WebsiteResolver
- * @package Yespo\Cdp\Model
+ * Resolves the name and domain of a website.
  */
 class WebsiteResolver
 {
     /**
-     * WebsiteResolver constructor.
      * @param StoreManagerInterface $storeManager
      */
     public function __construct(

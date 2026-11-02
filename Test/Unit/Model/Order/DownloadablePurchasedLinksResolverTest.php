@@ -105,4 +105,25 @@ class DownloadablePurchasedLinksResolverTest extends TestCase
         $this->resolver->prime([488], 1);
         $this->resolver->prime([488], 1);
     }
+
+    /**
+     * @return void
+     */
+    public function testResetReadsTheOrderAgainSoLinksAvailableSinceThenAreExposed(): void
+    {
+        $row = ['order_item_id' => '563', 'link_hash' => 'HASH', 'link_title' => 'Demo', 'status' => 'pending'];
+        $this->connection->expects($this->exactly(2))->method('fetchAll')->willReturnOnConsecutiveCalls(
+            [$row],
+            [['status' => 'available'] + $row]
+        );
+
+        $this->resolver->prime([488], 1);
+        $this->assertSame([], $this->resolver->forOrderItem(563));
+
+        $this->resolver->reset();
+        $this->assertSame([], $this->resolver->forOrderItem(563), 'nothing kept after reset');
+        $this->resolver->prime([488], 1);
+
+        $this->assertCount(1, $this->resolver->forOrderItem(563));
+    }
 }

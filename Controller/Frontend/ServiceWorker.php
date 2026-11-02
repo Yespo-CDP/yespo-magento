@@ -14,13 +14,11 @@ use Magento\Framework\Controller\Result\Raw;
 use Magento\Framework\Controller\ResultFactory;
 
 /**
- * Class ServiceWorker
- * @package Yespo\Cdp\Controller\Frontend
+ * Serves the Web Push service worker script of the current website.
  */
 class ServiceWorker implements HttpGetActionInterface
 {
     /**
-     * ServiceWorker constructor.
      * @param ResultFactory $resultFactory
      * @param Config $config
      * @param RequestInterface $request
@@ -55,7 +53,7 @@ class ServiceWorker implements HttpGetActionInterface
         $result->setContents(
             $content !== ''
                 ? $content
-                : '/* push-yespo-sw.js not configured - complete Web Push setup in eSputnik admin */'
+                : '/* Yespo Web Push service worker is not configured - complete the Web Push setup in the Yespo CDP admin */'
         );
 
         return $result;

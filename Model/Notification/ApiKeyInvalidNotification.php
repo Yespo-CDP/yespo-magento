@@ -12,13 +12,11 @@ use Magento\Framework\Notification\MessageInterface;
 use Magento\Framework\UrlInterface;
 
 /**
- * Class ApiKeyInvalidNotification
- * @package Yespo\Cdp\Model\Notification
+ * Admin notice shown when Yespo rejects the saved API key.
  */
 class ApiKeyInvalidNotification implements MessageInterface
 {
     /**
-     * ApiKeyInvalidNotification constructor.
      * @param Config $config
      * @param UrlInterface $url
      */
@@ -41,9 +39,9 @@ class ApiKeyInvalidNotification implements MessageInterface
      */
     public function isDisplayed(): bool
     {
-        return $this->config->getApiKey() !== ''
-            && !$this->config->isEnabled()
-            && $this->config->getDisabledReason() === Config::DISABLED_REASON_INVALID_KEY;
+        return $this->config->isConnectedRaw()
+            && !$this->config->isEnabledRaw()
+            && $this->config->getDisabledReasonRaw() === Config::DISABLED_REASON_INVALID_KEY;
     }
 
     /**
@@ -53,8 +51,9 @@ class ApiKeyInvalidNotification implements MessageInterface
     {
         $url = $this->url->getUrl('adminhtml/system_config/edit', ['section' => 'yespo_cdp']);
         return (string) __(
-            'Yespo CDP integration has been disabled due to an invalid or expired API key. '
-            . '<a href="%1">Go to Yespo CDP Settings</a> to reconnect.',
+            'Invalid API key. <a href="%1">Disable integration</a> and try again using a valid API key with '
+            . 'Full access permissions. The configuration will restart, but any data already transferred '
+            . 'will not be lost.',
             $url
         );
     }

@@ -19,15 +19,13 @@ use Magento\Framework\Controller\Result\Json;
 use Magento\Framework\Controller\Result\JsonFactory;
 
 /**
- * Class Disconnect
- * @package Yespo\Cdp\Controller\Adminhtml\Setup
+ * Disconnects the store from Yespo and removes the local integration data.
  */
 class Disconnect extends Action implements HttpPostActionInterface
 {
     public const ADMIN_RESOURCE = 'Yespo_Cdp::config_disconnect';
 
     /**
-     * Disconnect constructor.
      * @param Context $context
      * @param JsonFactory $resultJsonFactory
      * @param DisconnectService $disconnectService

@@ -19,8 +19,7 @@ use Magento\Framework\Controller\Result\JsonFactory;
 use Magento\Framework\Lock\LockManagerInterface;
 
 /**
- * Class DisableDataSync
- * @package Yespo\Cdp\Controller\Adminhtml\Setup
+ * Turns Data Sync off from the admin setup page.
  */
 class DisableDataSync extends Action implements HttpPostActionInterface
 {
@@ -30,7 +29,6 @@ class DisableDataSync extends Action implements HttpPostActionInterface
     private const LOCK_TIMEOUT = 10;
 
     /**
-     * DisableDataSync constructor.
      * @param Context $context
      * @param JsonFactory $resultJsonFactory
      * @param DataSyncState $dataSyncState
@@ -83,6 +81,11 @@ class DisableDataSync extends Action implements HttpPostActionInterface
         } finally {
             $this->lockManager->unlock(self::LOCK_NAME);
         }
+
+        $this->_session->start();
+        $this->messageManager->addWarningMessage(
+            (string) __('Please flush the cache (System > Cache Management > Flush Magento Cache) so the storefront picks up the changed Data sync state.')
+        );
 
         return $result->setData(array_merge(['success' => true], $this->dataSyncState->getSnapshot()));
     }

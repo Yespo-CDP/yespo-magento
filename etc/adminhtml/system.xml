@@ -25,55 +25,34 @@
         </section>
         <section id="yespo_cdp_contacts" translate="label" sortOrder="150"
                  showInDefault="1" showInWebsite="1" showInStore="1">
-            <label>Contact Sync</label>
+            <label>Contacts sync</label>
             <tab>yespo_cdp</tab>
             <resource>Yespo_Cdp::yespo_cdp_contacts</resource>
             <group id="sync" translate="label comment" sortOrder="10"
                    showInDefault="1" showInWebsite="1" showInStore="1">
-                <label>Sync Settings</label>
-                <comment>Real-time sync on customer register/update, plus the historical bulk import
-                    started from the Data sync section on the Connection tab.</comment>
+                <label>Sync settings</label>
+                <comment>Controls real-time customer sync when customers are created or updated, as well as historical bulk imports started from Data Sync on the Connection tab.</comment>
 
                 <field id="phone_attribute_code" translate="label comment" type="select" sortOrder="30"
                        showInDefault="1" showInWebsite="0" showInStore="0">
                     <label>Phone Attribute</label>
-                    <comment>Customer attribute used as the phone number. Falls back to the
-                        default billing address telephone. Locked once the historical import has
-                        started - reconnect the integration from scratch to change it.</comment>
+                    <comment><![CDATA[Customer attribute used as the phone number. Only the selected attribute is sent to Yespo. If it has no value, the customer is synced without a phone number.<br/>Choose Use Default Address Phone Number to use the phone number from the Default Billing Address or, if unavailable, the Default Shipping Address.<br/>This setting is locked after the historical import starts. To change it, reconnect the integration.]]></comment>
                     <source_model>Yespo\Cdp\Model\Config\Source\CustomerPhoneAttributes</source_model>
                     <frontend_model>Yespo\Cdp\Block\Adminhtml\Form\Field\DataSyncLockedField</frontend_model>
                 </field>
 
                 <field id="default_calling_code" translate="label comment" type="select" sortOrder="40"
                        showInDefault="1" showInWebsite="1" showInStore="1">
-                    <label>Default Calling Code</label>
-                    <comment>Used when the phone number has no country prefix. Locked once the
-                        historical import has started - reconnect the integration from scratch to
-                        change it.</comment>
+                    <label>Default Country Calling Code</label>
+                    <comment><![CDATA[Applied when a phone number does not include a country calling code.<br/>This setting is locked after the historical import starts. To change it, reconnect the integration.]]></comment>
                     <source_model>Yespo\Cdp\Model\Config\Source\CallingCodes</source_model>
-                    <frontend_model>Yespo\Cdp\Block\Adminhtml\Form\Field\DataSyncLockedField</frontend_model>
-                </field>
-
-                <field id="address_type" translate="label comment" type="select" sortOrder="55"
-                       showInDefault="1" showInWebsite="1" showInStore="1">
-                    <label>Address Type</label>
-                    <comment>Which of the customer's default addresses to send. Default: Billing.
-                        Locked once the historical import has started - reconnect the integration
-                        from scratch to change it.</comment>
-                    <source_model>Yespo\Cdp\Model\Config\Source\AddressType</source_model>
                     <frontend_model>Yespo\Cdp\Block\Adminhtml\Form\Field\DataSyncLockedField</frontend_model>
                 </field>
 
                 <field id="contact_delete_mode" translate="label comment" type="select" sortOrder="70"
                        showInDefault="1" showInWebsite="1" showInStore="0">
-                    <label>Contact Delete Mode</label>
-                    <comment>GDPR Erase by default - permanently removes the contact's personal
-                        data from Yespo and anonymizes their orders. Switch to Manual Delete to
-                        instead only mark the contact as deleted in Yespo (recoverable, still
-                        linked to orders). GDPR Erase is subject to Yespo's own per-hour rate
-                        limit on permanent deletions - see Rate Limit: Contact Delete with GDPR
-                        Erase under System Options &gt; Advanced: Contact Sync. Manual Delete is
-                        not affected by that limit.</comment>
+                    <label>Contact Deletion Mode</label>
+                    <comment><![CDATA[Manual Delete marks the contact as deleted in Yespo. The contact can be restored and remains linked to orders.<br/>GDPR Erase permanently removes the contact’s personal data from Yespo. Order anonymization happens only in Yespo and does not modify Magento orders.<br/>GDPR Erase is limited to 13 permanent deletions per hour. Additional deletions are queued for the next window. Manual Delete is not subject to this limit.]]></comment>
                     <source_model>Yespo\Cdp\Model\Config\Source\ContactDeleteMode</source_model>
                 </field>
             </group>
@@ -81,12 +60,12 @@
 
         <section id="yespo_cdp_orders" translate="label" sortOrder="170"
                  showInDefault="1" showInWebsite="1" showInStore="1">
-            <label>Order Sync</label>
+            <label>Orders sync</label>
             <tab>yespo_cdp</tab>
             <resource>Yespo_Cdp::yespo_cdp_orders</resource>
             <group id="sync" translate="label comment" sortOrder="10"
                    showInDefault="1" showInWebsite="1" showInStore="1">
-                <label>Order Status Mapping</label>
+                <label>Order status mapping</label>
                 <comment>Maps a Magento order status to one of Yespo's order statuses (INITIALIZED,
                     IN_PROGRESS, DELIVERED, CANCELLED, ABANDONED_SHOPPING_CART). Any Magento status
                     not listed here falls back to a built-in default (pending/pending_payment/
@@ -105,70 +84,73 @@
 
         <section id="yespo_cdp_web" translate="label" sortOrder="400"
                  showInDefault="1" showInWebsite="1" showInStore="1">
-            <label>Web Tracking</label>
+            <label>Web tracking</label>
             <tab>yespo_cdp</tab>
             <resource>Yespo_Cdp::yespo_cdp_web</resource>
 
-            <group id="pwa" translate="label comment" sortOrder="20"
+            <group id="events" translate="label" sortOrder="10"
                    showInDefault="1" showInWebsite="1" showInStore="1">
-                <label>PWA Manifest (Web Push on iOS/iPadOS)</label>
-                <comment>Required by Yespo to enable Web Push on iOS/iPadOS. Serves a Web App Manifest at
-                    /manifest.json.</comment>
+                <label>Events</label>
 
-                <field id="enabled" translate="label" type="select" sortOrder="10"
+                <field id="enabled" translate="label comment" type="select" sortOrder="10"
                        showInDefault="1" showInWebsite="1" showInStore="1">
-                    <label>Enable PWA Manifest</label>
+                    <label>Enable Web Tracking</label>
+                    <comment>Sends storefront activity (page views, cart changes, purchases, customer
+                        data) to Yespo after the site script has been installed. Independent of Data
+                        Sync above - enabling or disabling contact/order synchronization does not
+                        enable or disable web tracking, and vice versa.</comment>
                     <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
                 </field>
 
-                <field id="app_name" translate="label comment" type="text" sortOrder="20"
+                <field id="customer_data_enabled" translate="label" type="select" sortOrder="30"
                        showInDefault="1" showInWebsite="1" showInStore="1">
-                    <label>App Name</label>
-                    <comment>Leave empty to use the Store Name (Stores &gt; Configuration &gt; General &gt;
-                        General &gt; Store Information).</comment>
+                    <label>Enable CustomerData Event</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
                     <depends>
                         <field id="enabled">1</field>
                     </depends>
                 </field>
 
-                <field id="short_name" translate="label comment" type="text" sortOrder="30"
+                <field id="status_cart_enabled" translate="label" type="select" sortOrder="40"
                        showInDefault="1" showInWebsite="1" showInStore="1">
-                    <label>Short Name</label>
-                    <comment>Shown under the home screen icon on iOS. Leave empty to use the first 12
-                        characters of App Name.</comment>
+                    <label>Enable StatusCart Event</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
                     <depends>
                         <field id="enabled">1</field>
                     </depends>
                 </field>
 
-                <field id="icon" translate="label comment" type="image" sortOrder="40"
+                <field id="purchased_items_enabled" translate="label" type="select" sortOrder="50"
                        showInDefault="1" showInWebsite="1" showInStore="1">
-                    <label>App Icon</label>
-                    <comment>PNG, at least 512x512. Required for the home screen icon on iOS/iPadOS - the
-                        manifest omits the icons list entirely until one is uploaded here.</comment>
-                    <backend_model>Magento\Config\Model\Config\Backend\Image</backend_model>
-                    <upload_dir config="system/filesystem/media" scope_info="1">yespo_cdp/pwa</upload_dir>
-                    <base_url type="media" scope_info="1">yespo_cdp/pwa</base_url>
+                    <label>Enable PurchasedItems Event</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
                     <depends>
                         <field id="enabled">1</field>
                     </depends>
                 </field>
 
-                <field id="theme_color" translate="label comment" type="text" sortOrder="50"
+                <field id="category_page_enabled" translate="label" type="select" sortOrder="60"
                        showInDefault="1" showInWebsite="1" showInStore="1">
-                    <label>Theme Color</label>
-                    <comment>Hex color, e.g. #ffffff. Colors the iOS status bar/app switcher for the
-                        installed PWA.</comment>
+                    <label>Enable CategoryPage Event</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
                     <depends>
                         <field id="enabled">1</field>
                     </depends>
                 </field>
 
-                <field id="background_color" translate="label comment" type="text" sortOrder="60"
+                <field id="search_request_enabled" translate="label" type="select" sortOrder="70"
                        showInDefault="1" showInWebsite="1" showInStore="1">
-                    <label>Background Color</label>
-                    <comment>Hex color, e.g. #ffffff. Shown as the splash screen background while the PWA
-                        launches.</comment>
+                    <label>Enable SearchRequest Event</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <depends>
+                        <field id="enabled">1</field>
+                    </depends>
+                </field>
+
+                <field id="add_to_wishlist_enabled" translate="label" type="select" sortOrder="80"
+                       showInDefault="1" showInWebsite="1" showInStore="1">
+                    <label>Enable AddToWishlist Event</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
                     <depends>
                         <field id="enabled">1</field>
                     </depends>
@@ -178,229 +160,46 @@
 
         <section id="yespo_cdp_options" translate="label" sortOrder="450"
                  showInDefault="1" showInWebsite="1" showInStore="1">
-            <label>System Options</label>
+            <label>System settings</label>
             <tab>yespo_cdp</tab>
             <resource>Yespo_Cdp::yespo_cdp_options</resource>
             <group id="advanced" translate="label" sortOrder="50"
                    showInDefault="1" showInWebsite="0" showInStore="0">
-                <label>Advanced</label>
+                <label>System settings</label>
+
+                <field id="reset_to_defaults" translate="label comment" type="button" sortOrder="1"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Reset System Settings</label>
+                    <comment><![CDATA[Resets all saved values in this section, including limits, thresholds, retry settings, and cron settings, to the module defaults.<br/>Changes take effect immediately; you do not need to click Save Config. The API key and Data Sync status are not affected.]]></comment>
+                    <frontend_model>Yespo\Cdp\Block\Adminhtml\Form\Field\ResetSystemOptionsButton</frontend_model>
+                </field>
 
                 <field id="debug_enabled" translate="label comment" type="select" sortOrder="5"
                        showInDefault="1" showInWebsite="0" showInStore="0">
                     <label>Enable Debug Logging</label>
-                    <comment>Logs every outbound API request's method and URL (never the request body)
-                        to var/log/yespo_cdp.log. Off by default to keep the log quiet in production;
-                        turn on temporarily when diagnosing a connection issue. While on, API error logs
-                        also include Yespo's full response body, which can echo back submitted values
-                        (e.g. an email address in a validation error) - this file has no admin-role
-                        restriction, so turn this off again once you're done troubleshooting.</comment>
+                    <comment><![CDATA[Logs the method and URL of each outgoing API request to var/log/yespo_cdp.log. Request bodies are never logged.<br/>Disabled by default. Enable debug logging temporarily when troubleshooting connection issues.<br/>When enabled, API error logs may include the full Yespo response body and values returned in validation errors, such as an email address. Because the log file is not restricted by Magento admin roles, disable debug logging after troubleshooting.]]></comment>
                     <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
                 </field>
-
-                <field id="rate_limit_default" translate="label comment" type="text" sortOrder="80"
-                       showInDefault="1" showInWebsite="0" showInStore="0">
-                    <label>Rate Limit: Contacts/Orders/Subscriptions (req/sec)</label>
-                    <comment>Maximum requests per second to the contact, order and subscription
-                        endpoints. Yespo documents a shared default pool of 200 req/sec for any
-                        endpoint not listed individually - lower this only if Yespo confirms a
-                        stricter limit for your account.</comment>
-                </field>
-
-                <field id="rate_limit_event_v3" translate="label comment" type="text" sortOrder="90"
-                       showInDefault="1" showInWebsite="0" showInStore="0">
-                    <label>Rate Limit: Generate Event API (req/sec)</label>
-                    <comment>Maximum requests per second to /api/v3/event. Yespo documents this
-                        endpoint's own limit as 350 req/sec.</comment>
-                </field>
-
-                <field id="rate_limit_tracker" translate="label comment" type="text" sortOrder="100"
-                       showInDefault="1" showInWebsite="0" showInStore="0">
-                    <label>Rate Limit: Web Tracking API (req/sec)</label>
-                    <comment>Maximum requests per second to tracker.yespo.io (StatusCart/
-                        PurchasedItems/CustomerData tracking events). Yespo does not document a
-                        limit for this endpoint; 50 req/sec is a conservative default - raise it
-                        only if Yespo support confirms a higher ceiling for your account.</comment>
-                </field>
-
-                <field id="queue_backlog_threshold" translate="label comment" type="text" sortOrder="110"
-                       showInDefault="1" showInWebsite="0" showInStore="0">
-                    <label>Queue Backlog Alert Threshold (messages)</label>
-                    <comment>Ready-message count on any single Yespo CDP queue (yespo.contact.sync/delete/
-                        bulk_batch, yespo.order.sync/bulk_batch) above which an admin notification is
-                        raised - a sign the consumer has stalled or can't keep up. Checked by the
-                        "Check Queue Backlog" cron job below. Only supported for the default "db" queue
-                        backend; if the queue backend is switched to amqp via env.php, this check is
-                        skipped (use RabbitMQ's own monitoring instead). Default: 500.</comment>
-                </field>
-
-                <field id="stuck_message_threshold_minutes" translate="label comment" type="text" sortOrder="115"
-                       showInDefault="1" showInWebsite="0" showInStore="0">
-                    <label>Stuck Queue Message Threshold (minutes)</label>
-                    <comment>Minutes a single Yespo CDP queue message can sit "in progress" with no
-                        activity before it's considered orphaned (the consumer process that took it
-                        died or hung without raising any error). Checked by the "Check Stuck Messages"
-                        cron job below: the first time past this threshold the message is pushed back
-                        for one retry; if it gets stuck again after that, it's marked as failed and
-                        left alone (for the two bulk-sync batch queues, this also flips the Data sync
-                        row to error state). Only supported for the default "db" queue backend.
-                        Default: 15.</comment>
-                </field>
-
-                <field id="amqp_no_consumer_threshold_minutes" translate="label comment" type="text" sortOrder="116"
-                       showInDefault="1" showInWebsite="0" showInStore="0">
-                    <label>Amqp No-Consumer Alert Threshold (minutes)</label>
-                    <comment><![CDATA[Minutes a Yespo CDP amqp queue can have zero registered consumers before
-                        an admin notification is raised - a sign nobody is actually listening, even
-                        if a <code>queue:consumers:start</code> process still looks alive in the
-                        process list. Checked by the "Check Amqp Queues" cron job below. Only applies
-                        when the queue backend is amqp (resolved per-topic, matching whatever
-                        env.php/queue_publisher.xml actually configure - no code change needed to
-                        switch backends). Default: 5.]]></comment>
-                </field>
-
             </group>
             <group id="contacts_advanced" translate="label" sortOrder="55"
                    showInDefault="1" showInWebsite="0" showInStore="0">
-                <label>Advanced: Contact Sync</label>
-
-                <field id="contact_delete_erase_rate_limit" translate="label comment" type="text" sortOrder="25"
-                       showInDefault="1" showInWebsite="0" showInStore="0">
-                    <label>Rate Limit: Contact Delete with GDPR Erase (per hour)</label>
-                    <comment>Yespo enforces its own strict limit on permanent (GDPR erase) contact
-                        deletions - 13 per hour for this account. Only applies when Contact Delete
-                        Mode above is GDPR Erase; Manual Delete uses the regular API rate limit
-                        instead. Deletes beyond this hourly cap are queued and sent automatically
-                        once the next window opens - nothing is lost. Default: 13.</comment>
-                </field>
+                <label>Advanced: Contacts sync</label>
 
                 <field id="bulk_batch_size" translate="label comment" type="text" sortOrder="30"
                        showInDefault="1" showInWebsite="0" showInStore="0">
                     <label>Bulk Sync Batch Size</label>
-                    <comment>Customers per Yespo API request during a bulk/historical sync. Default
-                        and maximum: 2000 - Yespo's bulk contacts endpoint rejects larger batches,
-                        so values above 2000 are capped.</comment>
+                    <comment><![CDATA[Number of customers sent in each Yespo API request during a bulk or historical sync.<br/>Default and maximum: 2,000. Higher values are capped at 2,000 because the Yespo bulk contacts endpoint does not accept larger batches.]]></comment>
                 </field>
             </group>
 
             <group id="orders_advanced" translate="label" sortOrder="57"
                    showInDefault="1" showInWebsite="0" showInStore="0">
-                <label>Advanced: Order Sync</label>
+                <label>Advanced: Orders sync</label>
 
                 <field id="bulk_batch_size" translate="label comment" type="text" sortOrder="30"
                        showInDefault="1" showInWebsite="0" showInStore="0">
                     <label>Bulk Sync Batch Size</label>
-                    <comment>Orders per Yespo API request during a bulk/historical sync. Default
-                        and maximum: 1000 - Yespo's orders endpoint rejects larger batches, so
-                        values above 1000 are capped.</comment>
-                </field>
-            </group>
-
-            <group id="sync_advanced" translate="label comment" sortOrder="58"
-                   showInDefault="1" showInWebsite="0" showInStore="0">
-                <label>Advanced: Retry Handling</label>
-                <comment>Applies to both Contact Sync and Order Sync, on HTTP 429 and 5xx responses.</comment>
-
-                <field id="retry_max_attempts" translate="label comment" type="text" sortOrder="10"
-                       showInDefault="1" showInWebsite="0" showInStore="0">
-                    <label>Max Retry Attempts</label>
-                    <comment>How many times a failed batch or record is retried in the background
-                        before the Data sync row is put into the error state and Try again is
-                        shown. Default: 5.</comment>
-                </field>
-
-                <field id="bulk_retry_schedule" translate="label comment" type="text" sortOrder="20"
-                       showInDefault="1" showInWebsite="0" showInStore="0">
-                    <label>Bulk Import Retry Schedule (minutes)</label>
-                    <comment>Comma-separated per-attempt delay for a failed historical-import batch,
-                        e.g. 1,5,10 - wait 1 minute before the first retry, 5 before the second, 10
-                        before each one after that. Default: 1,5,10.</comment>
-                </field>
-
-                <field id="realtime_retry_schedule" translate="label comment" type="text" sortOrder="30"
-                       showInDefault="1" showInWebsite="0" showInStore="0">
-                    <label>Real-time Event Retry Schedule (minutes)</label>
-                    <comment>Comma-separated per-attempt delay for a failed real-time single contact
-                        or order transfer. Shorter than the bulk schedule - losing one record is
-                        less costly than losing a batch. Default: 1,2,5.</comment>
-                </field>
-            </group>
-
-            <group id="cron" translate="label comment" sortOrder="60"
-                   showInDefault="1" showInWebsite="0" showInStore="0">
-                <label>Cron Schedule: Domain &amp; Web Push</label>
-                <comment>Standard cron expression (minute hour day month weekday). Leave empty to use the
-                    module default. Jobs run in their own "yespo_cdp" cron group, isolated from
-                    Magento's default cron group.</comment>
-
-                <field id="sync_domain_status_schedule" translate="label comment" type="text" sortOrder="70"
-                       showInDefault="1" showInWebsite="0" showInStore="0">
-                    <label>Sync Domain/Web Push Status</label>
-                    <backend_model>Yespo\Cdp\Model\Config\Backend\CronExpression</backend_model>
-                    <comment>Default: */30 * * * * (every 30 minutes). Re-checks domain and Web Push
-                        registration against Yespo and corrects the status shown on the Integration
-                        Settings page (e.g. after a manual unlink in the Yespo panel).</comment>
-                </field>
-            </group>
-
-            <group id="contacts_cron" translate="label comment" sortOrder="65"
-                   showInDefault="1" showInWebsite="0" showInStore="0">
-                <label>Cron Schedule: Contact Sync</label>
-                <comment>Standard cron expression (minute hour day month weekday). Leave empty to use the
-                    module default. Jobs run in their own "yespo_cdp" cron group, isolated from
-                    Magento's default cron group.</comment>
-
-                <field id="retry_contact_sync_schedule" translate="label comment" type="text" sortOrder="10"
-                       showInDefault="1" showInWebsite="0" showInStore="0">
-                    <label>Retry Contact/Order Sync</label>
-                    <backend_model>Yespo\Cdp\Model\Config\Backend\CronExpression</backend_model>
-                    <comment>Default: * * * * * (every minute) - so a 1-minute first retry in the
-                        retry schedule is honoured. Republishes due rows from the internal contact
-                        and order sync retry queue.</comment>
-                </field>
-
-                <field id="check_bulk_sessions_schedule" translate="label comment" type="text" sortOrder="15"
-                       showInDefault="1" showInWebsite="0" showInStore="0">
-                    <label>Check Bulk Import Sessions</label>
-                    <backend_model>Yespo\Cdp\Model\Config\Backend\CronExpression</backend_model>
-                    <comment>Default: * * * * * (every minute). Checks Yespo's import status for
-                        historical-import batches sent since the last check, and updates the
-                        Data sync section's Successful/Failed counters once each resolves.</comment>
-                </field>
-            </group>
-
-            <group id="queue_cron" translate="label comment" sortOrder="67"
-                   showInDefault="1" showInWebsite="0" showInStore="0">
-                <label>Cron Schedule: Queue Monitoring</label>
-                <comment>Standard cron expression (minute hour day month weekday). Leave empty to use the
-                    module default. Jobs run in their own "yespo_cdp" cron group, isolated from
-                    Magento's default cron group.</comment>
-
-                <field id="check_queue_backlog_schedule" translate="label comment" type="text" sortOrder="10"
-                       showInDefault="1" showInWebsite="0" showInStore="0">
-                    <label>Check Queue Backlog</label>
-                    <backend_model>Yespo\Cdp\Model\Config\Backend\CronExpression</backend_model>
-                    <comment>Default: */5 * * * * (every 5 minutes). Counts ready messages on every
-                        Yespo CDP queue and raises an admin notification once the Queue Backlog Alert
-                        Threshold above is exceeded.</comment>
-                </field>
-
-                <field id="check_stuck_messages_schedule" translate="label comment" type="text" sortOrder="20"
-                       showInDefault="1" showInWebsite="0" showInStore="0">
-                    <label>Check Stuck Messages</label>
-                    <backend_model>Yespo\Cdp\Model\Config\Backend\CronExpression</backend_model>
-                    <comment>Default: */5 * * * * (every 5 minutes). Finds Yespo CDP queue messages
-                        stuck "in progress" past the Stuck Queue Message Threshold above and recovers
-                        them (see that field's comment for the retry-then-fail behavior).</comment>
-                </field>
-
-                <field id="check_amqp_queues_schedule" translate="label comment" type="text" sortOrder="30"
-                       showInDefault="1" showInWebsite="0" showInStore="0">
-                    <label>Check Amqp Queues</label>
-                    <backend_model>Yespo\Cdp\Model\Config\Backend\CronExpression</backend_model>
-                    <comment>Default: */5 * * * * (every 5 minutes). For any Yespo CDP topic currently
-                        resolved to the amqp connection: checks for zero registered consumers (see the
-                        Amqp No-Consumer Alert Threshold above) and for message backlog past the Queue
-                        Backlog Alert Threshold above.</comment>
+                    <comment><![CDATA[Number of orders sent in each Yespo API request during a bulk or historical sync.<br/>Default and maximum: 1,000. Higher values are capped at 1,000 because the Yespo orders endpoint does not accept larger batches.]]></comment>
                 </field>
             </group>
         </section>

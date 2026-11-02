@@ -12,8 +12,7 @@ use Magento\Framework\Data\OptionSourceInterface;
 use Magento\Framework\Phrase;
 
 /**
- * Class ContactDeleteMode
- * @package Yespo\Cdp\Model\Config\Source
+ * Options for deleting a customer in Yespo.
  */
 class ContactDeleteMode implements OptionSourceInterface
 {

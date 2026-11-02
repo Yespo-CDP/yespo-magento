@@ -16,6 +16,8 @@ use Yespo\Cdp\Model\Queue\StuckMessageRecovery;
 use Magento\Framework\App\ResourceConnection;
 use Magento\Framework\DB\Adapter\AdapterInterface;
 use Magento\Framework\DB\Select;
+use Magento\Framework\MessageQueue\Consumer\Config\ConsumerConfigItemInterface;
+use Magento\Framework\MessageQueue\Consumer\ConfigInterface as ConsumerConfigInterface;
 use Magento\Framework\Serialize\SerializerInterface;
 use Magento\MysqlMq\Model\QueueManagement;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -27,6 +29,7 @@ class StuckMessageRecoveryTest extends TestCase
     private AdapterInterface&MockObject $connection;
     private Select&MockObject $select;
     private QueueManagement&MockObject $queueManagement;
+    private ConsumerConfigInterface&MockObject $consumerConfig;
     private SerializerInterface&MockObject $serializer;
     private Config&MockObject $config;
     private DataSyncState&MockObject $dataSyncState;
@@ -43,6 +46,7 @@ class StuckMessageRecoveryTest extends TestCase
         $this->connection         = $this->createMock(AdapterInterface::class);
         $this->select             = $this->createMock(Select::class);
         $this->queueManagement    = $this->createMock(QueueManagement::class);
+        $this->consumerConfig     = $this->createMock(ConsumerConfigInterface::class);
         $this->serializer         = $this->createMock(SerializerInterface::class);
         $this->config             = $this->createMock(Config::class);
         $this->dataSyncState      = $this->createMock(DataSyncState::class);
@@ -63,9 +67,19 @@ class StuckMessageRecoveryTest extends TestCase
             static fn (array $context = []): string => (string) json_encode($context)
         );
 
+        $consumers = [];
+        foreach (['yespo.contact.sync', 'yespo.contact.bulk_batch', 'yespo.order.bulk_batch'] as $name) {
+            $consumer = $this->createMock(ConsumerConfigItemInterface::class);
+            $consumer->method('getName')->willReturn($name);
+            $consumer->method('getQueue')->willReturn($name);
+            $consumers[] = $consumer;
+        }
+        $this->consumerConfig->method('getConsumers')->willReturn($consumers);
+
         $this->recovery = new StuckMessageRecovery(
             $this->resourceConnection,
             $this->queueManagement,
+            $this->consumerConfig,
             $this->serializer,
             $this->config,
             $this->dataSyncState,
@@ -80,7 +94,66 @@ class StuckMessageRecoveryTest extends TestCase
      */
     private function mockRows(array $rows): void
     {
-        $this->connection->method('fetchAll')->willReturn($rows);
+        $this->connection->method('fetchAll')->willReturn(array_map(
+            static fn (array $row): array => $row + ['messageId' => '500'],
+            $rows
+        ));
+    }
+
+    /**
+     * @return void
+     */
+    public function testRetryReleasesTheLeftoverQueueLockBeforePushingBack(): void
+    {
+        $this->mockRows([
+            ['relationId' => '10', 'messageId' => '77', 'numberOfTrials' => '0', 'queueName' => 'yespo.contact.sync', 'body' => '{}'],
+        ]);
+
+        $calls = [];
+        $this->connection->expects($this->once())->method('delete')
+            ->with('queue_lock', ['message_code IN (?)' => [hash('md5', 'yespo.contact.sync-77')]])
+            ->willReturnCallback(static function () use (&$calls): int {
+                $calls[] = 'delete-lock';
+                return 1;
+            });
+        $this->queueManagement->expects($this->once())->method('pushToQueueForRetry')->with(10)
+            ->willReturnCallback(static function () use (&$calls): void {
+                $calls[] = 'push-back';
+            });
+
+        $this->recovery->check();
+
+        $this->assertSame(['delete-lock', 'push-back'], $calls);
+    }
+
+    /**
+     * @return void
+     */
+    public function testRetryStillPushesBackWhenLockReleaseFails(): void
+    {
+        $this->mockRows([
+            ['relationId' => '10', 'messageId' => '77', 'numberOfTrials' => '0', 'queueName' => 'yespo.contact.sync', 'body' => '{}'],
+        ]);
+
+        $this->connection->method('delete')->willThrowException(new \RuntimeException('db gone'));
+        $this->queueManagement->expects($this->once())->method('pushToQueueForRetry')->with(10);
+        $this->logger->expects($this->exactly(2))->method('warning');
+
+        $this->recovery->check();
+    }
+
+    /**
+     * @return void
+     */
+    public function testFailDoesNotTouchQueueLock(): void
+    {
+        $this->mockRows([
+            ['relationId' => '10', 'messageId' => '77', 'numberOfTrials' => '1', 'queueName' => 'yespo.contact.sync', 'body' => '{}'],
+        ]);
+
+        $this->connection->expects($this->never())->method('delete');
+
+        $this->recovery->check();
     }
 
     /**
@@ -193,6 +266,68 @@ class StuckMessageRecoveryTest extends TestCase
         ]);
 
         $this->recovery->check();
+    }
+
+    /**
+     * @return void
+     */
+    public function testStaleRunIsRecognisedInARealDoubleEncodedBody(): void
+    {
+        $this->mockRows([[
+            'relationId'     => '12',
+            'numberOfTrials' => '1',
+            'queueName'      => 'yespo.contact.bulk_batch',
+            'body'           => (string) json_encode((string) json_encode(['batch' => 12, 'run_id' => 1])),
+        ]]);
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(true);
+        $this->config->method('getDataSyncRunId')->willReturn(2);
+
+        $this->dataSyncState->expects($this->never())->method('save');
+
+        $this->makeRecoveryWithRealSerializer()->check();
+    }
+
+    /**
+     * @return void
+     */
+    public function testCurrentRunIsMarkedFailedFromARealDoubleEncodedBody(): void
+    {
+        $this->mockRows([[
+            'relationId'     => '12',
+            'numberOfTrials' => '1',
+            'queueName'      => 'yespo.contact.bulk_batch',
+            'body'           => (string) json_encode((string) json_encode(['batch' => 12, 'run_id' => 2])),
+        ]]);
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(true);
+        $this->config->method('getDataSyncRunId')->willReturn(2);
+
+        $this->dataSyncState->expects($this->once())->method('save');
+        $this->monitoringLogger->expects($this->exactly(2))->method('logError')->willReturnCallback(
+            function (string $code, string $message, string $data): void {
+                if ($code === EventCode::SEND_CONTACTS_BULK_FAILED) {
+                    $this->assertSame('{"batch":12}', $data);
+                }
+            }
+        );
+
+        $this->makeRecoveryWithRealSerializer()->check();
+    }
+
+    /**
+     * @return StuckMessageRecovery
+     */
+    private function makeRecoveryWithRealSerializer(): StuckMessageRecovery
+    {
+        return new StuckMessageRecovery(
+            $this->resourceConnection,
+            $this->queueManagement,
+            $this->consumerConfig,
+            new \Magento\Framework\Serialize\Serializer\Json(),
+            $this->config,
+            $this->dataSyncState,
+            $this->monitoringLogger,
+            $this->logger
+        );
     }
 
     /**

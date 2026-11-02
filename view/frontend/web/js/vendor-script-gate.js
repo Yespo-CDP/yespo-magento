@@ -40,11 +40,10 @@ define(['jquery', 'mage/cookies'], function ($) {
      * @return {void}
      */
     function activate(placeholder) {
-        placeholder.setAttribute('data-yespo-activated', '1');
+        placeholder.dataset.yespoActivated = '1';
 
         var script = document.createElement('script');
-        for (var i = 0; i < placeholder.attributes.length; i++) {
-            var attr = placeholder.attributes[i];
+        for (var attr of placeholder.attributes) {
             if (attr.name === 'type' || attr.name === 'nonce') {
                 continue;
             }
@@ -58,7 +57,11 @@ define(['jquery', 'mage/cookies'], function ($) {
         placeholder.parentNode.replaceChild(script, placeholder);
     }
 
-    return function (config) {
+    /**
+     * @param {{restrictionEnabled: boolean, websiteId: (string|number), debugEnabled: (boolean|undefined)}} config
+     * @return {void}
+     */
+    function run(config) {
         var debugEnabled = config.debugEnabled === true;
         var placeholders = document.querySelectorAll(SELECTOR);
 
@@ -68,11 +71,18 @@ define(['jquery', 'mage/cookies'], function ($) {
         }
         if (!isConsentGiven(config)) {
             debugLog(debugEnabled, 'skipped activation (cookie consent not given)');
+            $(document).one('user:allowed:save:cookie', function () {
+                run(config);
+            });
             return;
         }
         debugLog(debugEnabled, 'activating ' + placeholders.length + ' vendor script(s)');
-        for (var i = 0; i < placeholders.length; i++) {
-            activate(placeholders[i]);
+        for (var placeholder of placeholders) {
+            activate(placeholder);
         }
-    };
+        // eS() now exists -- lets Yespo_Cdp/js/tracking send the events it queued while it didn't
+        $(document).trigger('yespo:vendor-script-activated');
+    }
+
+    return run;
 });

@@ -11,49 +11,38 @@ use Yespo\Cdp\Logger\Logger;
 use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
-use Magento\Framework\App\Cache\TypeListInterface;
 use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Framework\App\Config\Storage\WriterInterface;
-use Magento\Framework\MessageQueue\CountableQueueInterface;
+use Magento\Framework\App\ResourceConnection;
 use Magento\Framework\MessageQueue\QueueRepository;
 
 /**
- * Class BacklogMonitor
- * @package Yespo\Cdp\Model\Queue
+ * Checks the database queues for a growing backlog.
  */
 class BacklogMonitor
 {
     private const CONNECTION_NAME = 'db';
 
+    /** Magento MysqlMq message statuses NEW and RETRY_REQUIRED */
+    private const READY_STATUSES = [2, 5];
+
     private const XML_PATH_QUEUE_BACKLOG_DETECTED_QUEUE = 'yespo_cdp_options/advanced/queue_backlog_detected_queue';
 
     /**
-     * @var string[]
-     */
-    private const QUEUES = [
-        'yespo.contact.sync',
-        'yespo.contact.delete',
-        'yespo.contact.bulk_batch',
-        'yespo.order.sync',
-        'yespo.order.bulk_batch',
-    ];
-
-    /**
-     * BacklogMonitor constructor.
      * @param QueueRepository $queueRepository
      * @param Config $config
      * @param WriterInterface $configWriter
-     * @param TypeListInterface $cacheTypeList
      * @param MonitoringLogger $monitoringLogger
      * @param Logger $logger
+     * @param ResourceConnection $resourceConnection
      */
     public function __construct(
         private readonly QueueRepository $queueRepository,
         private readonly Config $config,
         private readonly WriterInterface $configWriter,
-        private readonly TypeListInterface $cacheTypeList,
         private readonly MonitoringLogger $monitoringLogger,
-        private readonly Logger $logger
+        private readonly Logger $logger,
+        private readonly ResourceConnection $resourceConnection
     ) {
     }
 
@@ -64,7 +53,7 @@ class BacklogMonitor
     {
         $threshold = $this->config->getQueueBacklogThreshold();
 
-        foreach (self::QUEUES as $queueName) {
+        foreach (Topics::ALL as $queueName) {
             $count = $this->countQueue($queueName);
             if ($count === null) {
                 continue;
@@ -96,11 +85,39 @@ class BacklogMonitor
             return null;
         }
 
-        if (!$queue instanceof CountableQueueInterface) {
-            return null;
+        // CountableQueueInterface exists from Magento 2.4.7
+        if (method_exists($queue, 'count')) {
+            return (int) $queue->count();
         }
 
-        return $queue->count();
+        return $this->countFromDatabase($queueName);
+    }
+
+    /**
+     * Fallback for Magento versions without CountableQueueInterface.
+     *
+     * @param string $queueName
+     * @return int|null
+     */
+    private function countFromDatabase(string $queueName): ?int
+    {
+        try {
+            $connection = $this->resourceConnection->getConnection();
+            $select = $connection->select()
+                ->from(['status' => $this->resourceConnection->getTableName('queue_message_status')], 'COUNT(*)')
+                ->join(['queue' => $this->resourceConnection->getTableName('queue')], 'queue.id = status.queue_id', [])
+                ->where('status.status IN (?)', self::READY_STATUSES)
+                ->where('queue.name = ?', $queueName);
+
+            return (int) $connection->fetchOne($select);
+        } catch (\Throwable $e) {
+            $this->logger->warning(sprintf(
+                'Yespo CDP: could not count queue "%s" for backlog check: %s',
+                $queueName,
+                $e->getMessage()
+            ));
+            return null;
+        }
     }
 
     /**
@@ -111,7 +128,7 @@ class BacklogMonitor
      */
     private function markDetected(string $queueName, int $depth, int $threshold): void
     {
-        if ($this->config->getQueueBacklogDetectedQueue() === $queueName) {
+        if ($this->config->getQueueBacklogDetectedQueueRaw() === $queueName) {
             return;
         }
 
@@ -121,7 +138,6 @@ class BacklogMonitor
             ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
             0
         );
-        $this->cacheTypeList->cleanType('config');
 
         $message = sprintf(
             'Yespo CDP: queue "%s" has %d ready message(s) (threshold %d) - consumer may be stalled '
@@ -143,7 +159,7 @@ class BacklogMonitor
      */
     private function clearIfNeeded(): void
     {
-        $previous = $this->config->getQueueBacklogDetectedQueue();
+        $previous = $this->config->getQueueBacklogDetectedQueueRaw();
         if ($previous === '') {
             return;
         }
@@ -154,7 +170,6 @@ class BacklogMonitor
             ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
             0
         );
-        $this->cacheTypeList->cleanType('config');
 
         $this->logger->info(sprintf('Yespo CDP: queue backlog on "%s" cleared.', $previous));
         $this->monitoringLogger->logInfo(

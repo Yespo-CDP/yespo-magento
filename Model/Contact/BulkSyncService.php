@@ -8,55 +8,56 @@ declare(strict_types=1);
 namespace Yespo\Cdp\Model\Contact;
 
 use Yespo\Cdp\Exception\ApiException;
-use Yespo\Cdp\Model\Api\ApiClient;
+use Yespo\Cdp\Api\ApiClientInterface;
 use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
 use Yespo\Cdp\Model\Queue\Sleeper;
 use Magento\Customer\Model\ResourceModel\Customer\CollectionFactory as CustomerCollectionFactory;
-use Magento\Framework\App\Cache\TypeListInterface;
 use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Framework\App\Config\Storage\WriterInterface;
+use Magento\Framework\Exception\LocalizedException;
 
 /**
- * Class BulkSyncService
- * @package Yespo\Cdp\Model\Contact
+ * Sends all customers to Yespo in bulk.
  */
 class BulkSyncService
 {
     private const MAX_POST_ATTEMPTS = 5;
     private const POST_RETRY_BACKOFF_SECONDS = 3;
+    private const MAX_RETRY_AFTER_WAIT_SECONDS = 60;
 
     /**
-     * BulkSyncService constructor.
-     * @param ApiClient $apiClient
+     * @param ApiClientInterface $apiClient
      * @param Config $config
      * @param CustomerMapper $customerMapper
      * @param CustomerCollectionFactory $customerCollectionFactory
      * @param AddressBatchLoader $addressBatchLoader
      * @param WriterInterface $configWriter
-     * @param TypeListInterface $cacheTypeList
      * @param MonitoringLogger $monitoringLogger
      * @param Sleeper $sleeper
+     * @param FailedContactsExtractor $failedContactsExtractor
      */
     public function __construct(
-        private readonly ApiClient $apiClient,
+        private readonly ApiClientInterface $apiClient,
         private readonly Config $config,
         private readonly CustomerMapper $customerMapper,
         private readonly CustomerCollectionFactory $customerCollectionFactory,
         private readonly AddressBatchLoader $addressBatchLoader,
         private readonly WriterInterface $configWriter,
-        private readonly TypeListInterface $cacheTypeList,
         private readonly MonitoringLogger $monitoringLogger,
-        private readonly Sleeper $sleeper
+        private readonly Sleeper $sleeper,
+        private readonly FailedContactsExtractor $failedContactsExtractor
     ) {
     }
 
     /**
      * @param int|null $batchSizeOverride
      * @return array{status: 'not-connected'|'empty'|'started'|'failed', sessionId: string|null,
-     *     total: int, error: ApiException|null}
-     * @throws \InvalidArgumentException|\Magento\Framework\Exception\LocalizedException
+     *     total: int, rejected?: int, stoppedAtPage?: int|null, error: ApiException|null}
+     *     `total` is the number of contacts Yespo accepted, `rejected` those it refused inline
+     *     (failedContacts); `error` then carries the reasons
+     * @throws \InvalidArgumentException|LocalizedException
      */
     public function run(?int $batchSizeOverride = null): array
     {
@@ -65,12 +66,11 @@ class BulkSyncService
             return ['status' => 'not-connected', 'sessionId' => null, 'total' => 0, 'error' => null];
         }
 
-        $addressAttributeCode = $this->config->getAddressType() === Config::ADDRESS_TYPE_SHIPPING
-            ? 'default_shipping'
-            : 'default_billing';
-
         $collection = $this->customerCollectionFactory->create();
-        $collection->addAttributeToSelect(['firstname', 'lastname', 'email', $addressAttributeCode]);
+        $collection->addAttributeToSelect(array_merge(
+            $this->customerMapper->getAttributeCodesToSelect($websiteId),
+            ['default_billing', 'default_shipping']
+        ));
         $collection->addFieldToFilter('website_id', $websiteId);
         $pageSize = $batchSizeOverride !== null ? min($batchSizeOverride, 2000) : $this->config->getContactsBulkBatchSize();
         $collection->setPageSize($pageSize);
@@ -81,8 +81,10 @@ class BulkSyncService
         }
 
         $lastSessionId  = '';
-        $lastPageFailed = null;
+        $lastError      = null;
+        $stoppedAtPage  = null;
         $syncedCount    = 0;
+        $rejectedCount  = 0;
 
         $customFieldIds = $this->config->getCustomFieldIds();
         $groupNames     = $this->config->getSubscriptionGroupNames();
@@ -92,39 +94,25 @@ class BulkSyncService
             $collection->clear();
             $collection->setCurPage($page);
 
-            $defaultAddresses = $this->addressBatchLoader->loadDefaultAddress($collection, $addressAttributeCode);
+            $defaultAddresses = $this->addressBatchLoader->loadDefaultAddress($collection);
 
-            $contacts = [];
-            foreach ($collection as $customer) {
-                $contacts[] = $this->customerMapper->map(
-                    $customer,
-                    $defaultAddresses[(int) $customer->getId()] ?? null
-                );
-            }
+            $contacts = $this->mapContacts($collection, $defaultAddresses);
             if ($contacts === []) {
                 continue;
             }
 
-            $payload = ['contacts' => $contacts, 'dedupeOn' => 'externalCustomerId'];
-            if ($customFieldIds !== []) {
-                $payload['customFieldsIDs'] = $customFieldIds;
-            }
-            if ($groupNames !== []) {
-                $payload['groupNames'] = $groupNames;
-            }
-            if ($eventKeyForNew !== '') {
-                $payload['eventKeyForNewContacts'] = $eventKeyForNew;
-            }
+            $payload = $this->buildPayload($contacts, $websiteId, $customFieldIds, $groupNames, $eventKeyForNew);
 
-            $result = $this->postPageWithRetry($payload, $page, count($contacts));
-            if ($result['sessionId'] === null) {
-                $lastPageFailed = $result['error'];
+            $outcome        = $this->sendPage($payload, $page, count($contacts));
+            $syncedCount   += $outcome['accepted'];
+            $rejectedCount += $outcome['rejected'];
+            $lastSessionId  = $outcome['sessionId'] ?? $lastSessionId;
+            if ($outcome['stopped']) {
+                $lastError     = $outcome['error'];
+                $stoppedAtPage = $page;
                 break;
             }
-
-            $lastSessionId  = $result['sessionId'];
-            $syncedCount   += count($contacts);
-            $lastPageFailed = null;
+            $lastError = $outcome['error'] ?? $lastError;
         }
 
         if ($lastSessionId === '') {
@@ -132,7 +120,7 @@ class BulkSyncService
                 'status'    => 'failed',
                 'sessionId' => null,
                 'total'     => 0,
-                'error'     => $lastPageFailed ?? new ApiException('The contact sync could not be started.', true),
+                'error'     => $lastError ?? new ApiException('The contact sync could not be started.', true),
             ];
         }
 
@@ -144,52 +132,151 @@ class BulkSyncService
         );
         $this->configWriter->save(
             'yespo_cdp_contacts/sync/last_bulk_status',
-            Config::BULK_SYNC_STATUS_RUNNING,
+            $stoppedAtPage !== null ? Config::BULK_SYNC_STATUS_FAILED : Config::BULK_SYNC_STATUS_RUNNING,
             ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
             0
         );
-        $this->cacheTypeList->cleanType('config');
         $this->monitoringLogger->logInfo(
             EventCode::SEND_CONTACTS_BULK_STARTED,
             $this->monitoringLogger->buildData(['total' => $totalCount, 'sessionId' => $lastSessionId])
         );
 
-        return ['status' => 'started', 'sessionId' => $lastSessionId, 'total' => $syncedCount, 'error' => null];
+        return [
+            'status'        => 'started',
+            'sessionId'     => $lastSessionId,
+            'total'         => $syncedCount,
+            'rejected'      => $rejectedCount,
+            'stoppedAtPage' => $stoppedAtPage,
+            'error'         => $stoppedAtPage !== null || $rejectedCount > 0 ? $lastError : null,
+        ];
+    }
+
+    /**
+     * @param iterable<\Magento\Customer\Model\Customer> $customers
+     * @param array<int, mixed> $defaultAddresses
+     * @return list<array<string, mixed>>
+     */
+    private function mapContacts(iterable $customers, array $defaultAddresses): array
+    {
+        $contacts = [];
+        foreach ($customers as $customer) {
+            $contacts[] = $this->customerMapper->map(
+                $customer,
+                $defaultAddresses[(int) $customer->getId()] ?? null
+            );
+        }
+
+        return $contacts;
+    }
+
+    /**
+     * @param list<array<string, mixed>> $contacts
+     * @param int $websiteId
+     * @param int[] $customFieldIds
+     * @param string[] $groupNames
+     * @param string $eventKeyForNew
+     * @return array<string, mixed>
+     */
+    private function buildPayload(
+        array $contacts,
+        int $websiteId,
+        array $customFieldIds,
+        array $groupNames,
+        string $eventKeyForNew
+    ): array {
+        $payload = [
+            'contacts'      => $contacts,
+            'dedupeOn'      => 'externalCustomerId',
+            'contactFields' => $this->customerMapper->getContactFieldsToUpdate($websiteId),
+        ];
+        if ($customFieldIds !== []) {
+            $payload['customFieldsIDs'] = $customFieldIds;
+        }
+        if ($groupNames !== []) {
+            $payload['groupNames'] = $groupNames;
+        }
+        if ($eventKeyForNew !== '') {
+            $payload['eventKeyForNewContacts'] = $eventKeyForNew;
+        }
+
+        return $payload;
     }
 
     /**
      * @param array<string, mixed> $payload
      * @param int $page
      * @param int $count
-     * @return array{sessionId: string|null, error: ApiException|null}
+     * @return array{accepted: int, rejected: int, sessionId: string|null, error: ApiException|null, stopped: bool}
      */
-    private function postPageWithRetry(array $payload, int $page, int $count): array
+    private function sendPage(array $payload, int $page, int $count): array
     {
-        for ($attempt = 1; $attempt <= self::MAX_POST_ATTEMPTS; $attempt++) {
-            try {
-                $response  = $this->apiClient->contactsBulkUpdate($payload);
-                $sessionId = (string) ($response['asyncSessionId'] ?? '');
-                if ($sessionId === '') {
-                    throw new ApiException('Yespo API did not return an asyncSessionId.', true);
-                }
+        try {
+            $response       = $this->postPageWithRetry($payload);
+            $failedContacts = $this->failedContactsExtractor->extract($response);
+            $sessionId      = (string) ($response['asyncSessionId'] ?? '');
+
+            $accepted = $count - count($failedContacts);
+            $error    = null;
+            if ($failedContacts !== []) {
+                $error = new ApiException(sprintf(
+                    'Yespo rejected %d contact(s): %s',
+                    count($failedContacts),
+                    $this->failedContactsExtractor->describe($failedContacts)
+                ), false);
+                $this->monitoringLogger->logError(
+                    EventCode::SEND_CONTACTS_BULK_FAILED,
+                    $error->getMessage(),
+                    $this->monitoringLogger->buildData(['page' => $page, 'rejected' => count($failedContacts)])
+                );
+            }
+            if ($accepted > 0) {
                 $this->monitoringLogger->logInfo(
                     EventCode::SEND_CONTACTS_BULK_SUCCESS,
                     $this->monitoringLogger->buildData(['page' => $page, 'offset' => $count])
                 );
-                return ['sessionId' => $sessionId, 'error' => null];
-            } catch (ApiException $e) {
-                $isLastAttempt = $attempt >= self::MAX_POST_ATTEMPTS;
-                if (!$e->isRetryable() || $isLastAttempt) {
-                    $this->monitoringLogger->logError(
-                        EventCode::SEND_CONTACTS_BULK_FAILED,
-                        $e->getMessage(),
-                        $this->monitoringLogger->buildData(['page' => $page, 'count' => $count])
-                    );
-                    return ['sessionId' => null, 'error' => $e];
+            }
+
+            return [
+                'accepted'  => $accepted,
+                'rejected'  => count($failedContacts),
+                'sessionId' => $sessionId !== '' ? $sessionId : null,
+                'error'     => $error,
+                'stopped'   => false,
+            ];
+        } catch (ApiException $e) {
+            $this->monitoringLogger->logError(
+                EventCode::SEND_CONTACTS_BULK_FAILED,
+                $e->getMessage(),
+                $this->monitoringLogger->buildData(['page' => $page, 'count' => $count])
+            );
+
+            return ['accepted' => 0, 'rejected' => 0, 'sessionId' => null, 'error' => $e, 'stopped' => true];
+        }
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     * @return array<string, mixed>
+     * @throws ApiException
+     */
+    private function postPageWithRetry(array $payload): array
+    {
+        for ($attempt = 1;; $attempt++) {
+            try {
+                $response = $this->apiClient->contactsBulkUpdate($payload);
+                if ((string) ($response['asyncSessionId'] ?? '') === '' && $this->failedContactsExtractor->extract($response) === []) {
+                    throw new ApiException('Yespo API did not return an asyncSessionId.', true);
                 }
-                $this->sleeper->sleep(self::POST_RETRY_BACKOFF_SECONDS);
+                return $response;
+            } catch (ApiException $e) {
+                if (!$e->isRetryable() || $attempt >= self::MAX_POST_ATTEMPTS) {
+                    throw $e;
+                }
+                $this->sleeper->sleep(max(
+                    self::POST_RETRY_BACKOFF_SECONDS,
+                    min($e->getRetryAfter(), self::MAX_RETRY_AFTER_WAIT_SECONDS)
+                ));
             }
         }
-        return ['sessionId' => null, 'error' => null];
     }
 }

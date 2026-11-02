@@ -1,0 +1,12 @@
+<?php
+/**
+ * Copyright © Yespo CDP. All rights reserved.
+ * @var \Yespo\Cdp\Block\Frontend\Tracking $block
+ */
+if (!$block->isWebTrackingEnabled()) {
+    return;
+}
+?>
+<script type="text/x-magento-init">
+<?= /* @noEscape */ $block->getTrackingInitJson('MainPage') ?>
+</script>

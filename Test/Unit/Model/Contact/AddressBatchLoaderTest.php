@@ -58,14 +58,14 @@ class AddressBatchLoaderTest extends TestCase
     {
         $this->addressCollectionFactory->expects($this->never())->method('create');
 
-        $this->assertSame([], $this->loader->loadDefaultAddress([], 'default_billing'));
+        $this->assertSame([], $this->loader->loadDefaultAddress([]));
     }
 
     public function testLoadDefaultAddressReturnsEmptyArrayWhenNoCustomerHasAnAddressId(): void
     {
         $this->addressCollectionFactory->expects($this->never())->method('create');
 
-        $result = $this->loader->loadDefaultAddress([$this->makeCustomer(1, 0)], 'default_billing');
+        $result = $this->loader->loadDefaultAddress([$this->makeCustomer(1, 0)]);
 
         $this->assertSame([], $result);
     }
@@ -85,7 +85,7 @@ class AddressBatchLoaderTest extends TestCase
         $result = $this->loader->loadDefaultAddress([
             $this->makeCustomer(1, 10),
             $this->makeCustomer(2, 20),
-        ], 'default_billing');
+        ]);
 
         $this->assertSame(['1' => $address10, '2' => $address20], $result);
     }
@@ -102,12 +102,12 @@ class AddressBatchLoaderTest extends TestCase
         $result = $this->loader->loadDefaultAddress([
             $this->makeCustomer(1, 10),
             $this->makeCustomer(2, 0),
-        ], 'default_billing');
+        ]);
 
         $this->assertSame(['1' => $address10], $result);
     }
 
-    public function testLoadDefaultAddressReadsTheGivenAttributeCode(): void
+    public function testLoadDefaultAddressFallsBackToTheShippingAddressWithoutABillingOne(): void
     {
         $address30 = $this->makeAddress(30);
 
@@ -118,11 +118,24 @@ class AddressBatchLoaderTest extends TestCase
         $addressCollection->method('getIterator')->willReturn(new \ArrayIterator([$address30]));
         $this->addressCollectionFactory->method('create')->willReturn($addressCollection);
 
-        $result = $this->loader->loadDefaultAddress(
-            [$this->makeCustomer(1, 30, 'default_shipping')],
-            'default_shipping'
-        );
+        $result = $this->loader->loadDefaultAddress([$this->makeCustomer(1, 30, 'default_shipping')]);
 
         $this->assertSame(['1' => $address30], $result);
+    }
+
+    public function testLoadDefaultAddressPrefersBillingOverShipping(): void
+    {
+        $billing  = $this->makeAddress(10);
+        $shipping = $this->makeAddress(20);
+
+        $addressCollection = $this->createMock(AddressCollection::class);
+        $addressCollection->method('addFieldToFilter')->willReturnSelf();
+        $addressCollection->method('getIterator')->willReturn(new \ArrayIterator([$shipping, $billing]));
+        $this->addressCollectionFactory->method('create')->willReturn($addressCollection);
+
+        $customer = $this->makeCustomer(1, 10);
+        $customer->setData('default_shipping', 20);
+
+        $this->assertSame(['1' => $billing], $this->loader->loadDefaultAddress([$customer]));
     }
 }

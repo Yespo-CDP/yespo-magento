@@ -13,17 +13,15 @@ use Magento\Framework\View\Element\Context;
 use Magento\Framework\View\Element\Html\Select;
 
 /**
- * Class YespoFieldIdColumn
- * @package Yespo\Cdp\Block\Adminhtml\Form\Field
+ * Yespo custom field select column for the contact fields mapping grid.
  */
 class YespoFieldIdColumn extends Select
 {
     /**
-     * YespoFieldIdColumn constructor.
      * @param Context $context
      * @param CustomFields $fieldsSource
      * @param Config $config
-     * @param array $data
+     * @param array<string, mixed> $data
      */
     public function __construct(
         Context $context,

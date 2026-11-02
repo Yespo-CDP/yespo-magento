@@ -17,6 +17,7 @@ use Yespo\Cdp\Model\Setup\DisconnectService;
 use Magento\Framework\App\Cache\TypeListInterface;
 use Magento\Framework\App\Filesystem\DirectoryList;
 use Magento\Framework\App\ResourceConnection;
+use Yespo\Cdp\Model\Setup\AmqpQueuePurger;
 use Magento\Framework\DB\Adapter\AdapterInterface;
 use Magento\Framework\DB\Select;
 use Magento\Framework\Exception\FileSystemException;
@@ -36,8 +37,8 @@ class DisconnectServiceTest extends TestCase
     private PoisonPillPutInterface&MockObject $poisonPillPut;
     private Logger&MockObject $logger;
     private MonitoringLogger&MockObject $monitoringLogger;
+    private AmqpQueuePurger&MockObject $amqpQueuePurger;
     private AdapterInterface&MockObject $connection;
-    private WriteInterface&MockObject $mediaDir;
     private WriteInterface&MockObject $logDir;
     private DisconnectService $service;
 
@@ -51,8 +52,8 @@ class DisconnectServiceTest extends TestCase
         $this->poisonPillPut       = $this->createMock(PoisonPillPutInterface::class);
         $this->logger              = $this->createMock(Logger::class);
         $this->monitoringLogger    = $this->createMock(MonitoringLogger::class);
+        $this->amqpQueuePurger     = $this->createMock(AmqpQueuePurger::class);
         $this->connection          = $this->createMock(AdapterInterface::class);
-        $this->mediaDir            = $this->createMock(WriteInterface::class);
         $this->logDir              = $this->createMock(WriteInterface::class);
 
         $this->config->method('getConnectedWebsiteId')->willReturn(5);
@@ -65,12 +66,10 @@ class DisconnectServiceTest extends TestCase
         $this->connection->method('quoteInto')->willReturnCallback(
             static fn (string $text, $value): string => str_replace('?', "'" . $value . "'", $text)
         );
-        // verifyClean() defaults: nothing left behind.
         $this->connection->method('fetchOne')->willReturn('0');
         $this->serviceWorkerWriter->method('exists')->willReturn(false);
 
         $this->filesystem->method('getDirectoryWrite')->willReturnMap([
-            [DirectoryList::MEDIA, \Magento\Framework\Filesystem\DriverPool::FILE, $this->mediaDir],
             [DirectoryList::LOG, \Magento\Framework\Filesystem\DriverPool::FILE, $this->logDir],
         ]);
 
@@ -82,7 +81,8 @@ class DisconnectServiceTest extends TestCase
             $this->resourceConnection,
             $this->poisonPillPut,
             $this->logger,
-            $this->monitoringLogger
+            $this->monitoringLogger,
+            $this->amqpQueuePurger
         );
     }
 
@@ -250,6 +250,48 @@ class DisconnectServiceTest extends TestCase
         $this->assertNotContains('yespo_cdp_pending_resync', $deletedTables);
     }
 
+    public function testResetPurgesTheKeptCartGuidsWhenTableExists(): void
+    {
+        $this->connection->method('isTableExists')->willReturnMap([
+            ['yespo_cdp_cart_guid', null, true],
+        ]);
+
+        $deletedTables = [];
+        $this->connection->method('delete')->willReturnCallback(
+            function (string $table, $where = '') use (&$deletedTables): int {
+                if ($where === '') {
+                    $deletedTables[] = $table;
+                }
+                return 0;
+            }
+        );
+
+        $this->service->reset();
+
+        $this->assertContains('yespo_cdp_cart_guid', $deletedTables);
+    }
+
+    public function testResetSkipsTheCartGuidPurgeWhenTableAbsent(): void
+    {
+        $this->connection->method('isTableExists')->willReturnMap([
+            ['yespo_cdp_cart_guid', null, false],
+        ]);
+
+        $deletedTables = [];
+        $this->connection->method('delete')->willReturnCallback(
+            function (string $table, $where = '') use (&$deletedTables): int {
+                if ($where === '') {
+                    $deletedTables[] = $table;
+                }
+                return 0;
+            }
+        );
+
+        $this->service->reset();
+
+        $this->assertNotContains('yespo_cdp_cart_guid', $deletedTables);
+    }
+
     public function testResetPurgesPendingDeleteWhenTableExists(): void
     {
         $this->connection->method('isTableExists')->willReturnMap([
@@ -322,6 +364,8 @@ class DisconnectServiceTest extends TestCase
                     'yespo.contact.bulk_batch',
                     'yespo.order.sync',
                     'yespo.order.bulk_batch',
+                    'yespo.event.publish',
+                    'yespo.pending.resync',
                 ]],
             ],
             $deleteCalls
@@ -375,22 +419,6 @@ class DisconnectServiceTest extends TestCase
         $this->service->reset();
     }
 
-    public function testResetDeletesPwaIconDirectoryWhenPresent(): void
-    {
-        $this->mediaDir->method('isExist')->with('yespo_cdp/pwa')->willReturn(true);
-        $this->mediaDir->expects($this->once())->method('delete')->with('yespo_cdp/pwa');
-
-        $this->service->reset();
-    }
-
-    public function testResetSkipsPwaIconDeleteWhenAbsent(): void
-    {
-        $this->mediaDir->method('isExist')->willReturn(false);
-        $this->mediaDir->expects($this->never())->method('delete');
-
-        $this->service->reset();
-    }
-
     public function testResetDeletesLogFileWhenPresent(): void
     {
         $this->logDir->method('isFile')->with('yespo_cdp.log')->willReturn(true);
@@ -424,8 +452,6 @@ class DisconnectServiceTest extends TestCase
 
     public function testDisconnectDoesNotDependOnRemoteApi(): void
     {
-        // Yespo's Web Push domain delete cascades into dropping domains/subscribers on their
-        // side, so plugin disconnect must never touch the remote account.
         $constructor = (new \ReflectionClass(DisconnectService::class))->getConstructor();
 
         $types = [];
@@ -482,7 +508,8 @@ class DisconnectServiceTest extends TestCase
             $this->resourceConnection,
             $this->poisonPillPut,
             $this->logger,
-            $this->monitoringLogger
+            $this->monitoringLogger,
+            $this->amqpQueuePurger
         );
 
         $remaining = $service->reset();
@@ -505,7 +532,8 @@ class DisconnectServiceTest extends TestCase
             $this->resourceConnection,
             $this->poisonPillPut,
             $this->logger,
-            $this->monitoringLogger
+            $this->monitoringLogger,
+            $this->amqpQueuePurger
         );
 
         $this->assertSame(['push-yespo-sw-5.js'], $service->reset());

@@ -13,8 +13,7 @@ use Magento\Framework\Data\Form\Element\AbstractElement;
 use Yespo\Cdp\Model\Config;
 
 /**
- * Class DataSyncLockedField
- * @package Yespo\Cdp\Block\Adminhtml\Form\Field
+ * Config field locked once Data sync has started.
  */
 class DataSyncLockedField extends BaseField
 {
@@ -37,7 +36,7 @@ class DataSyncLockedField extends BaseField
      */
     protected function _getElementHtml(AbstractElement $element): string
     {
-        if ($this->yespoConfig->isDataSyncEnabled() || $this->yespoConfig->wasDataSyncEverStarted()) {
+        if ($this->yespoConfig->isDataSyncEnabledRaw() || $this->yespoConfig->wasDataSyncEverStartedRaw()) {
             $element->setData('disabled', true);
             $element->setData('readonly', true);
         }

@@ -10,33 +10,45 @@ namespace Yespo\Cdp\Observer;
 use Yespo\Cdp\Logger\Logger;
 use Yespo\Cdp\Logger\ThrowableFormatter;
 use Yespo\Cdp\Model\Config;
+use Yespo\Cdp\Model\Contact\AddressSnapshotRegistry;
 use Yespo\Cdp\Model\Contact\PendingResyncTracker;
 use Yespo\Cdp\Model\Queue\Publisher;
+use Yespo\Cdp\Model\Tracking\CustomerDataBuilder;
+use Yespo\Cdp\Model\Tracking\IdentityResolver;
+use Yespo\Cdp\Model\Tracking\ScCookieReader;
+use Yespo\Cdp\Model\Tracking\StorefrontGuard;
 use Yespo\Cdp\Model\WebsiteScopeValidator;
 use Magento\Customer\Model\Address;
+use Magento\Customer\Model\Customer;
 use Magento\Customer\Model\CustomerFactory;
+use Magento\Customer\Model\ResourceModel\Customer as CustomerResource;
 use Magento\Framework\Event\Observer;
 use Magento\Framework\Event\ObserverInterface;
 
 /**
- * Class CustomerAddressUpdateObserver
- * @package Yespo\Cdp\Observer
+ * Re-syncs the contact when a mapped address field changes.
  */
 class CustomerAddressUpdateObserver implements ObserverInterface
 {
-    private const TOPIC = 'yespo.contact.sync';
+    private const TOPIC          = 'yespo.contact.sync';
+    private const TRACKING_TOPIC = 'yespo.event.publish';
 
     /** @var string[] */
     private const WATCHED_ADDRESS_FIELDS = ['street', 'city', 'region', 'postcode', 'country_id'];
 
     /**
-     * CustomerAddressUpdateObserver constructor.
      * @param Config $config
      * @param Publisher $publisher
      * @param Logger $logger
      * @param WebsiteScopeValidator $websiteScopeValidator
      * @param CustomerFactory $customerFactory
+     * @param CustomerResource $customerResource
      * @param PendingResyncTracker $pendingResyncTracker
+     * @param IdentityResolver $identityResolver
+     * @param CustomerDataBuilder $customerDataBuilder
+     * @param ScCookieReader $scCookieReader
+     * @param StorefrontGuard $storefrontGuard
+     * @param AddressSnapshotRegistry $snapshots
      */
     public function __construct(
         private readonly Config $config,
@@ -44,7 +56,13 @@ class CustomerAddressUpdateObserver implements ObserverInterface
         private readonly Logger $logger,
         private readonly WebsiteScopeValidator $websiteScopeValidator,
         private readonly CustomerFactory $customerFactory,
-        private readonly PendingResyncTracker $pendingResyncTracker
+        private readonly CustomerResource $customerResource,
+        private readonly PendingResyncTracker $pendingResyncTracker,
+        private readonly IdentityResolver $identityResolver,
+        private readonly CustomerDataBuilder $customerDataBuilder,
+        private readonly ScCookieReader $scCookieReader,
+        private readonly StorefrontGuard $storefrontGuard,
+        private readonly AddressSnapshotRegistry $snapshots
     ) {
     }
 
@@ -55,57 +73,217 @@ class CustomerAddressUpdateObserver implements ObserverInterface
     public function execute(Observer $observer): void
     {
         try {
-            if (!$this->config->isEnabled() || !$this->config->isSyncOnUpdateEnabled()) {
+            $address = $this->savedAddress($observer);
+            if ($address === null) {
                 return;
             }
 
-            $address = $observer->getData('customer_address');
-            if (!$address instanceof Address) {
+            $stored = $this->snapshots->take((int) $address->getId());
+
+            $trackPhone     = $this->isTrackedPhoneChange($address, $stored);
+            $syncOnUpdate   = $this->config->isSyncOnUpdateEnabled();
+            $contentChanged = $syncOnUpdate && $this->hasRelevantChange($address, $stored);
+            $defaultFlagSet = $syncOnUpdate && $this->hasTrackedDefaultFlag($address);
+            if (!$trackPhone && !$contentChanged && !$defaultFlagSet) {
                 return;
             }
 
-            $customerId = (int) $address->getCustomerId();
-            if ($customerId <= 0) {
-                return;
-            }
-
-            if (!$this->hasRelevantChange($address)) {
-                return;
-            }
-
-            $customer = $this->customerFactory->create()->load($customerId);
-            if (!$customer->getId()) {
-                return;
-            }
-            if (!$this->websiteScopeValidator->isWebsiteAllowed((int) $customer->getWebsiteId())) {
-                return;
-            }
-
-            if (!$this->config->isDataSyncEnabled()) {
-                if (!$this->config->isOrdersImportComplete()) {
-                    $this->pendingResyncTracker->record($customerId);
-                }
-                return;
-            }
-
-            $this->publisher->publish(self::TOPIC, [
-                'customer_id' => $customerId,
-                'storeId'     => (int) $customer->getStoreId(),
-            ]);
+            $this->handleChange($address, $trackPhone, $contentChanged, $defaultFlagSet);
         } catch (\Throwable $e) {
             $this->logger->error('CustomerAddressUpdateObserver: ' . ThrowableFormatter::describe($e));
         }
     }
 
     /**
+     * @param Observer $observer
+     * @return Address|null
+     */
+    private function savedAddress(Observer $observer): ?Address
+    {
+        if (!$this->config->isEnabled()) {
+            return null;
+        }
+
+        $address = $observer->getData('customer_address');
+        if (!$address instanceof Address || (int) $address->getCustomerId() <= 0) {
+            return null;
+        }
+
+        return $address;
+    }
+
+    /**
+     * @param Address $address
+     * @param bool $trackPhone
+     * @param bool $contentChanged
+     * @param bool $defaultFlagSet
+     * @return void
+     */
+    private function handleChange(Address $address, bool $trackPhone, bool $contentChanged, bool $defaultFlagSet): void
+    {
+        $customerId = (int) $address->getCustomerId();
+        $customer   = $this->customerFactory->create();
+        $this->customerResource->load($customer, $customerId);
+        if (!$customer->getId()) {
+            return;
+        }
+
+        $syncRelevant = $contentChanged
+            || ($defaultFlagSet && $this->changesTrackedDefault($customer, $address));
+        if (!$this->websiteScopeValidator->isWebsiteAllowed((int) $customer->getWebsiteId())) {
+            return;
+        }
+
+        if ($trackPhone) {
+            $this->trackCustomerData($customer, $address);
+        }
+
+        if ($syncRelevant) {
+            $this->syncOrRecord($customerId, (int) $customer->getStoreId());
+        }
+    }
+
+    /**
+     * @param int $customerId
+     * @param int $storeId
+     * @return void
+     */
+    private function syncOrRecord(int $customerId, int $storeId): void
+    {
+        if (!$this->config->isDataSyncEnabled()) {
+            if (!$this->config->isOrdersImportComplete()) {
+                $this->pendingResyncTracker->record($customerId);
+            }
+            return;
+        }
+
+        $this->publisher->publish(self::TOPIC, [
+            'customer_id' => $customerId,
+            'storeId'     => $storeId,
+        ]);
+    }
+
+    /**
+     * @param Address $address
+     * @param array<string, mixed>|null $stored
+     * @return bool
+     */
+    private function isTrackedPhoneChange(Address $address, ?array $stored): bool
+    {
+        return $this->config->isWebTrackingEnabled()
+            && $this->config->isCustomerDataTrackingEnabled()
+            && $this->config->isSyncPhoneEnabled()
+            && $this->config->getPhoneAttributeCode() === ''
+            && $this->hasChanged($address, 'telephone', $stored)
+            && $this->storefrontGuard->isCustomerSession();
+    }
+
+    /**
+     * @param Customer $customer
+     * @param Address $address
+     * @return void
+     */
+    private function trackCustomerData(Customer $customer, Address $address): void
+    {
+        try {
+            $storeId = (int) $customer->getStoreId();
+            if (!$this->isPhoneSource($customer, $address)) {
+                return;
+            }
+
+            $identity = $this->identityResolver->resolve(
+                (int) $customer->getId(),
+                (string) $customer->getData('email'),
+                (string) $customer->getData('firstname'),
+                (string) $customer->getData('lastname'),
+                (string) $address->getData('telephone'),
+                $storeId
+            );
+
+            $scCookie = $this->scCookieReader->read();
+            $this->publisher->publish(
+                self::TRACKING_TOPIC,
+                $this->customerDataBuilder->build($storeId, $identity, $scCookie !== '' ? $scCookie : null)
+            );
+        } catch (\Throwable $e) {
+            $this->logger->error('CustomerAddressUpdateObserver (tracking): ' . ThrowableFormatter::describe($e));
+        }
+    }
+
+    /**
+     * @param Customer $customer
      * @param Address $address
      * @return bool
      */
-    private function hasRelevantChange(Address $address): bool
+    private function isPhoneSource(Customer $customer, Address $address): bool
+    {
+        if ($this->isDefaultFor($customer, $address, 'billing')) {
+            return true;
+        }
+
+        return $this->isDefaultFor($customer, $address, 'shipping') && (int) $customer->getData('default_billing') <= 0;
+    }
+
+    /**
+     * @param Customer $customer
+     * @param Address $address
+     * @param string $type
+     * @return bool
+     */
+    private function isDefaultFor(Customer $customer, Address $address, string $type): bool
+    {
+        $defaultId = (int) $customer->getData('default_' . $type);
+
+        return (bool) $address->getData('is_default_' . $type)
+            || ($defaultId > 0 && $defaultId === (int) $address->getId());
+    }
+
+    /**
+     * @param Address $address
+     * @return bool
+     */
+    private function hasTrackedDefaultFlag(Address $address): bool
+    {
+        $usesAddress = $this->config->isSyncAddressEnabled()
+            || ($this->config->isSyncPhoneEnabled() && $this->config->getPhoneAttributeCode() === '');
+
+        return $usesAddress
+            && ($address->getData('is_default_billing') !== null || $address->getData('is_default_shipping') !== null);
+    }
+
+    /**
+     * @param Customer $customer
+     * @param Address $address
+     * @return bool
+     */
+    private function changesTrackedDefault(Customer $customer, Address $address): bool
+    {
+        $addressId = (int) $address->getId();
+        foreach (['billing', 'shipping'] as $type) {
+            $flag = $address->getData('is_default_' . $type);
+            if ($flag === null) {
+                continue;
+            }
+
+            $currentDefaultId = (int) $customer->getData('default_' . $type);
+            if ((bool) $flag ? $currentDefaultId !== $addressId : $currentDefaultId === $addressId) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * @param Address $address
+     * @param array<string, mixed>|null $stored
+     * @return bool
+     */
+    private function hasRelevantChange(Address $address, ?array $stored): bool
     {
         if ($this->config->isSyncAddressEnabled()) {
             foreach (self::WATCHED_ADDRESS_FIELDS as $field) {
-                if ($address->dataHasChangedFor($field)) {
+                if ($this->hasChanged($address, $field, $stored)) {
                     return true;
                 }
             }
@@ -113,11 +291,39 @@ class CustomerAddressUpdateObserver implements ObserverInterface
 
         if ($this->config->isSyncPhoneEnabled()
             && $this->config->getPhoneAttributeCode() === ''
-            && $address->dataHasChangedFor('telephone')
+            && $this->hasChanged($address, 'telephone', $stored)
         ) {
             return true;
         }
 
         return false;
+    }
+
+    /**
+     * @param Address $address
+     * @param string $field
+     * @param array<string, mixed>|null $stored
+     * @return bool
+     */
+    private function hasChanged(Address $address, string $field, ?array $stored): bool
+    {
+        if ($stored === null || !array_key_exists($field, $stored)) {
+            return $address->dataHasChangedFor($field);
+        }
+
+        return $this->normalize($address->getData($field)) !== $this->normalize($stored[$field]);
+    }
+
+    /**
+     * @param mixed $value
+     * @return string
+     */
+    private function normalize(mixed $value): string
+    {
+        if (is_array($value)) {
+            $value = implode("\n", array_map(static fn ($line): string => (string) $line, $value));
+        }
+
+        return trim(is_scalar($value) ? (string) $value : '');
     }
 }

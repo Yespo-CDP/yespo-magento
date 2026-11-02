@@ -7,15 +7,14 @@ declare(strict_types=1);
 
 namespace Yespo\Cdp\Model\Logging;
 
+use Yespo\Cdp\Api\ApiClientInterface;
 use Yespo\Cdp\Logger\Logger;
-use Yespo\Cdp\Model\Api\HttpClient;
 use Yespo\Cdp\Model\Config;
 use Magento\Framework\Serialize\SerializerInterface;
 use Magento\Store\Model\StoreManagerInterface;
 
 /**
- * Class MonitoringLogger
- * @package Yespo\Cdp\Model\Logging
+ * Writes integration events and errors to the Yespo monitoring log.
  */
 class MonitoringLogger
 {
@@ -24,15 +23,14 @@ class MonitoringLogger
     private const LEVEL_ERROR = 'ERROR';
 
     /**
-     * MonitoringLogger constructor.
-     * @param HttpClient $httpClient
+     * @param ApiClientInterface $apiClient
      * @param Config $config
      * @param Logger $logger
      * @param StoreManagerInterface $storeManager
      * @param SerializerInterface $serializer
      */
     public function __construct(
-        private readonly HttpClient $httpClient,
+        private readonly ApiClientInterface $apiClient,
         private readonly Config $config,
         private readonly Logger $logger,
         private readonly StoreManagerInterface $storeManager,
@@ -48,9 +46,10 @@ class MonitoringLogger
     {
         $domain = '';
         try {
-            // @phpstan-ignore-next-line getStore() is typed to StoreInterface, but the concrete Store always has getBaseUrl()
+            // @phpstan-ignore-next-line
             $domain = (string) parse_url((string) $this->storeManager->getStore()->getBaseUrl(), PHP_URL_HOST); // phpcs:ignore Magento2.Functions.DiscouragedFunction.Discouraged
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
+            $this->logger->warning('Monitoring event is sent without the store domain: ' . $e->getMessage());
         }
 
         try {
@@ -102,11 +101,30 @@ class MonitoringLogger
                 'log_level'    => $logLevel,
             ];
 
-            $this->httpClient->post($this->config->getLogUrl(), $payload, false);
+            $this->apiClient->postLog($this->config->getLogUrl(), $payload);
         } catch (\Throwable $e) {
             $this->logger->error(
                 sprintf('MonitoringLogger failed to send event "%s": %s', $message, $e->getMessage())
             );
+        }
+    }
+
+    /**
+     * @param string $data
+     * @return string
+     */
+    private function withoutRequestBody(string $data): string
+    {
+        try {
+            $decoded = $this->serializer->unserialize($data);
+            if (!is_array($decoded)) {
+                return $data;
+            }
+            unset($decoded['requestBody']);
+
+            return (string) $this->serializer->serialize($decoded);
+        } catch (\InvalidArgumentException) {
+            return $data;
         }
     }
 
@@ -128,7 +146,7 @@ class MonitoringLogger
             : sprintf('Yespo Monitoring [%s]', $message);
 
         if ($this->config->isDebugEnabled() && $data !== '') {
-            $line .= ' | ' . $data;
+            $line .= ' | ' . $this->withoutRequestBody($data);
         }
 
         if ($logLevel === self::LEVEL_ERROR) {

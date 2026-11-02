@@ -6,4 +6,6 @@
     <publisher topic="yespo.contact.bulk_batch"/>
     <publisher topic="yespo.order.sync"/>
     <publisher topic="yespo.order.bulk_batch"/>
+    <publisher topic="yespo.event.publish"/>
+    <publisher topic="yespo.pending.resync"/>
 </config>

@@ -6,6 +6,11 @@
     <preference for="Yespo\Cdp\Model\Api\CurlClientInterface"
                 type="Yespo\Cdp\Model\Api\CurlClient"/>
 
+    <type name="Magento\Framework\MessageQueue\DefaultValueProvider">
+        <plugin name="yespo_cdp_default_queue_connection"
+                type="Yespo\Cdp\Plugin\MessageQueue\DefaultConnectionPlugin"/>
+    </type>
+
     <type name="Magento\Config\Model\Config\TypePool">
         <arguments>
             <argument name="sensitive" xsi:type="array">
@@ -31,6 +36,53 @@
             <argument name="name" xsi:type="string">YespoCdp</argument>
             <argument name="handlers" xsi:type="array">
                 <item name="default" xsi:type="object">Yespo\Cdp\Logger\Handler</item>
+            </argument>
+        </arguments>
+    </type>
+    <type name="Yespo\Cdp\Model\Tracking\StorefrontGuard">
+        <arguments>
+            <argument name="customerSession" xsi:type="object">Magento\Customer\Model\Session\Proxy</argument>
+        </arguments>
+    </type>
+    <type name="Yespo\Cdp\CustomerData\TrackingIdentity">
+        <arguments>
+            <argument name="customerSession" xsi:type="object">Magento\Customer\Model\Session\Proxy</argument>
+        </arguments>
+    </type>
+    <type name="Magento\Wishlist\Model\Wishlist">
+        <plugin name="yespo_cdp_wishlist_add_item" type="Yespo\Cdp\Plugin\Wishlist\TrackAddedItem"/>
+    </type>
+    <type name="Yespo\Cdp\Model\Config\Source\CustomerPhoneAttributes">
+        <arguments>
+            <argument name="excludedStaticCodes" xsi:type="array">
+                <item name="entity_id" xsi:type="string">entity_id</item>
+                <item name="website_id" xsi:type="string">website_id</item>
+                <item name="email" xsi:type="string">email</item>
+                <item name="group_id" xsi:type="string">group_id</item>
+                <item name="increment_id" xsi:type="string">increment_id</item>
+                <item name="store_id" xsi:type="string">store_id</item>
+                <item name="created_at" xsi:type="string">created_at</item>
+                <item name="updated_at" xsi:type="string">updated_at</item>
+                <item name="is_active" xsi:type="string">is_active</item>
+                <item name="disable_auto_group_change" xsi:type="string">disable_auto_group_change</item>
+                <item name="created_in" xsi:type="string">created_in</item>
+                <item name="firstname" xsi:type="string">firstname</item>
+                <item name="lastname" xsi:type="string">lastname</item>
+                <item name="middlename" xsi:type="string">middlename</item>
+                <item name="prefix" xsi:type="string">prefix</item>
+                <item name="suffix" xsi:type="string">suffix</item>
+                <item name="dob" xsi:type="string">dob</item>
+                <item name="password_hash" xsi:type="string">password_hash</item>
+                <item name="rp_token" xsi:type="string">rp_token</item>
+                <item name="rp_token_created_at" xsi:type="string">rp_token_created_at</item>
+                <item name="default_billing" xsi:type="string">default_billing</item>
+                <item name="default_shipping" xsi:type="string">default_shipping</item>
+                <item name="confirmation" xsi:type="string">confirmation</item>
+                <item name="gender" xsi:type="string">gender</item>
+                <item name="failures_num" xsi:type="string">failures_num</item>
+                <item name="first_failure" xsi:type="string">first_failure</item>
+                <item name="lock_expires" xsi:type="string">lock_expires</item>
+                <item name="session_cutoff" xsi:type="string">session_cutoff</item>
             </argument>
         </arguments>
     </type>

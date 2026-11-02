@@ -12,6 +12,15 @@ use Yespo\Cdp\Model\Order\DownloadablePurchasedLinksResolver;
 use Yespo\Cdp\Model\Order\OrderMapper;
 use Yespo\Cdp\Model\Order\OrderProductDataResolver;
 use Yespo\Cdp\Model\Order\OrderStatusMapper;
+use Yespo\Cdp\Logger\Logger;
+use Yespo\Cdp\Model\Product\BundlePriceAllocator;
+use Yespo\Cdp\Model\Pricing\ShopperPrice;
+use Yespo\Cdp\Model\Product\BundleSplitter;
+use Magento\Catalog\Model\ResourceModel\Product\CollectionFactory as ProductCollectionFactory;
+use Yespo\Cdp\Model\Product\ProductKeyResolver;
+use Magento\Framework\App\Area;
+use Magento\Framework\App\State;
+use Magento\Framework\Exception\LocalizedException;
 use Magento\Sales\Model\Order;
 use Magento\Sales\Model\Order\Address as OrderAddress;
 use Magento\Sales\Model\Order\Item as OrderItem;
@@ -22,6 +31,8 @@ use PHPUnit\Framework\TestCase;
 class OrderMapperTest extends TestCase
 {
     private OrderStatusMapper&MockObject $orderStatusMapper;
+    private State&MockObject $appState;
+    private ShopperPrice&MockObject $shopperPrice;
     private OrderProductDataResolver&MockObject $productDataResolver;
     private DownloadablePurchasedLinksResolver&MockObject $downloadableLinksResolver;
     private OrderMapper $mapper;
@@ -31,6 +42,8 @@ class OrderMapperTest extends TestCase
      */
     protected function setUp(): void
     {
+        $this->appState = $this->createMock(State::class);
+        $this->shopperPrice = $this->createMock(ShopperPrice::class);
         $this->orderStatusMapper = $this->createMock(OrderStatusMapper::class);
         $this->orderStatusMapper->method('resolve')->willReturn(Config::ORDER_STATUS_IN_PROGRESS);
 
@@ -42,10 +55,31 @@ class OrderMapperTest extends TestCase
         $this->downloadableLinksResolver = $this->createMock(DownloadablePurchasedLinksResolver::class);
         $this->downloadableLinksResolver->method('forOrderItem')->willReturn([]);
 
-        $this->mapper = new OrderMapper(
+        $this->mapper = $this->newMapper($this->productDataResolver, $this->downloadableLinksResolver);
+    }
+
+    /**
+     * @param OrderProductDataResolver&MockObject $resolver
+     * @param DownloadablePurchasedLinksResolver&MockObject $linksResolver
+     * @return OrderMapper
+     */
+    private function newMapper(
+        OrderProductDataResolver&MockObject $resolver,
+        DownloadablePurchasedLinksResolver&MockObject $linksResolver
+    ): OrderMapper {
+        return new OrderMapper(
             $this->orderStatusMapper,
-            $this->productDataResolver,
-            $this->downloadableLinksResolver
+            $resolver,
+            $linksResolver,
+            new ProductKeyResolver(),
+            new BundleSplitter(
+                new BundlePriceAllocator(),
+                $this->createMock(ProductCollectionFactory::class),
+                $this->createMock(Logger::class)
+            ),
+            $this->shopperPrice,
+            $this->appState,
+            $this->createMock(Logger::class)
         );
     }
 
@@ -69,6 +103,38 @@ class OrderMapperTest extends TestCase
         $item->method('getPrice')->willReturn(49.5);
         $item->method('getChildrenItems')->willReturn($children);
         $item->method('getProductOptions')->willReturn(null);
+        return $item;
+    }
+
+    /**
+     * @param int $productId
+     * @param string $type
+     * @param float $price
+     * @param float $qty
+     * @param float|null $rowTotal
+     * @param float $discount
+     * @param list<OrderItem&MockObject> $children
+     * @return OrderItem&MockObject
+     */
+    private function makePricedItem(
+        int $productId,
+        string $type,
+        float $price,
+        float $qty,
+        ?float $rowTotal,
+        float $discount,
+        array $children = []
+    ): OrderItem&MockObject {
+        $item = $this->getMockBuilder(OrderItem::class)->disableOriginalConstructor()->getMock();
+        $item->method('getProductId')->willReturn($productId);
+        $item->method('getProductType')->willReturn($type);
+        $item->method('getName')->willReturn('Item ' . $productId);
+        $item->method('getQtyOrdered')->willReturn($qty);
+        $item->method('getPrice')->willReturn($price);
+        $item->method('getRowTotal')->willReturn($rowTotal);
+        $item->method('getDiscountAmount')->willReturn($discount);
+        $item->method('getChildrenItems')->willReturn($children);
+        $item->method('getProductOptions')->willReturn([]);
         return $item;
     }
 
@@ -231,10 +297,6 @@ class OrderMapperTest extends TestCase
     }
 
     /**
-     * A configurable's simple child is normally "Not Visible Individually" - its own product page either
-     * 404s or redirects, so the item link sent to Yespo must always be the configurable's own URL, never
-     * the simple's, even when the simple happens to have a resolvable URL of its own.
-     *
      * @return void
      */
     public function testMapConfigurableItemAlwaysLinksToTheParentUrlNeverTheSimple(): void
@@ -247,7 +309,7 @@ class OrderMapperTest extends TestCase
             default => null,
         });
         $resolver->method('imageUrl')->willReturn(null);
-        $mapper = new OrderMapper($this->orderStatusMapper, $resolver, $this->downloadableLinksResolver);
+        $mapper = $this->newMapper($resolver, $this->downloadableLinksResolver);
 
         $childSimple  = $this->makeItem(5001, 'simple');
         $configurable = $this->makeItem(4000, 'configurable', [$childSimple]);
@@ -262,9 +324,9 @@ class OrderMapperTest extends TestCase
      */
     public function testMapExpandsABundleToItsChildSimpleLines(): void
     {
-        $childA = $this->makeItem(6001, 'simple');
-        $childB = $this->makeItem(6002, 'simple');
-        $bundle = $this->makeItem(6000, 'bundle', [$childA, $childB]);
+        $childA = $this->makePricedItem(6001, 'simple', 30.0, 1.0, 30.0, 0.0);
+        $childB = $this->makePricedItem(6002, 'simple', 20.0, 1.0, 20.0, 0.0);
+        $bundle = $this->makePricedItem(6000, 'bundle', 50.0, 1.0, 50.0, 0.0, [$childA, $childB]);
 
         $order = $this->makeOrder(true, null, [$bundle]);
         $items = $this->mapper->map($order)['items'];
@@ -312,7 +374,7 @@ class OrderMapperTest extends TestCase
         $resolver->method('shortDescription')->willReturnCallback(
             static fn (int $id): ?string => $id === 789 ? 'A rugged field watch.' : null
         );
-        $mapper = new OrderMapper($this->orderStatusMapper, $resolver, $this->downloadableLinksResolver);
+        $mapper = $this->newMapper($resolver, $this->downloadableLinksResolver);
 
         $items = $mapper->map($this->makeOrder(true, null, [$this->makeItem(789)]))['items'];
 
@@ -361,6 +423,177 @@ class OrderMapperTest extends TestCase
     /**
      * @return void
      */
+    public function testStatusLabelIsLoadedOncePerStoreAndStatus(): void
+    {
+        $firstInStore1  = $this->makeOrderWithStatus(1);
+        $secondInStore1 = $this->makeOrderWithStatus(1);
+        $firstInStore2  = $this->makeOrderWithStatus(2);
+        $firstInStore1->expects($this->once())->method('getStatusLabel')->willReturn('Processing');
+        $secondInStore1->expects($this->never())->method('getStatusLabel');
+        $firstInStore2->expects($this->once())->method('getStatusLabel')->willReturn('В обробці');
+
+        $this->assertSame('Processing', $this->mapper->map($firstInStore1)['statusDescription']);
+        $this->assertSame('Processing', $this->mapper->map($secondInStore1)['statusDescription']);
+        $this->assertSame('В обробці', $this->mapper->map($firstInStore2)['statusDescription']);
+    }
+
+    /**
+     * @param int $storeId
+     * @return Order&MockObject
+     */
+    private function makeOrderWithStatus(int $storeId): Order&MockObject
+    {
+        $order = $this->getMockBuilder(Order::class)->disableOriginalConstructor()->getMock();
+        $order->method('getStatus')->willReturn('processing');
+        $order->method('getStoreId')->willReturn($storeId);
+        $order->method('getAllVisibleItems')->willReturn([]);
+        return $order;
+    }
+
+    /**
+     * @return void
+     */
+    public function testItemCostIsTheUnitPriceAfterTheLineDiscount(): void
+    {
+        $item = $this->makePricedItem(700, 'simple', 100.0, 1.0, 100.0, 10.0);
+
+        $result = $this->mapper->map($this->makeOrder(true, null, [$item]));
+
+        $this->assertSame(90.0, $result['items'][0]['cost']);
+    }
+
+    /**
+     * @param float $price
+     * @param float $qty
+     * @param float $rowTotal
+     * @param float $discount
+     * @param float $tax
+     * @param float $rowInclTax
+     * @return OrderItem&MockObject
+     */
+    private function makeTaxedItem(
+        float $price,
+        float $qty,
+        float $rowTotal,
+        float $discount,
+        float $tax,
+        float $rowInclTax
+    ): OrderItem&MockObject {
+        $item = $this->makePricedItem(111, 'simple', $price, $qty, $rowTotal, $discount);
+        $item->method('getTaxAmount')->willReturn($tax);
+        $item->method('getRowTotalInclTax')->willReturn($rowInclTax);
+
+        return $item;
+    }
+
+    /**
+     * @return void
+     */
+    public function testItemCostIncludesTaxWhenOrdersAreShownWithTax(): void
+    {
+        $this->shopperPrice->method('ordersIncludeTax')->willReturn(true);
+        $item = $this->makeTaxedItem(225.0, 1.0, 225.0, -22.5, 20.25, 247.5);
+
+        $result = $this->mapper->map($this->makeOrder(true, null, [$item]));
+
+        $this->assertSame(222.75, $result['items'][0]['cost']);
+    }
+
+    /**
+     * @return void
+     */
+    public function testItemCostWithTaxIsSpreadOverTheQuantity(): void
+    {
+        $this->shopperPrice->method('ordersIncludeTax')->willReturn(true);
+        $item = $this->makeTaxedItem(360.0, 6.0, 2160.0, -216.0, 194.4, 2376.0);
+
+        $result = $this->mapper->map($this->makeOrder(true, null, [$item]));
+
+        $this->assertSame(356.4, $result['items'][0]['cost']);
+    }
+
+    /**
+     * @return void
+     */
+    public function testShippingIncludesTaxWhenOrdersAreShownWithTax(): void
+    {
+        $this->shopperPrice->method('ordersIncludeTax')->willReturn(true);
+        $order = $this->makeOrder(true, null, []);
+        $order->method('getShippingInclTax')->willReturn(6.0);
+
+        $this->assertSame(6.0, $this->mapper->map($order)['shipping']);
+    }
+
+    /**
+     * @return void
+     */
+    public function testItemCostStaysNetWhenOrdersAreShownWithoutTax(): void
+    {
+        $this->shopperPrice->method('ordersIncludeTax')->willReturn(false);
+        $item = $this->makeTaxedItem(225.0, 1.0, 225.0, -22.5, 20.25, 247.5);
+
+        $result = $this->mapper->map($this->makeOrder(true, null, [$item]));
+
+        $this->assertSame(202.5, $result['items'][0]['cost']);
+    }
+
+    /**
+     * @return void
+     */
+    public function testItemCostSpreadsTheLineDiscountOverTheQuantity(): void
+    {
+        $item = $this->makePricedItem(700, 'simple', 33.33, 3.0, 99.99, 10.0);
+
+        $result = $this->mapper->map($this->makeOrder(true, null, [$item]));
+
+        $this->assertSame(30.0, $result['items'][0]['cost']);
+    }
+
+    /**
+     * @return void
+     */
+    public function testItemCostWithoutDiscountIsThePrice(): void
+    {
+        $withRowTotal    = $this->makePricedItem(700, 'simple', 49.5, 2.0, 99.0, 0.0);
+        $withoutRowTotal = $this->makePricedItem(701, 'simple', 49.5, 2.0, null, 0.0);
+
+        $result = $this->mapper->map($this->makeOrder(true, null, [$withRowTotal, $withoutRowTotal]));
+
+        $this->assertSame(49.5, $result['items'][0]['cost']);
+        $this->assertSame(49.5, $result['items'][1]['cost']);
+    }
+
+    /**
+     * @return void
+     */
+    public function testConfigurableItemCostUsesTheDiscountOnTheParentLine(): void
+    {
+        $child        = $this->makePricedItem(5001, 'simple', 0.0, 1.0, 0.0, 0.0);
+        $configurable = $this->makePricedItem(4000, 'configurable', 494.55, 1.0, 494.55, 49.46, [$child]);
+
+        $result = $this->mapper->map($this->makeOrder(true, null, [$configurable]));
+
+        $this->assertSame('5001', $result['items'][0]['externalItemId']);
+        $this->assertSame(445.09, $result['items'][0]['cost']);
+    }
+
+    /**
+     * @return void
+     */
+    public function testDynamicBundleChildCostUsesTheChildLineDiscount(): void
+    {
+        $child  = $this->makePricedItem(254, 'simple', 450.0, 1.0, 450.0, 22.5);
+        $bundle = $this->makePricedItem(255, 'bundle', 450.0, 1.0, 450.0, 0.0, [$child]);
+
+        $result = $this->mapper->map($this->makeOrder(true, null, [$bundle]));
+
+        $this->assertSame('254', $result['items'][0]['externalItemId']);
+        $this->assertSame(427.5, $result['items'][0]['cost']);
+    }
+
+    /**
+     * @return void
+     */
     public function testMapSendsTheConfigurableVariantNameAndChosenAttributesButNotCustomOptions(): void
     {
         $childSimple = $this->makeItem(5001, 'simple');
@@ -375,8 +608,6 @@ class OrderMapperTest extends TestCase
             'attributes_info' => [
                 ['label' => 'Demo Color', 'value' => 'Red'],
             ],
-            // A Custom Option present alongside the variant selection must never leak into the
-            // description - only the configurable attribute selection ("Demo Color: Red") should.
             'options' => [
                 ['label' => 'Fl', 'print_value' => 'ssssssss'],
             ],
@@ -437,6 +668,8 @@ class OrderMapperTest extends TestCase
         $child->method('getName')->willReturn('Bundle Item 1.2');
         $child->method('getQtyOrdered')->willReturn(1.0);
         $child->method('getPrice')->willReturn(450.0);
+        $child->method('getRowTotal')->willReturn(450.0);
+        $child->method('getDiscountAmount')->willReturn(0.0);
         $child->method('getChildrenItems')->willReturn([]);
         $child->method('getProductOptions')->willReturn([]);
 
@@ -446,6 +679,8 @@ class OrderMapperTest extends TestCase
         $bundle->method('getName')->willReturn('Bundle Demo Product 1');
         $bundle->method('getQtyOrdered')->willReturn(1.0);
         $bundle->method('getPrice')->willReturn(450.0);
+        $bundle->method('getRowTotal')->willReturn(450.0);
+        $bundle->method('getDiscountAmount')->willReturn(0.0);
         $bundle->method('getChildrenItems')->willReturn([$child]);
         $bundle->method('getProductOptions')->willReturn([
             'bundle_options' => [
@@ -457,7 +692,10 @@ class OrderMapperTest extends TestCase
 
         $this->assertCount(1, $result['items']);
         $this->assertSame('254', $result['items'][0]['externalItemId']);
-        $this->assertSame('Choose your item: Bundle Item 1.2', $result['items'][0]['description']);
+        $this->assertSame(
+            'Part of bundle "Bundle Demo Product 1"; Choose your item: Bundle Item 1.2',
+            $result['items'][0]['description']
+        );
         $this->assertArrayNotHasKey('additionalInfo', $result);
     }
 
@@ -477,7 +715,7 @@ class OrderMapperTest extends TestCase
         $resolver->method('imageUrl')->willReturnCallback(
             static fn (int $id): ?string => $id === 262 ? 'https://example.test/media/grouped.png' : null
         );
-        $mapper = new OrderMapper($this->orderStatusMapper, $resolver, $this->downloadableLinksResolver);
+        $mapper = $this->newMapper($resolver, $this->downloadableLinksResolver);
 
         $grouped = $this->getMockBuilder(OrderItem::class)->disableOriginalConstructor()->getMock();
         $grouped->method('getProductId')->willReturn(259);
@@ -509,7 +747,7 @@ class OrderMapperTest extends TestCase
         $linksResolver->method('forOrderItem')->willReturnCallback(
             static fn (int $orderItemId): array => $orderItemId === 777 ? $links : []
         );
-        $mapper = new OrderMapper($this->orderStatusMapper, $this->productDataResolver, $linksResolver);
+        $mapper = $this->newMapper($this->productDataResolver, $linksResolver);
 
         $item = $this->getMockBuilder(OrderItem::class)->disableOriginalConstructor()->getMock();
         $item->method('getItemId')->willReturn(777);
@@ -526,5 +764,38 @@ class OrderMapperTest extends TestCase
 
         $this->assertSame('Downloads: Demo Download 1', $result['items'][0]['description']);
         $this->assertArrayNotHasKey('additionalInfo', $result);
+    }
+
+    /**
+     * @return void
+     */
+    public function testResetCachesClearsBothResolvers(): void
+    {
+        $this->productDataResolver->expects($this->once())->method('reset');
+        $this->downloadableLinksResolver->expects($this->once())->method('reset');
+
+        $this->mapper->resetCaches();
+    }
+
+    /**
+     * @return void
+     */
+    public function testStatusLabelFallsBackToTheStorefrontAreaWhenTheCliHasNone(): void
+    {
+        $calls = 0;
+        $order = $this->makeOrderWithStatus(1);
+        $order->method('getStatusLabel')->willReturnCallback(
+            static function () use (&$calls): string {
+                if (++$calls === 1) {
+                    throw new LocalizedException(__('Area code is not set'));
+                }
+                return 'Processing';
+            }
+        );
+        $this->appState->expects($this->once())->method('emulateAreaCode')
+            ->with(Area::AREA_FRONTEND, $this->callback('is_callable'))
+            ->willReturnCallback(static fn (string $area, callable $callback): mixed => $callback());
+
+        $this->assertSame('Processing', $this->mapper->map($order)['statusDescription']);
     }
 }

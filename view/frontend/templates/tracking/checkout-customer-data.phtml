@@ -1,0 +1,14 @@
+<?php
+/**
+ * Copyright © Yespo CDP. All rights reserved.
+ * @var \Yespo\Cdp\Block\Frontend\Tracking $block
+ *
+ * CustomerData for a guest typing details at checkout. Skipped for a logged-in customer.
+ */
+if (!$block->isWebTrackingEnabled() || !$block->isCustomerDataTrackingEnabled()) {
+    return;
+}
+?>
+<script type="text/x-magento-init">
+<?= /* @noEscape */ $block->getCustomerDataInitJson() ?>
+</script>

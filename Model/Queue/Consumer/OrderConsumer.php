@@ -15,23 +15,24 @@ use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Contact\DataSyncState;
 use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
+use Yespo\Cdp\Model\Order\FailedOrdersExtractor;
 use Yespo\Cdp\Model\Order\OrderMapper;
 use Yespo\Cdp\Model\Queue\RetryQueue;
 use Magento\Framework\Serialize\SerializerInterface;
 use Magento\Sales\Model\OrderFactory;
+use Magento\Sales\Model\ResourceModel\Order as OrderResource;
 
 /**
- * Class OrderConsumer
- * @package Yespo\Cdp\Model\Queue\Consumer
+ * Queue consumer: sends a single order to Yespo.
  */
 class OrderConsumer
 {
     private const TOPIC = 'yespo.order.sync';
 
     /**
-     * OrderConsumer constructor.
      * @param SerializerInterface $serializer
      * @param OrderFactory $orderFactory
+     * @param OrderResource $orderResource
      * @param OrderMapper $orderMapper
      * @param ApiClientInterface $apiClient
      * @param RetryQueue $retryQueue
@@ -39,17 +40,20 @@ class OrderConsumer
      * @param Logger $logger
      * @param MonitoringLogger $monitoringLogger
      * @param DataSyncState $dataSyncState
+     * @param FailedOrdersExtractor $failedOrdersExtractor
      */
     public function __construct(
         private readonly SerializerInterface $serializer,
         private readonly OrderFactory $orderFactory,
+        private readonly OrderResource $orderResource,
         private readonly OrderMapper $orderMapper,
         private readonly ApiClientInterface $apiClient,
         private readonly RetryQueue $retryQueue,
         private readonly Config $config,
         private readonly Logger $logger,
         private readonly MonitoringLogger $monitoringLogger,
-        private readonly DataSyncState $dataSyncState
+        private readonly DataSyncState $dataSyncState,
+        private readonly FailedOrdersExtractor $failedOrdersExtractor
     ) {
     }
 
@@ -60,7 +64,7 @@ class OrderConsumer
     public function processSyncMessage(string $message): void
     {
         /** @var array<string, mixed> $payload */
-        $payload = (array) $this->serializer->unserialize($message);
+        $payload = $this->decode($message);
         $orderId = (int) ($payload['order_id'] ?? 0);
         $retryId = isset($payload['_retry_id']) ? (int) $payload['_retry_id'] : null;
 
@@ -68,7 +72,7 @@ class OrderConsumer
             return;
         }
 
-        if (!$this->config->isEnabled()) {
+        if (!$this->config->isEnabledRaw()) {
             return;
         }
 
@@ -77,7 +81,8 @@ class OrderConsumer
         }
 
         try {
-            $order = $this->orderFactory->create()->load($orderId);
+            $order = $this->orderFactory->create();
+            $this->orderResource->load($order, $orderId);
             if (!$order->getId()) {
                 if ($retryId !== null) {
                     $this->retryQueue->delete($retryId);
@@ -85,10 +90,24 @@ class OrderConsumer
                 return;
             }
 
-            $this->apiClient->ordersBulkUpdate(['orders' => [$this->orderMapper->map($order)]]);
+            $this->orderMapper->resetCaches();
+            $response = $this->apiClient->ordersBulkUpdate(['orders' => [$this->orderMapper->map($order)]]);
             if ($retryId !== null) {
                 $this->retryQueue->delete($retryId);
             }
+
+            $failedOrders = $this->failedOrdersExtractor->extract($response);
+            if ($failedOrders !== []) {
+                $reason = $this->failedOrdersExtractor->describe($failedOrders);
+                $this->logger->error(sprintf('Yespo CDP: Yespo rejected order #%d: %s', $orderId, $reason));
+                $this->monitoringLogger->logError(
+                    EventCode::SEND_ORDER_FAILED,
+                    $reason,
+                    $this->monitoringLogger->buildData(['orderId' => $orderId])
+                );
+                return;
+            }
+
             $this->logger->info(sprintf('Yespo CDP: synced order #%d.', $orderId));
         } catch (\Throwable $e) {
             $this->handleFailure($payload, $retryId, $e, $orderId);
@@ -137,13 +156,19 @@ class OrderConsumer
                 EventCode::SEND_ORDER_FAILED,
                 ThrowableFormatter::describe($e),
                 ['orderId' => $orderId],
-                RetryQueue::PROFILE_REALTIME
+                RetryQueue::PROFILE_REALTIME,
+                $e instanceof ApiException ? $e->getRetryAfter() : 0
             );
             return;
         }
 
         unset($payload['_retry_id']);
-        $this->retryQueue->createFirstFailure(self::TOPIC, $payload, RetryQueue::PROFILE_REALTIME);
+        $this->retryQueue->createFirstFailure(
+            self::TOPIC,
+            $payload,
+            RetryQueue::PROFILE_REALTIME,
+            $e instanceof ApiException ? $e->getRetryAfter() : 0
+        );
     }
 
     /**
@@ -156,15 +181,33 @@ class OrderConsumer
             return;
         }
 
-        $this->dataSyncState->save([
-            'orders_row_state'  => Config::DATA_SYNC_STATE_ERROR,
-            'data_sync_state'   => Config::DATA_SYNC_STATE_ERROR,
-            'orders_error_type' => Config::CONTACTS_ERROR_TYPE_INVALID_KEY,
-        ]);
+        if (!$this->config->isContactsImportCompleteRaw() || !$this->config->isOrdersImportCompleteRaw()) {
+            $this->dataSyncState->save([
+                'orders_row_state'  => Config::DATA_SYNC_STATE_ERROR,
+                'data_sync_state'   => Config::DATA_SYNC_STATE_ERROR,
+                'orders_error_type' => Config::CONTACTS_ERROR_TYPE_INVALID_KEY,
+            ]);
+        }
         $this->monitoringLogger->logError(
             EventCode::SEND_ORDER_FAILED,
             'Invalid API key detected during ongoing order sync.',
             $this->monitoringLogger->buildData(['orderId' => $orderId])
         );
+    }
+
+    /**
+     * @param string $message
+     * @return array<string, mixed>
+     */
+    private function decode(string $message): array
+    {
+        try {
+            /** @var array<string, mixed> */
+            return (array) $this->serializer->unserialize($message);
+        } catch (\InvalidArgumentException $e) {
+            $this->logger->warning('Yespo CDP: skipped a queue message that could not be read: ' . $e->getMessage());
+
+            return [];
+        }
     }
 }

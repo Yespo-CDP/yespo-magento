@@ -16,6 +16,7 @@ use Magento\Framework\App\ObjectManager;
 use Magento\Framework\ObjectManagerInterface;
 use Magento\Store\Api\Data\WebsiteInterface;
 use Magento\Store\Model\StoreManagerInterface;
+use Magento\Framework\UrlInterface;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
@@ -38,7 +39,10 @@ class ConnectionWidgetTest extends TestCase
         );
         ObjectManager::setInstance($objectManager);
 
+        $urlBuilder = $this->createMock(UrlInterface::class);
+        $urlBuilder->method('getUrl')->willReturnCallback(static fn (string $route): string => 'admin/' . $route);
         $context = $this->getMockBuilder(Context::class)->disableOriginalConstructor()->getMock();
+        $context->method('getUrlBuilder')->willReturn($urlBuilder);
 
         $this->config          = $this->createMock(Config::class);
         $this->websiteResolver = $this->createMock(WebsiteResolver::class);
@@ -64,26 +68,53 @@ class ConnectionWidgetTest extends TestCase
 
     public function testIsConnectedTrueWhenApiKeyPresent(): void
     {
-        $this->config->method('getApiKey')->willReturn('secret');
+        $this->config->method('isConnectedRaw')->willReturn(true);
         $this->assertTrue($this->block->isConnected());
     }
 
     public function testIsConnectedFalseWhenApiKeyEmpty(): void
     {
-        $this->config->method('getApiKey')->willReturn('');
+        $this->config->method('isConnectedRaw')->willReturn(false);
         $this->assertFalse($this->block->isConnected());
     }
 
     public function testIsInvalidKeyErrorDelegatesToConfig(): void
     {
-        $this->config->method('getDisabledReason')->willReturn(Config::DISABLED_REASON_INVALID_KEY);
+        $this->config->method('getDisabledReasonRaw')->willReturn(Config::DISABLED_REASON_INVALID_KEY);
         $this->assertTrue($this->block->isInvalidKeyError());
     }
 
     public function testIsConnectionFailureErrorDelegatesToConfig(): void
     {
-        $this->config->method('getDisabledReason')->willReturn(Config::DISABLED_REASON_CONNECTION_FAILURE);
+        $this->config->method('getDisabledReasonRaw')->willReturn(Config::DISABLED_REASON_CONNECTION_FAILURE);
         $this->assertTrue($this->block->isConnectionFailureError());
+    }
+
+    public function testIsWebPushRegisteredWhenDomainRegisteredAndScriptsInstalled(): void
+    {
+        $this->config->method('isWebPushDomainRegisteredRaw')->willReturn(true);
+        $this->config->method('getWebPushPageScriptRaw')->willReturn('<script>es</script>');
+        $this->config->method('getWebPushSwContentRaw')->willReturn('importScripts("sw.js");');
+
+        $this->assertTrue($this->block->isWebPushRegistered());
+    }
+
+    public function testIsWebPushNotRegisteredWhenDomainIsInYespoButScriptsWereNeverInstalled(): void
+    {
+        $this->config->method('isWebPushDomainRegisteredRaw')->willReturn(true);
+        $this->config->method('getWebPushPageScriptRaw')->willReturn('');
+        $this->config->method('getWebPushSwContentRaw')->willReturn('');
+
+        $this->assertFalse($this->block->isWebPushRegistered());
+    }
+
+    public function testIsWebPushNotRegisteredWhenServiceWorkerIsMissing(): void
+    {
+        $this->config->method('isWebPushDomainRegisteredRaw')->willReturn(true);
+        $this->config->method('getWebPushPageScriptRaw')->willReturn('<script>es</script>');
+        $this->config->method('getWebPushSwContentRaw')->willReturn('');
+
+        $this->assertFalse($this->block->isWebPushRegistered());
     }
 
     public function testIsWebsiteSelectRequiredFalseForSingleWebsite(): void
@@ -152,13 +183,13 @@ class ConnectionWidgetTest extends TestCase
 
     public function testGetConnectedWebsiteIdDelegatesToConfig(): void
     {
-        $this->config->method('getConnectedWebsiteId')->willReturn(3);
+        $this->config->method('getConnectedWebsiteIdRaw')->willReturn(3);
         $this->assertSame(3, $this->block->getConnectedWebsiteId());
     }
 
     public function testGetConnectedWebsiteNameResolvesViaWebsiteResolver(): void
     {
-        $this->config->method('getConnectedWebsiteId')->willReturn(3);
+        $this->config->method('getConnectedWebsiteIdRaw')->willReturn(3);
         $this->websiteResolver->method('getWebsiteName')->with(3)->willReturn('Main Website');
 
         $this->assertSame('Main Website', $this->block->getConnectedWebsiteName());
@@ -166,7 +197,7 @@ class ConnectionWidgetTest extends TestCase
 
     public function testGetConnectedWebsiteNameEmptyWhenNotConnected(): void
     {
-        $this->config->method('getConnectedWebsiteId')->willReturn(null);
+        $this->config->method('getConnectedWebsiteIdRaw')->willReturn(null);
         $this->websiteResolver->expects($this->never())->method('getWebsiteName');
 
         $this->assertSame('', $this->block->getConnectedWebsiteName());
@@ -228,5 +259,96 @@ class ConnectionWidgetTest extends TestCase
             'Unable to load contacts and orders. Try again. If the problem persists, contact support.',
             $this->block->getDataSyncErrorText()
         );
+    }
+
+    /**
+     * @return void
+     */
+    public function testEveryActionUrlPointsToAnExistingSetupController(): void
+    {
+        $urls = [
+            $this->block->getSaveApiKeyUrl(),
+            $this->block->getConnectDomainUrl(),
+            $this->block->getConnectWebPushUrl(),
+            $this->block->getDisconnectUrl(),
+            $this->block->getEnableDataSyncUrl(),
+            $this->block->getDisableDataSyncUrl(),
+            $this->block->getDataSyncStatusUrl(),
+            $this->block->getRetryDataSyncUrl(),
+        ];
+
+        foreach ($urls as $url) {
+            $this->assertMatchesRegularExpression('#^admin/yespo/setup/[a-zA-Z]+$#', $url);
+            $controller = 'Yespo\\Cdp\\Controller\\Adminhtml\\Setup\\' . ucfirst(substr($url, strlen('admin/yespo/setup/')));
+            $this->assertTrue(class_exists($controller), $url . ' -> ' . $controller);
+        }
+        $this->assertCount(8, array_unique($urls));
+    }
+
+    /**
+     * @return void
+     */
+    public function testDataSyncIconForEveryState(): void
+    {
+        $this->assertSame(
+            ['class' => 'yespo-row__icon--success', 'symbol' => '&#10003;'],
+            $this->block->getDataSyncIconRender(Config::DATA_SYNC_STATE_SUCCESS)
+        );
+        $this->assertSame(
+            ['class' => 'yespo-row__icon--error', 'symbol' => '!'],
+            $this->block->getDataSyncIconRender(Config::DATA_SYNC_STATE_ERROR)
+        );
+        $this->assertSame(
+            ['class' => 'yespo-row__icon--loading', 'symbol' => ''],
+            $this->block->getDataSyncIconRender(Config::DATA_SYNC_STATE_LOADING)
+        );
+        $this->assertSame(['class' => 'yespo-hidden', 'symbol' => ''], $this->block->getDataSyncIconRender(''));
+    }
+
+    /**
+     * @return void
+     */
+    public function testSectionSuccessAndErrorOnlyShowWhileDataSyncIsEnabled(): void
+    {
+        $snapshots = [
+            [true, Config::DATA_SYNC_STATE_SUCCESS, true, false],
+            [true, Config::DATA_SYNC_STATE_ERROR, false, true],
+            [false, Config::DATA_SYNC_STATE_ERROR, false, false],
+            [false, Config::DATA_SYNC_STATE_SUCCESS, false, false],
+        ];
+        foreach ($snapshots as [$enabled, $state, $success, $error]) {
+            $dataSyncState = $this->createMock(DataSyncState::class);
+            $dataSyncState->method('getSnapshot')->willReturn([
+                'dataSyncEnabled' => $enabled,
+                'sectionState'    => $state,
+                'ordersRowState'  => Config::DATA_SYNC_STATE_DEFAULT,
+                'errorType'       => Config::CONTACTS_ERROR_TYPE_NONE,
+                'ordersErrorType' => Config::CONTACTS_ERROR_TYPE_NONE,
+            ]);
+            $block = new ConnectionWidget(
+                $this->getMockBuilder(Context::class)->disableOriginalConstructor()->getMock(),
+                $this->config,
+                $this->websiteResolver,
+                $this->storeManager,
+                $dataSyncState
+            );
+
+            $this->assertSame($success, $block->isDataSyncSectionSuccess(), "$state enabled=" . var_export($enabled, true));
+            $this->assertSame($error, $block->isDataSyncSectionError(), "$state enabled=" . var_export($enabled, true));
+        }
+    }
+
+    /**
+     * @return void
+     */
+    public function testSimpleStateGettersDelegateToConfig(): void
+    {
+        $this->config->method('getOrganisationNameRaw')->willReturn('Acme Store');
+        $this->config->method('isEnabledRaw')->willReturn(true);
+        $this->config->method('isDomainRegisteredRaw')->willReturn(true);
+
+        $this->assertSame('Acme Store', $this->block->getOrganisationName());
+        $this->assertTrue($this->block->isIntegrationEnabled());
+        $this->assertTrue($this->block->isDomainRegistered());
     }
 }

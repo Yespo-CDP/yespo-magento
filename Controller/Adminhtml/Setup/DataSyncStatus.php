@@ -15,15 +15,13 @@ use Magento\Framework\Controller\Result\Json;
 use Magento\Framework\Controller\Result\JsonFactory;
 
 /**
- * Class DataSyncStatus
- * @package Yespo\Cdp\Controller\Adminhtml\Setup
+ * Returns the current Data Sync progress for the admin setup page.
  */
 class DataSyncStatus extends Action implements HttpPostActionInterface
 {
     public const ADMIN_RESOURCE = 'Yespo_Cdp::config_general';
 
     /**
-     * DataSyncStatus constructor.
      * @param Context $context
      * @param JsonFactory $resultJsonFactory
      * @param DataSyncState $dataSyncState

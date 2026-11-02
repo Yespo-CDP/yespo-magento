@@ -19,6 +19,7 @@
     <table name="yespo_cdp_pending_resync" resource="default" engine="innodb"
            comment="Yespo CDP customers whose data changed while Data sync was paused mid-import. No admin UI; drained back into the real-time sync queue and cleared once Data sync resumes.">
         <column xsi:type="int" name="customer_id" unsigned="true" nullable="false" comment="Magento customer entity_id"/>
+        <column xsi:type="boolean" name="reset_absent" nullable="false" default="false" comment="The contact lost a managed field (tracked default address deleted): replay clears it in Yespo"/>
         <column xsi:type="timestamp" name="created_at" nullable="false" default="CURRENT_TIMESTAMP" comment="First recorded at"/>
         <constraint xsi:type="primary" referenceId="PRIMARY">
             <column name="customer_id"/>
@@ -52,5 +53,26 @@
         <constraint xsi:type="primary" referenceId="PRIMARY">
             <column name="order_id"/>
         </constraint>
+    </table>
+    <table name="yespo_cdp_tracked_order" resource="default" engine="innodb"
+           comment="Yespo CDP orders whose PurchasedItems tracking event was already published. Makes a repeated order-placed callback a no-op; cleared on Disconnect.">
+        <column xsi:type="int" name="order_id" unsigned="true" nullable="false" comment="Magento order entity_id"/>
+        <column xsi:type="varchar" name="tracked_order_id" nullable="false" length="36" comment="The stable TrackedOrderId that was sent"/>
+        <column xsi:type="timestamp" name="created_at" nullable="false" default="CURRENT_TIMESTAMP" comment="Published at"/>
+        <constraint xsi:type="primary" referenceId="PRIMARY">
+            <column name="order_id"/>
+        </constraint>
+    </table>
+    <table name="yespo_cdp_cart_guid" resource="default" engine="innodb"
+           comment="Yespo CDP latest StatusCart GUID of each Magento quote. No admin UI; rows follow the quote (deleted with it) and are cleared on Disconnect.">
+        <column xsi:type="int" name="quote_id" unsigned="true" nullable="false" comment="Magento quote entity_id"/>
+        <column xsi:type="varchar" name="guid" nullable="false" length="36" comment="GUID of the latest cart state sent in StatusCart"/>
+        <column xsi:type="char" name="state_hash" nullable="true" length="64" comment="Reported cart state hash"/>
+        <column xsi:type="timestamp" name="updated_at" nullable="false" default="CURRENT_TIMESTAMP" on_update="true" comment="Updated At"/>
+        <constraint xsi:type="primary" referenceId="PRIMARY">
+            <column name="quote_id"/>
+        </constraint>
+        <constraint xsi:type="foreign" referenceId="YESPO_CDP_CART_GUID_QUOTE_ID_QUOTE_ENTITY_ID" table="yespo_cdp_cart_guid"
+                    column="quote_id" referenceTable="quote" referenceColumn="entity_id" onDelete="CASCADE"/>
     </table>
 </schema>

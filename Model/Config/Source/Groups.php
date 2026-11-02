@@ -19,8 +19,7 @@ use Magento\Framework\Serialize\SerializerInterface;
 use Psr\Log\LoggerInterface;
 
 /**
- * Class Groups
- * @package Yespo\Cdp\Model\Config\Source
+ * Yespo contact groups for selection.
  */
 class Groups implements OptionSourceInterface, CommentInterface
 {
@@ -31,7 +30,6 @@ class Groups implements OptionSourceInterface, CommentInterface
     private ?array $options = null;
 
     /**
-     * Groups constructor.
      * @param ApiClientInterface $apiClient
      * @param CacheInterface $cache
      * @param SerializerInterface $serializer
@@ -80,10 +78,11 @@ class Groups implements OptionSourceInterface, CommentInterface
     }
 
     /**
-     * @param string $currentValue
+     * @param string $elementValue
      * @return string
+     * @SuppressWarnings(PHPMD.UnusedFormalParameter)
      */
-    public function getCommentText($currentValue): string
+    public function getCommentText($elementValue): string
     {
         return (string) __(
             'List loaded from Yespo (Contacts > Segments). Enable the integration and save credentials, '

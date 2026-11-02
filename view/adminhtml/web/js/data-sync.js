@@ -21,15 +21,16 @@ define([
         'Unable to load orders. Try again. If the problem persists, contact support.'
     );
     var TEXT_ERROR_INVALID_KEY = $t(
-        'Invalid API key. Deactivate the module and try again using a valid API key with Full ' +
+        'Invalid API key. Disable integration and try again using a valid API key with Full ' +
         'access permissions. The configuration will restart, but any data already transferred ' +
         'will not be lost.'
     );
     var TEXT_SUCCESS = $t('Data is successfully synchronized.');
     var TEXT_DISABLE_CONFIRM_IN_PROGRESS = $t(
-        'Disable data synchronization? The current export will be paused after the active batch ' +
-        'finishes. When you enable synchronization again, only the new and updated data will be ' +
-        'transferred. Data already transferred to Yespo will not be deleted.'
+        'Disable data synchronization? Ongoing data synchronization will stop immediately. The ' +
+        'current export will be paused after the active batch finishes. When you enable ' +
+        'synchronization again, only new and updated data will be transferred. Data already ' +
+        'transferred to Yespo will not be deleted.'
     );
     var TEXT_DISABLE_CONFIRM_COMPLETED = $t(
         'Disable data synchronization? Ongoing synchronization will stop. Changes made while ' +
@@ -237,6 +238,10 @@ define([
             post(urls.enable).then(function (snapshot) {
                 if (!snapshot.success) {
                     $toggleBtn.prop('disabled', false);
+                    // A failure after the sync was switched on comes with the saved (error) state
+                    if (snapshot.sectionState !== undefined) {
+                        render(snapshot);
+                    }
                     $error.text(snapshot.error || $t('Could not start data sync.')).removeClass('yespo-hidden');
                     return;
                 }
@@ -257,6 +262,10 @@ define([
 
             post(urls.retry).then(function (snapshot) {
                 if (!snapshot.success) {
+                    // Brings back the row's error icon and "Try again" when the retry itself failed
+                    if (snapshot.sectionState !== undefined) {
+                        render(snapshot);
+                    }
                     $error.text(snapshot.error || $t('Could not retry data sync.')).removeClass('yespo-hidden');
                     return;
                 }

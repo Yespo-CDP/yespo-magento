@@ -10,13 +10,11 @@ namespace Yespo\Cdp\Model\Order;
 use Yespo\Cdp\Model\Config;
 
 /**
- * Class OrderStatusMapper
- * @package Yespo\Cdp\Model\Order
+ * Maps a Magento order status to a Yespo status.
  */
 class OrderStatusMapper
 {
     /**
-     * OrderStatusMapper constructor.
      * @param Config $config
      */
     public function __construct(
