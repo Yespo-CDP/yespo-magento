@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -8,8 +9,7 @@ declare(strict_types=1);
 namespace Yespo\Cdp\Test\Unit\Model\Setup;
 
 use Yespo\Cdp\Model\Config;
-use Yespo\Cdp\Model\Queue\Consumer\PendingResyncConsumer;
-use Yespo\Cdp\Model\Queue\Publisher;
+use Yespo\Cdp\Model\Queue\PendingReplayTrigger;
 use Yespo\Cdp\Model\Setup\PauseCatchUp;
 use Magento\Framework\App\ResourceConnection;
 use Magento\Framework\DB\Adapter\AdapterInterface;
@@ -20,7 +20,7 @@ class PauseCatchUpTest extends TestCase
 {
     private Config&MockObject $config;
     private AdapterInterface&MockObject $connection;
-    private Publisher&MockObject $publisher;
+    private PendingReplayTrigger&MockObject $replayTrigger;
     private PauseCatchUp $catchUp;
 
     /**
@@ -28,17 +28,17 @@ class PauseCatchUpTest extends TestCase
      */
     protected function setUp(): void
     {
-        $this->config     = $this->createMock(Config::class);
-        $this->connection = $this->createMock(AdapterInterface::class);
-        $this->publisher  = $this->createMock(Publisher::class);
-        $resource         = $this->createMock(ResourceConnection::class);
+        $this->config        = $this->createMock(Config::class);
+        $this->connection    = $this->createMock(AdapterInterface::class);
+        $this->replayTrigger = $this->createMock(PendingReplayTrigger::class);
+        $resource            = $this->createMock(ResourceConnection::class);
         $resource->method('getConnection')->willReturn($this->connection);
         $resource->method('getTableName')->willReturnCallback(static fn (string $table): string => 'p_' . $table);
 
-        $this->config->method('getConnectedWebsiteId')->willReturn(1);
-        $this->config->method('isDataSyncEnabled')->willReturn(true);
+        $this->config->method('getConnectedWebsiteIdRaw')->willReturn(1);
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(true);
 
-        $this->catchUp = new PauseCatchUp($resource, $this->config, $this->publisher);
+        $this->catchUp = new PauseCatchUp($resource, $this->config, $this->replayTrigger);
     }
 
     /**
@@ -56,7 +56,7 @@ class PauseCatchUpTest extends TestCase
     /**
      * @return void
      */
-    public function testQueuesTheCustomersAndOrdersChangedSinceTheFirstFailureAndPublishesOnce(): void
+    public function testQueuesCustomersAddressOwnersAndOrdersChangedSinceTheFirstFailure(): void
     {
         $queries = [];
         $this->connection->method('query')->willReturnCallback(
@@ -65,27 +65,30 @@ class PauseCatchUpTest extends TestCase
                 return $this->statement(str_contains($sql, 'p_yespo_cdp_pending_resync') ? 3 : 2);
             }
         );
-        $this->publisher->expects($this->once())->method('publish')->with(PendingResyncConsumer::TOPIC, []);
+        $this->replayTrigger->expects($this->once())->method('trigger');
 
         $result = $this->catchUp->queue('2026-10-05 10:00:00');
 
-        $this->assertSame(['customers' => 3, 'orders' => 2], $result);
-        $this->assertCount(2, $queries);
+        $this->assertSame(['customers' => 6, 'orders' => 2], $result);
+        $this->assertCount(3, $queries);
         $this->assertStringContainsString('INSERT IGNORE INTO `p_yespo_cdp_pending_resync`', $queries[0][0]);
         $this->assertStringContainsString('`p_customer_entity`', $queries[0][0]);
         $this->assertSame([1, '2026-10-05 09:55:00'], $queries[0][1], 'five minutes before the first failure');
-        $this->assertStringContainsString('INSERT IGNORE INTO `p_yespo_cdp_pending_order_resync`', $queries[1][0]);
-        $this->assertStringContainsString('`p_sales_order`', $queries[1][0]);
+        $this->assertStringContainsString('INSERT IGNORE INTO `p_yespo_cdp_pending_resync`', $queries[1][0]);
+        $this->assertStringContainsString('`p_customer_address_entity`', $queries[1][0]);
         $this->assertSame([1, '2026-10-05 09:55:00'], $queries[1][1]);
+        $this->assertStringContainsString('INSERT IGNORE INTO `p_yespo_cdp_pending_order_resync`', $queries[2][0]);
+        $this->assertStringContainsString('`p_sales_order`', $queries[2][0]);
+        $this->assertSame([1, '2026-10-05 09:55:00'], $queries[2][1]);
     }
 
     /**
      * @return void
      */
-    public function testPublishesNothingWhenNothingChanged(): void
+    public function testTriggersTheReplayEvenWhenTheScanFindsNothing(): void
     {
         $this->connection->method('query')->willReturn($this->statement(0));
-        $this->publisher->expects($this->never())->method('publish');
+        $this->replayTrigger->expects($this->once())->method('trigger');
 
         $this->assertSame(['customers' => 0, 'orders' => 0], $this->catchUp->queue('2026-10-05 10:00:00'));
     }
@@ -115,13 +118,13 @@ class PauseCatchUpTest extends TestCase
     public function testDoesNothingWhenDataSyncIsOff(): void
     {
         $config = $this->createMock(Config::class);
-        $config->method('getConnectedWebsiteId')->willReturn(1);
-        $config->method('isDataSyncEnabled')->willReturn(false);
+        $config->method('getConnectedWebsiteIdRaw')->willReturn(1);
+        $config->method('isDataSyncEnabledRaw')->willReturn(false);
         $resource = $this->createMock(ResourceConnection::class);
         $resource->expects($this->never())->method('getConnection');
-        $this->publisher->expects($this->never())->method('publish');
+        $this->replayTrigger->expects($this->never())->method('trigger');
 
-        $catchUp = new PauseCatchUp($resource, $config, $this->publisher);
+        $catchUp = new PauseCatchUp($resource, $config, $this->replayTrigger);
 
         $this->assertSame(['customers' => 0, 'orders' => 0], $catchUp->queue('2026-10-05 10:00:00'));
     }
@@ -132,13 +135,37 @@ class PauseCatchUpTest extends TestCase
     public function testDoesNothingWithoutAConnectedWebsite(): void
     {
         $config = $this->createMock(Config::class);
-        $config->method('getConnectedWebsiteId')->willReturn(null);
-        $config->method('isDataSyncEnabled')->willReturn(true);
+        $config->method('getConnectedWebsiteIdRaw')->willReturn(null);
+        $config->method('isDataSyncEnabledRaw')->willReturn(true);
         $resource = $this->createMock(ResourceConnection::class);
         $resource->expects($this->never())->method('getConnection');
 
-        $catchUp = new PauseCatchUp($resource, $config, $this->publisher);
+        $catchUp = new PauseCatchUp($resource, $config, $this->replayTrigger);
 
         $this->assertSame(['customers' => 0, 'orders' => 0], $catchUp->queue(''));
+    }
+
+    /**
+     * @return void
+     */
+    public function testQueuesCustomersOfEveryWebsiteWhenAccountsAreShared(): void
+    {
+        $this->config->method('areCustomersSharedAcrossWebsites')->willReturn(true);
+        $queries = [];
+        $this->connection->method('query')->willReturnCallback(
+            function (string $sql, array $bind) use (&$queries): \Zend_Db_Statement_Interface {
+                $queries[] = [$sql, $bind];
+                return $this->statement(1);
+            }
+        );
+
+        $this->catchUp->queue('2026-10-05 10:00:00');
+
+        $this->assertStringNotContainsString('website_id', $queries[0][0]);
+        $this->assertSame(['2026-10-05 09:55:00'], $queries[0][1]);
+        $this->assertStringNotContainsString('website_id', $queries[1][0]);
+        $this->assertSame(['2026-10-05 09:55:00'], $queries[1][1]);
+        $this->assertStringContainsString('s.website_id = ?', $queries[2][0], 'orders stay on the connected website');
+        $this->assertSame([1, '2026-10-05 09:55:00'], $queries[2][1]);
     }
 }

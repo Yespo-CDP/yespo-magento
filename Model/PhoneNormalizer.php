@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -8,34 +9,24 @@ declare(strict_types=1);
 namespace Yespo\Cdp\Model;
 
 /**
- * Normalizes phone numbers to international format.
+ * Cleans a phone number: keeps the digits and a leading plus, nothing else is checked or changed.
  */
 class PhoneNormalizer
 {
     /**
+     * Same rule as view/frontend/web/js/phone.js. '' when the value has no digits.
+     *
      * @param string $raw
-     * @param string $callingCode
      * @return string
      */
-    public function normalize(string $raw, string $callingCode = ''): string
+    public function normalize(string $raw): string
     {
-        $stripped = (string) preg_replace('/[\s\-().]+/', '', $raw);
-        if ($stripped === '') {
+        $cleaned = (string) preg_replace('/[^0-9+]+/', '', $raw);
+        $digits  = str_replace('+', '', $cleaned);
+        if ($digits === '') {
             return '';
         }
 
-        if (str_starts_with($stripped, '+')) {
-            return $stripped;
-        }
-
-        if (str_starts_with($stripped, '00')) {
-            return '+' . substr($stripped, 2);
-        }
-
-        if ($callingCode !== '') {
-            return '+' . $callingCode . ltrim($stripped, '0');
-        }
-
-        return $stripped;
+        return ($cleaned[0] === '+' ? '+' : '') . $digits;
     }
 }

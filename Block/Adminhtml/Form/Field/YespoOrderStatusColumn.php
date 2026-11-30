@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -53,10 +54,28 @@ class YespoOrderStatusColumn extends Select
     public function _toHtml(): string
     {
         if (!$this->getOptions()) {
+            $this->addOption('', (string) __('Select status'));
             foreach ($this->yespoOrderStatusSource->toOptionArray() as $option) {
                 $this->addOption($option['value'], (string) $option['label']);
             }
         }
-        return parent::_toHtml();
+
+        $name = (string) $this->getData('name');
+        $id   = (string) $this->getData('id');
+
+        $editable = parent::_toHtml();
+
+        $this->setData('name', '');
+        $this->setData('id', $id . '_locked');
+        $this->setData('extra_params', 'disabled="disabled"');
+        $locked = parent::_toHtml();
+        $this->setData('extra_params', '');
+
+        $arrow = '<span class="yespo-status-arrow<% if (!yespo_status) { %> yespo-status-arrow--hidden<% } %>"'
+            . ' aria-hidden="true">&#8594;</span>';
+
+        return '<div class="yespo-status-cell">' . $arrow . '<% if (yespo_locked) { %>' . $locked
+            . '<input type="hidden" id="' . $id . '" name="' . $name . '" value="<%- yespo_status %>"/>'
+            . '<% } else { %>' . $editable . '<% } %></div>';
     }
 }

@@ -1,11 +1,13 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  * @var \Yespo\Cdp\Block\Adminhtml\Form\Field\ConnectionWidget $block
  * @var \Magento\Framework\Escaper $escaper
  */
 $isConnected = $block->isConnected();
 $isEnabled   = $block->isIntegrationEnabled();
+$disconnectFailed = $isConnected && $block->isDisconnectFailed();
 ?>
 <div class="esputnik-setup" id="yespo-setup-container"
      data-save-url="<?= $escaper->escapeHtmlAttr($block->getSaveApiKeyUrl()) ?>"
@@ -32,22 +34,28 @@ $isEnabled   = $block->isIntegrationEnabled();
                     </div>
                 </div>
                 <div class="yespo-row__actions">
+                    <?php if ($block->canDisconnect()): ?>
                     <button id="esputnik-disconnect-btn" class="action-secondary action-delete" type="button">
                         <?= $escaper->escapeHtml(__('Disable integration')) ?>
                     </button>
+                    <?php endif; ?>
                 </div>
             <?php else: ?>
                 <span class="yespo-row__icon yespo-row__icon--error step-indicator">!</span>
                 <div class="yespo-row__body">
                     <div class="yespo-row__title"><?= $escaper->escapeHtml(__('Account connection')) ?></div>
                     <div class="yespo-row__subtitle step-error">
-                        <?php if ($block->isInvalidKeyError()): ?>
+                        <?php if ($disconnectFailed): ?>
+                            <?= $escaper->escapeHtml(
+                                __('Disconnect did not fully complete. Check file/database permissions and try again.')
+                            ) ?>
+                        <?php elseif ($block->isInvalidKeyError()): ?>
                             <?= $escaper->escapeHtml(
                                 __('Invalid API key. Disable integration and try again using a valid API key with Full access permissions. The configuration will restart, but any data already transferred will not be lost.')
                             ) ?>
                         <?php elseif ($block->isConnectionFailureError()): ?>
                             <?= $escaper->escapeHtml(
-                                __('Data transfer is paused after repeated connection failures to the Yespo API. Check the connection to Yespo; once it is restored, select "Disable integration" and connect again. The configuration will restart, but any data already transferred will not be lost.')
+                                __('Data transfer is paused: the Yespo API cannot be reached. It will resume automatically once the connection is restored. Data already transferred will not be lost.')
                             ) ?>
                         <?php else: ?>
                             <?= $escaper->escapeHtml(
@@ -57,13 +65,16 @@ $isEnabled   = $block->isIntegrationEnabled();
                     </div>
                 </div>
                 <div class="yespo-row__actions">
+                    <?php if ($block->canDisconnect()): ?>
                     <button id="esputnik-disconnect-btn" class="action-secondary action-delete" type="button">
                         <?= $escaper->escapeHtml(__('Disable integration')) ?>
                     </button>
+                    <?php endif; ?>
                 </div>
             <?php endif; ?>
         </div>
 
+        <?php if (!$disconnectFailed): ?>
         <div class="yespo-row" id="step-domain-standalone">
             <?php if ($block->isSiteTrackingInstalled()): ?>
                 <span class="yespo-row__icon yespo-row__icon--success step-indicator">&#10003;</span>
@@ -94,7 +105,7 @@ $isEnabled   = $block->isIntegrationEnabled();
                 <div class="yespo-row__actions">
                     <a href="https://yespo.io/contact-us" target="_blank" rel="noopener"
                        class="action-secondary step-contact-support">
-                        <?= $escaper->escapeHtml(__('Contact Support')) ?>
+                        <?= $escaper->escapeHtml(__('Contact support')) ?>
                     </a>
                     <button id="esputnik-connect-domain-btn" class="action-primary" type="button">
                         <?= $escaper->escapeHtml(__('Try again')) ?>
@@ -141,7 +152,7 @@ $isEnabled   = $block->isIntegrationEnabled();
                 <div class="yespo-row__actions">
                     <a href="https://yespo.io/contact-us" target="_blank" rel="noopener"
                        class="action-secondary step-contact-support">
-                        <?= $escaper->escapeHtml(__('Contact Support')) ?>
+                        <?= $escaper->escapeHtml(__('Contact support')) ?>
                     </a>
                     <button id="esputnik-connect-webpush-btn" class="action-primary" type="button">
                         <?= $escaper->escapeHtml(__('Try again')) ?>
@@ -149,6 +160,7 @@ $isEnabled   = $block->isIntegrationEnabled();
                 </div>
             <?php endif; ?>
         </div>
+        <?php endif; ?>
     </div>
     <?php endif; ?>
 
@@ -172,6 +184,8 @@ $isEnabled   = $block->isIntegrationEnabled();
             <?php endif; ?>
             <input type="password"
                    id="esputnik-api-key"
+                   autocomplete="new-password"
+                   spellcheck="false"
                    class="admin__control-text"
                    aria-label="<?= $escaper->escapeHtmlAttr(__('Yespo API key')) ?>"
                    placeholder="<?= $escaper->escapeHtmlAttr(__('Enter your Yespo API key')) ?>"/>
@@ -205,9 +219,11 @@ $isEnabled   = $block->isIntegrationEnabled();
                     <div class="yespo-row__subtitle step-error yespo-hidden"></div>
                 </div>
                 <div class="yespo-row__actions">
+                    <?php if ($block->canDisconnect()): ?>
                     <button id="esputnik-disconnect-btn" class="action-secondary action-delete yespo-hidden" type="button">
                         <?= $escaper->escapeHtml(__('Disable integration')) ?>
                     </button>
+                    <?php endif; ?>
                 </div>
             </div>
             <div class="yespo-row yespo-hidden" id="step-domain">
@@ -219,7 +235,7 @@ $isEnabled   = $block->isIntegrationEnabled();
                 <div class="yespo-row__actions">
                     <a href="https://yespo.io/contact-us" target="_blank" rel="noopener"
                        class="action-secondary step-contact-support yespo-hidden">
-                        <?= $escaper->escapeHtml(__('Contact Support')) ?>
+                        <?= $escaper->escapeHtml(__('Contact support')) ?>
                     </a>
                     <button id="esputnik-retry-domain-btn" class="action-primary step-retry yespo-hidden" type="button">
                         <?= $escaper->escapeHtml(__('Try again')) ?>
@@ -235,7 +251,7 @@ $isEnabled   = $block->isIntegrationEnabled();
                 <div class="yespo-row__actions">
                     <a href="https://yespo.io/contact-us" target="_blank" rel="noopener"
                        class="action-secondary step-contact-support yespo-hidden">
-                        <?= $escaper->escapeHtml(__('Contact Support')) ?>
+                        <?= $escaper->escapeHtml(__('Contact support')) ?>
                     </a>
                     <button id="esputnik-retry-webpush-btn" class="action-primary step-retry yespo-hidden" type="button">
                         <?= $escaper->escapeHtml(__('Try again')) ?>
@@ -245,7 +261,7 @@ $isEnabled   = $block->isIntegrationEnabled();
         </div>
 
         <div id="esputnik-cache-flush-notice" class="message message-warning warning yespo-hidden">
-            <?= $escaper->escapeHtml(__('Please flush the cache (System > Cache Management > Flush Magento Cache, or at least Full Page Cache) so previously cached storefront pages reflect this change.')) ?>
+            <?= $escaper->escapeHtml(__('Please flush the cache (System > Cache Management > Flush Magento Cache) so the storefront shows the Yespo script.')) ?>
         </div>
     </div>
     <?php endif; ?>
@@ -262,7 +278,7 @@ $isEnabled   = $block->isIntegrationEnabled();
     $dsInvalidKey   = $block->isDataSyncInvalidKeyError();
     $ordersRowIcon  = $block->getDataSyncIconRender($dsEnabled ? $dataSync['ordersRowState'] : '');
     ?>
-    <div class="yespo-data-sync <?= $escaper->escapeHtmlAttr($isConnected ? '' : $hiddenClass) ?>" id="yespo-data-sync"
+    <div class="yespo-data-sync <?= $escaper->escapeHtmlAttr($isConnected && !$disconnectFailed ? '' : $hiddenClass) ?>" id="yespo-data-sync"
          data-enable-url="<?= $escaper->escapeHtmlAttr($block->getEnableDataSyncUrl()) ?>"
          data-disable-url="<?= $escaper->escapeHtmlAttr($block->getDisableDataSyncUrl()) ?>"
          data-status-url="<?= $escaper->escapeHtmlAttr($block->getDataSyncStatusUrl()) ?>"

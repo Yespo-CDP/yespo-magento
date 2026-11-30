@@ -1,6 +1,15 @@
 <?xml version="1.0"?>
+<!--
+/**
+ * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
+ */
+-->
 <config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
         xsi:noNamespaceSchemaLocation="urn:magento:framework:Event/etc/events.xsd">
+    <event name="customer_save_before">
+        <observer name="yespo_cdp_customer_orig_data" instance="Yespo\Cdp\Observer\CustomerOrigDataObserver"/>
+    </event>
     <event name="customer_save_after">
         <observer name="yespo_cdp_customer_update" instance="Yespo\Cdp\Observer\CustomerUpdateObserver"/>
     </event>
@@ -26,6 +35,9 @@
         <observer name="yespo_cdp_order_update" instance="Yespo\Cdp\Observer\OrderObserver"/>
     </event>
     <event name="sales_order_place_after">
+        <observer name="yespo_cdp_order_placed_flag" instance="Yespo\Cdp\Observer\OrderPlaceFlagObserver"/>
+    </event>
+    <event name="sales_order_save_commit_after">
         <observer name="yespo_cdp_order_placed_tracking" instance="Yespo\Cdp\Observer\OrderPlacedObserver"/>
     </event>
     <event name="customer_login">

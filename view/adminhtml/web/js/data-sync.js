@@ -1,5 +1,6 @@
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 define([
     'jquery',
@@ -21,22 +22,14 @@ define([
         'Unable to load orders. Try again. If the problem persists, contact support.'
     );
     var TEXT_ERROR_INVALID_KEY = $t(
-        'Invalid API key. Disable integration and try again using a valid API key with Full ' +
-        'access permissions. The configuration will restart, but any data already transferred ' +
-        'will not be lost.'
+        'Invalid API key. Disable integration and try again using a valid API key with Full access permissions. The configuration will restart, but any data already transferred will not be lost.'
     );
     var TEXT_SUCCESS = $t('Data is successfully synchronized.');
     var TEXT_DISABLE_CONFIRM_IN_PROGRESS = $t(
-        'Disable data synchronization? Ongoing data synchronization will stop immediately. The ' +
-        'current export will be paused after the active batch finishes. When you enable ' +
-        'synchronization again, only new and updated data will be transferred. Data already ' +
-        'transferred to Yespo will not be deleted.'
+        'Disable data synchronization? Ongoing data synchronization will stop immediately. The current export will be paused after the active batch finishes. When you enable synchronization again, only new and updated data will be transferred. Data already transferred to Yespo will not be deleted.'
     );
     var TEXT_DISABLE_CONFIRM_COMPLETED = $t(
-        'Disable data synchronization? Ongoing synchronization will stop. Changes made while ' +
-        'synchronization is disabled will not be sent to Yespo. When you enable synchronization ' +
-        'again, a new full export of contacts and orders will occur. Data already transferred to ' +
-        'Yespo will not be deleted.'
+        'Disable data synchronization? Ongoing synchronization will stop. Changes made while synchronization is disabled will not be sent to Yespo. When you enable synchronization again, a new full export of contacts and orders will occur. Data already transferred to Yespo will not be deleted.'
     );
 
     /**
@@ -52,8 +45,10 @@ define([
             status:  $el.data('status-url'),
             retry:   $el.data('retry-url')
         };
-        var formKey   = window.FORM_KEY;
-        var pollTimer = null;
+        var formKey     = window.FORM_KEY;
+        var pollTimer   = null;
+        var pollWanted  = false;
+        var lastSnapshot = {};
 
         var $icon            = $el.find('#data-sync-icon');
         var $flag            = $el.find('#data-sync-flag');
@@ -68,12 +63,16 @@ define([
 
         /**
          * @param {string} url
-         * @return {Promise<Object>}
+         * @return {Promise<(Object|null)>}
          */
         function post(url) {
             return Promise.resolve(
                 $.ajax({ url: url, type: 'POST', dataType: 'json', data: { form_key: formKey } })
-            );
+            ).then(function (res) {
+                return res && typeof res === 'object' ? res : null;
+            }, function () {
+                return null;
+            });
         }
 
         /**
@@ -105,6 +104,7 @@ define([
          * @return {void}
          */
         function render(snapshot) {
+            lastSnapshot = snapshot;
             $el.data(
                 'import-complete',
                 snapshot.importComplete === true && snapshot.ordersImportComplete === true
@@ -168,7 +168,7 @@ define([
         /**
          * @return {void}
          */
-        function stopPolling() {
+        function clearPollTimer() {
             if (pollTimer !== null) {
                 clearInterval(pollTimer);
                 pollTimer = null;
@@ -178,8 +178,29 @@ define([
         /**
          * @return {void}
          */
+        function stopPolling() {
+            pollWanted = false;
+            clearPollTimer();
+        }
+
+        /**
+         * @return {void}
+         */
+        function schedulePolling() {
+            clearPollTimer();
+            if (pollWanted && !document.hidden) {
+                pollTimer = setInterval(poll, 3000);
+            }
+        }
+
+        /**
+         * @return {void}
+         */
         function poll() {
             post(urls.status).then(function (snapshot) {
+                if (snapshot === null) {
+                    return;
+                }
                 render(snapshot);
                 if (snapshot.sectionState !== STATE_LOADING) {
                     stopPolling();
@@ -191,9 +212,19 @@ define([
          * @return {void}
          */
         function startPolling() {
-            stopPolling();
-            pollTimer = setInterval(poll, 3000);
+            pollWanted = true;
+            schedulePolling();
         }
+
+        $(document).on('visibilitychange', function () {
+            if (!pollWanted) {
+                return;
+            }
+            if (!document.hidden) {
+                poll();
+            }
+            schedulePolling();
+        });
 
         $toggleBtn.on('click', function () {
             var currentlyEnabled = $flag.hasClass('yespo-flag--enabled');
@@ -225,6 +256,10 @@ define([
                         confirm: function () {
                             $toggleBtn.prop('disabled', true);
                             post(urls.disable).then(function (snapshot) {
+                                if (snapshot === null) {
+                                    render(lastSnapshot);
+                                    return;
+                                }
                                 stopPolling();
                                 render(snapshot);
                             });
@@ -236,13 +271,18 @@ define([
 
             $toggleBtn.prop('disabled', true);
             post(urls.enable).then(function (snapshot) {
+                if (snapshot === null) {
+                    $toggleBtn.prop('disabled', false);
+                    $error.text(TEXT_ERROR_BATCH).removeClass('yespo-hidden');
+                    return;
+                }
                 if (!snapshot.success) {
                     $toggleBtn.prop('disabled', false);
-                    // A failure after the sync was switched on comes with the saved (error) state
+                    // failure after the switch: the response carries the saved error state
                     if (snapshot.sectionState !== undefined) {
                         render(snapshot);
                     }
-                    $error.text(snapshot.error || $t('Could not start data sync.')).removeClass('yespo-hidden');
+                    $error.text(snapshot.error || TEXT_ERROR_BATCH).removeClass('yespo-hidden');
                     return;
                 }
                 render(snapshot);
@@ -261,12 +301,19 @@ define([
             $retryBtn.addClass('yespo-hidden');
 
             post(urls.retry).then(function (snapshot) {
+                if (snapshot === null) {
+                    render(lastSnapshot);
+                    return;
+                }
                 if (!snapshot.success) {
-                    // Brings back the row's error icon and "Try again" when the retry itself failed
+                    // failed retry: shows the error icon and "Try again" again
                     if (snapshot.sectionState !== undefined) {
                         render(snapshot);
                     }
-                    $error.text(snapshot.error || $t('Could not retry data sync.')).removeClass('yespo-hidden');
+                    $error.text(
+                        snapshot.error
+                        || (snapshot.ordersRowState === STATE_ERROR ? TEXT_ERROR_ORDERS : TEXT_ERROR_BATCH)
+                    ).removeClass('yespo-hidden');
                     return;
                 }
                 render(snapshot);

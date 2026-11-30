@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -82,6 +83,28 @@ class PendingResyncTracker
             $this->resourceConnection->getTableName(self::TABLE),
             ['customer_id IN (?)' => $customerIds]
         );
+    }
+
+    /**
+     * @param array<int, bool> $replayed customer ID => reset_absent as read
+     * @return void
+     */
+    public function deleteReplayed(array $replayed): void
+    {
+        if ($replayed === []) {
+            return;
+        }
+        $connection = $this->resourceConnection->getConnection();
+        $table      = $this->resourceConnection->getTableName(self::TABLE);
+
+        $withReset    = array_keys(array_filter($replayed));
+        $withoutReset = array_keys(array_diff_key($replayed, array_flip($withReset)));
+        if ($withReset !== []) {
+            $connection->delete($table, ['customer_id IN (?)' => $withReset]);
+        }
+        if ($withoutReset !== []) {
+            $connection->delete($table, ['customer_id IN (?)' => $withoutReset, 'reset_absent = ?' => 0]);
+        }
     }
 
     /**

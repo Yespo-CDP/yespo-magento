@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -58,6 +59,7 @@ class ProductPageDataBuilder
     /**
      * @param Product $product
      * @return array{productKey: string, price: string, isInStock: int}
+     * @throws \Magento\Framework\Exception\NoSuchEntityException
      */
     private function describe(Product $product): array
     {

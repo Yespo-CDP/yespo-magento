@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -22,6 +23,15 @@ class WebsiteScopeValidator
         private readonly Config $config,
         private readonly StoreManagerInterface $storeManager
     ) {
+    }
+
+    /**
+     * @param int $customerWebsiteId
+     * @return bool
+     */
+    public function isCustomerWebsiteAllowed(int $customerWebsiteId): bool
+    {
+        return $this->config->areCustomersSharedAcrossWebsites() || $this->isWebsiteAllowed($customerWebsiteId);
     }
 
     /**

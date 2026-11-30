@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -80,6 +81,22 @@ class PendingResyncConsumerTest extends AbstractYespoIntegrationTestCase
         $this->assertSame(0, $this->rows('yespo_cdp_pending_delete'));
         $this->assertSame(0, $this->rows('yespo_cdp_pending_order_resync'));
         $this->assertSame([], $this->curl->requests, 'replaying only queues messages, it calls no API');
+    }
+
+    /**
+     * @return void
+     */
+    public function testAResetRecordedDuringTheReplayIsKeptForTheNextOne(): void
+    {
+        $tracker = $this->objectManager->get(PendingResyncTracker::class);
+        $tracker->record(91);
+        $tracker->record(92, true);
+        $replayed = $tracker->getBatch(10);
+
+        $tracker->record(91, true);
+        $tracker->deleteReplayed($replayed);
+
+        $this->assertSame([91 => true], $tracker->getBatch(10));
     }
 
     /**

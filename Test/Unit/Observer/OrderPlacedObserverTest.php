@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -107,6 +108,9 @@ class OrderPlacedObserverTest extends TestCase
         $order->method('getId')->willReturn(77);
         $order->method('getCustomerId')->willReturn(5);
         $order->method('getCustomerEmail')->willReturn('john@example.com');
+        $order->method('getData')->willReturnCallback(
+            static fn ($key = null): ?bool => $key === OrderPlacedObserver::PLACED_FLAG ? true : null
+        );
         return $order;
     }
 
@@ -129,6 +133,19 @@ class OrderPlacedObserverTest extends TestCase
         $this->config->method('isEnabled')->willReturn(true);
         $this->config->method('isWebTrackingEnabled')->willReturn(true);
         $this->config->method('isPurchasedItemsTrackingEnabled')->willReturn(false);
+        $this->publisher->expects($this->never())->method('publish');
+
+        $this->observer->execute($this->makeObserver($this->makeOrder()));
+    }
+
+    /**
+     * @return void
+     */
+    public function testExecuteReadsTheTrackingTogglesOfTheOrdersStore(): void
+    {
+        $this->config->expects($this->once())->method('isEnabled')->with(1)->willReturn(true);
+        $this->config->expects($this->once())->method('isWebTrackingEnabled')->with()->willReturn(true);
+        $this->config->expects($this->once())->method('isPurchasedItemsTrackingEnabled')->with()->willReturn(false);
         $this->publisher->expects($this->never())->method('publish');
 
         $this->observer->execute($this->makeObserver($this->makeOrder()));
@@ -286,6 +303,9 @@ class OrderPlacedObserverTest extends TestCase
         $guestOrder->method('getCustomerId')->willReturn(null);
         $guestOrder->method('getCustomerEmail')->willReturn('guest@example.com');
         $guestOrder->method('getCustomerIsGuest')->willReturn(true);
+        $guestOrder->method('getData')->willReturnCallback(
+            static fn ($key = null): ?bool => $key === OrderPlacedObserver::PLACED_FLAG ? true : null
+        );
 
         $this->customerRegistry->expects($this->never())->method('retrieve');
 
@@ -294,6 +314,33 @@ class OrderPlacedObserverTest extends TestCase
             ->willReturn(['user_email' => 'guest@example.com']);
 
         $this->observer->execute($this->makeObserver($guestOrder));
+    }
+
+    /**
+     * @return void
+     */
+    public function testExecuteIgnoresAnOrderThatWasNotPlacedInThisRequest(): void
+    {
+        $this->enableTracking();
+        $order = $this->getMockBuilder(Order::class)->disableOriginalConstructor()->getMock();
+        $order->method('getData')->willReturn(null);
+
+        $this->purchasedItemsBuilder->expects($this->never())->method('build');
+        $this->publisher->expects($this->never())->method('publish');
+
+        $this->observer->execute($this->makeObserver($order));
+    }
+
+    /**
+     * @return void
+     */
+    public function testExecuteClearsThePlacedFlagSoALaterSaveIsNotReportedAgain(): void
+    {
+        $order = $this->makeOrder();
+        $order->expects($this->once())->method('unsetData')->with(OrderPlacedObserver::PLACED_FLAG);
+        $this->config->method('isEnabled')->willReturn(false);
+
+        $this->observer->execute($this->makeObserver($order));
     }
 
     /**
@@ -447,6 +494,9 @@ class OrderPlacedObserverTest extends TestCase
         $order->method('getCustomerId')->willReturn(null);
         $order->method('getCustomerEmail')->willReturn('guest@example.com');
         $order->method('getCustomerIsGuest')->willReturn(true);
+        $order->method('getData')->willReturnCallback(
+            static fn ($key = null): ?bool => $key === OrderPlacedObserver::PLACED_FLAG ? true : null
+        );
         return $order;
     }
 

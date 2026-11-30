@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -9,11 +10,11 @@ namespace Yespo\Cdp\Model\Queue;
 
 use Yespo\Cdp\Logger\Logger;
 use Yespo\Cdp\Model\Config;
+use Yespo\Cdp\Model\Config\StateWriter;
 use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
-use Magento\Framework\App\Config\ScopeConfigInterface;
-use Magento\Framework\App\Config\Storage\WriterInterface;
 use Magento\Framework\App\ResourceConnection;
+use Magento\Framework\MessageQueue\Publisher\ConfigInterface as PublisherConfigInterface;
 use Magento\Framework\MessageQueue\QueueRepository;
 
 /**
@@ -31,18 +32,20 @@ class BacklogMonitor
     /**
      * @param QueueRepository $queueRepository
      * @param Config $config
-     * @param WriterInterface $configWriter
+     * @param StateWriter $stateWriter
      * @param MonitoringLogger $monitoringLogger
      * @param Logger $logger
      * @param ResourceConnection $resourceConnection
+     * @param PublisherConfigInterface $publisherConfig
      */
     public function __construct(
         private readonly QueueRepository $queueRepository,
         private readonly Config $config,
-        private readonly WriterInterface $configWriter,
+        private readonly StateWriter $stateWriter,
         private readonly MonitoringLogger $monitoringLogger,
         private readonly Logger $logger,
-        private readonly ResourceConnection $resourceConnection
+        private readonly ResourceConnection $resourceConnection,
+        private readonly PublisherConfigInterface $publisherConfig
     ) {
     }
 
@@ -54,6 +57,9 @@ class BacklogMonitor
         $threshold = $this->config->getQueueBacklogThreshold();
 
         foreach (Topics::ALL as $queueName) {
+            if (!$this->isDbConnection($queueName)) {
+                continue;
+            }
             $count = $this->countQueue($queueName);
             if ($count === null) {
                 continue;
@@ -66,6 +72,19 @@ class BacklogMonitor
         }
 
         $this->clearIfNeeded();
+    }
+
+    /**
+     * @param string $topic
+     * @return bool
+     */
+    private function isDbConnection(string $topic): bool
+    {
+        try {
+            return $this->publisherConfig->getPublisher($topic)->getConnection()->getName() === self::CONNECTION_NAME;
+        } catch (\Throwable) {
+            return true;
+        }
     }
 
     /**
@@ -94,8 +113,6 @@ class BacklogMonitor
     }
 
     /**
-     * Fallback for Magento versions without CountableQueueInterface.
-     *
      * @param string $queueName
      * @return int|null
      */
@@ -132,12 +149,7 @@ class BacklogMonitor
             return;
         }
 
-        $this->configWriter->save(
-            self::XML_PATH_QUEUE_BACKLOG_DETECTED_QUEUE,
-            $queueName,
-            ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
-            0
-        );
+        $this->stateWriter->save(self::XML_PATH_QUEUE_BACKLOG_DETECTED_QUEUE, $queueName);
 
         $message = sprintf(
             'Yespo CDP: queue "%s" has %d ready message(s) (threshold %d) - consumer may be stalled '
@@ -164,12 +176,7 @@ class BacklogMonitor
             return;
         }
 
-        $this->configWriter->save(
-            self::XML_PATH_QUEUE_BACKLOG_DETECTED_QUEUE,
-            '',
-            ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
-            0
-        );
+        $this->stateWriter->save(self::XML_PATH_QUEUE_BACKLOG_DETECTED_QUEUE, '');
 
         $this->logger->info(sprintf('Yespo CDP: queue backlog on "%s" cleared.', $previous));
         $this->monitoringLogger->logInfo(

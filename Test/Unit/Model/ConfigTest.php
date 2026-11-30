@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -423,51 +424,6 @@ class ConfigTest extends TestCase
     /**
      * @return void
      */
-    public function testGetDefaultCallingCodeReturnsStoredValue(): void
-    {
-        $this->scopeConfig->method('getValue')->willReturn('380');
-        $this->assertSame('380', $this->config->getDefaultCallingCode());
-    }
-
-    /**
-     * @return void
-     */
-    public function testGetDefaultCallingCodeFallsBackToTheDefaultCountryWhenNotChosen(): void
-    {
-        $this->scopeConfig->method('getValue')->willReturnMap([
-            ['yespo_cdp_contacts/sync/default_calling_code', 'store', null, ''],
-            ['general/country/default', 'store', null, 'UA'],
-        ]);
-        $this->assertSame('380', $this->config->getDefaultCallingCode());
-    }
-
-    /**
-     * @return void
-     */
-    public function testGetDefaultCallingCodeIsEmptyWhenTheCountryHasNoKnownCode(): void
-    {
-        $this->scopeConfig->method('getValue')->willReturnMap([
-            ['yespo_cdp_contacts/sync/default_calling_code', 'store', null, ''],
-            ['general/country/default', 'store', null, 'XX'],
-        ]);
-        $this->assertSame('', $this->config->getDefaultCallingCode());
-    }
-
-    /**
-     * @return void
-     */
-    public function testGetDefaultCallingCodePrefersTheChosenCodeOverTheCountry(): void
-    {
-        $this->scopeConfig->method('getValue')->willReturnMap([
-            ['yespo_cdp_contacts/sync/default_calling_code', 'store', null, '48'],
-            ['general/country/default', 'store', null, 'UA'],
-        ]);
-        $this->assertSame('48', $this->config->getDefaultCallingCode());
-    }
-
-    /**
-     * @return void
-     */
     public function testIsSyncAddressEnabledReturnsTrueWhenFlagSet(): void
     {
         $this->scopeConfig->method('isSetFlag')->willReturn(true);
@@ -871,6 +827,57 @@ class ConfigTest extends TestCase
     /**
      * @return void
      */
+    public function testIsPausedOnlyWhenDisabledWithAReason(): void
+    {
+        $this->scopeConfig->method('isSetFlag')->willReturn(false);
+        $this->scopeConfig->method('getValue')->willReturn(Config::DISABLED_REASON_INVALID_KEY);
+
+        $this->assertTrue($this->config->isPaused());
+    }
+
+    /**
+     * @return void
+     */
+    public function testIsNotPausedWhenDisabledWithoutAReason(): void
+    {
+        $this->scopeConfig->method('isSetFlag')->willReturn(false);
+        $this->scopeConfig->method('getValue')->willReturn(null);
+
+        $this->assertFalse($this->config->isPaused());
+    }
+
+    /**
+     * @return void
+     */
+    public function testIsNotPausedWhenEnabled(): void
+    {
+        $this->scopeConfig->method('isSetFlag')->willReturn(true);
+        $this->scopeConfig->method('getValue')->willReturn(Config::DISABLED_REASON_INVALID_KEY);
+
+        $this->assertFalse($this->config->isPaused());
+    }
+
+    /**
+     * @return void
+     */
+    public function testAutoCleanConfigCacheIsOnWithoutAStoredRow(): void
+    {
+        $this->mockRawSyncValue(false);
+        $this->assertTrue($this->config->isAutoCleanConfigCacheEnabledRaw());
+    }
+
+    /**
+     * @return void
+     */
+    public function testAutoCleanConfigCacheIsOffOnlyWhenStoredAsZero(): void
+    {
+        $this->mockRawSyncValue('0');
+        $this->assertFalse($this->config->isAutoCleanConfigCacheEnabledRaw());
+    }
+
+    /**
+     * @return void
+     */
     public function testIsEnabledRawReadsTheFlagStraightFromTheDatabase(): void
     {
         $this->mockRawSyncValue('1');
@@ -1227,7 +1234,48 @@ class ConfigTest extends TestCase
 
         $mapping = $this->config->getOrderStatusMapping();
 
-        $this->assertSame(Config::ORDER_STATUS_IN_PROGRESS, $mapping['processing']);
+        $this->assertArrayNotHasKey('processing', $mapping);
+        $this->assertSame(Config::ORDER_STATUS_INITIALIZED, $mapping['pending']);
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetOrderStatusMappingTreatsAnEmptyYespoStatusAsUnmapped(): void
+    {
+        $this->scopeConfig->method('getValue')->willReturn([
+            ['magento_status' => 'processing', 'yespo_status' => ''],
+        ]);
+
+        $this->assertArrayNotHasKey('processing', $this->config->getOrderStatusMapping());
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetOrderStatusMappingTreatsAStatusThatIsNotOfferedAsUnmapped(): void
+    {
+        $this->scopeConfig->method('getValue')->willReturn([
+            ['magento_status' => 'pending', 'yespo_status' => 'ABANDONED_SHOPPING_CART'],
+            ['magento_status' => 'custom', 'yespo_status' => 'SOMETHING'],
+        ]);
+
+        $mapping = $this->config->getOrderStatusMapping();
+
+        $this->assertArrayNotHasKey('pending', $mapping);
+        $this->assertArrayNotHasKey('custom', $mapping);
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetOrderStatusMappingReadsTheDefaultScopeOnly(): void
+    {
+        $this->scopeConfig->expects($this->once())->method('getValue')
+            ->with('yespo_cdp_orders/sync/order_status_mapping')
+            ->willReturn('');
+
+        $this->config->getOrderStatusMapping();
     }
 
     /**
@@ -1338,5 +1386,50 @@ class ConfigTest extends TestCase
         $this->mockRawSyncValue(false);
         $this->assertFalse($this->config->isOrdersRunBatchSizeStored());
         $this->assertSame(1000, $this->config->getOrdersRunBatchSize());
+    }
+
+    /**
+     * @return void
+     */
+    public function testPausedByConnectionFailureRawNeedsTheIntegrationOffForThatReason(): void
+    {
+        $this->dbAdapter->method('fetchOne')->willReturnOnConsecutiveCalls('0', 'connection_failure', '0', 'invalid_key', '1');
+
+        $this->assertTrue($this->config->isPausedByConnectionFailureRaw());
+        $this->assertFalse($this->config->isPausedByConnectionFailureRaw());
+        $this->assertFalse($this->config->isPausedByConnectionFailureRaw());
+    }
+
+    /**
+     * @return void
+     */
+    public function testCustomersAreNotSharedWithPerWebsiteAccounts(): void
+    {
+        $this->scopeConfig->method('getValue')->with('customer/account_share/scope')->willReturn('1');
+        $this->dbAdapter->expects($this->never())->method('fetchOne');
+
+        $this->assertFalse($this->config->areCustomersSharedAcrossWebsites());
+    }
+
+    /**
+     * @return void
+     */
+    public function testCustomersAreSharedWithGlobalAccountsOnSeveralWebsites(): void
+    {
+        $this->scopeConfig->method('getValue')->with('customer/account_share/scope')->willReturn('0');
+        $this->dbAdapter->expects($this->once())->method('fetchOne')->willReturn('2');
+
+        $this->assertTrue($this->config->areCustomersSharedAcrossWebsites());
+    }
+
+    /**
+     * @return void
+     */
+    public function testGlobalAccountsOnASingleWebsiteAreNotShared(): void
+    {
+        $this->scopeConfig->method('getValue')->willReturn('0');
+        $this->mockRawSyncValue('1');
+
+        $this->assertFalse($this->config->areCustomersSharedAcrossWebsites());
     }
 }

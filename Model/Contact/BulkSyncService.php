@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -10,12 +11,11 @@ namespace Yespo\Cdp\Model\Contact;
 use Yespo\Cdp\Exception\ApiException;
 use Yespo\Cdp\Api\ApiClientInterface;
 use Yespo\Cdp\Model\Config;
+use Yespo\Cdp\Model\Config\StateWriter;
 use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
 use Yespo\Cdp\Model\Queue\Sleeper;
 use Magento\Customer\Model\ResourceModel\Customer\CollectionFactory as CustomerCollectionFactory;
-use Magento\Framework\App\Config\ScopeConfigInterface;
-use Magento\Framework\App\Config\Storage\WriterInterface;
 use Magento\Framework\Exception\LocalizedException;
 
 /**
@@ -33,7 +33,7 @@ class BulkSyncService
      * @param CustomerMapper $customerMapper
      * @param CustomerCollectionFactory $customerCollectionFactory
      * @param AddressBatchLoader $addressBatchLoader
-     * @param WriterInterface $configWriter
+     * @param StateWriter $stateWriter
      * @param MonitoringLogger $monitoringLogger
      * @param Sleeper $sleeper
      * @param FailedContactsExtractor $failedContactsExtractor
@@ -44,7 +44,7 @@ class BulkSyncService
         private readonly CustomerMapper $customerMapper,
         private readonly CustomerCollectionFactory $customerCollectionFactory,
         private readonly AddressBatchLoader $addressBatchLoader,
-        private readonly WriterInterface $configWriter,
+        private readonly StateWriter $stateWriter,
         private readonly MonitoringLogger $monitoringLogger,
         private readonly Sleeper $sleeper,
         private readonly FailedContactsExtractor $failedContactsExtractor
@@ -53,8 +53,8 @@ class BulkSyncService
 
     /**
      * @param int|null $batchSizeOverride
-     * @return array{status: 'not-connected'|'empty'|'started'|'failed', sessionId: string|null,
-     *     total: int, rejected?: int, stoppedAtPage?: int|null, error: ApiException|null}
+     * @return array{status: 'not-connected'|'import-running'|'paused'|'sync-disabled'|'empty'|'started'|'failed',
+     *     sessionId: string|null, total: int, rejected?: int, stoppedAtPage?: int|null, error: ApiException|null}
      *     `total` is the number of contacts Yespo accepted, `rejected` those it refused inline
      *     (failedContacts); `error` then carries the reasons
      * @throws \InvalidArgumentException|LocalizedException
@@ -65,13 +65,20 @@ class BulkSyncService
         if ($websiteId === null) {
             return ['status' => 'not-connected', 'sessionId' => null, 'total' => 0, 'error' => null];
         }
+        $unavailable = $this->unavailableStatus();
+        if ($unavailable !== null) {
+            return ['status' => $unavailable, 'sessionId' => null, 'total' => 0, 'error' => null];
+        }
 
         $collection = $this->customerCollectionFactory->create();
         $collection->addAttributeToSelect(array_merge(
             $this->customerMapper->getAttributeCodesToSelect($websiteId),
             ['default_billing', 'default_shipping']
         ));
-        $collection->addFieldToFilter('website_id', $websiteId);
+        if (!$this->config->areCustomersSharedAcrossWebsites()) {
+            $collection->addFieldToFilter('website_id', $websiteId);
+        }
+        $collection->setOrder('entity_id', 'ASC');
         $pageSize = $batchSizeOverride !== null ? min($batchSizeOverride, 2000) : $this->config->getContactsBulkBatchSize();
         $collection->setPageSize($pageSize);
 
@@ -124,17 +131,10 @@ class BulkSyncService
             ];
         }
 
-        $this->configWriter->save(
-            'yespo_cdp_contacts/sync/last_bulk_session_id',
-            $lastSessionId,
-            ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
-            0
-        );
-        $this->configWriter->save(
+        $this->stateWriter->save('yespo_cdp_contacts/sync/last_bulk_session_id', $lastSessionId);
+        $this->stateWriter->save(
             'yespo_cdp_contacts/sync/last_bulk_status',
-            $stoppedAtPage !== null ? Config::BULK_SYNC_STATUS_FAILED : Config::BULK_SYNC_STATUS_RUNNING,
-            ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
-            0
+            $stoppedAtPage !== null ? Config::BULK_SYNC_STATUS_FAILED : Config::BULK_SYNC_STATUS_RUNNING
         );
         $this->monitoringLogger->logInfo(
             EventCode::SEND_CONTACTS_BULK_STARTED,
@@ -278,5 +278,19 @@ class BulkSyncService
                 ));
             }
         }
+    }
+
+    /**
+     * @return 'import-running'|'paused'|'sync-disabled'|null
+     */
+    private function unavailableStatus(): ?string
+    {
+        if ($this->config->getDataSyncStateRaw() === Config::DATA_SYNC_STATE_LOADING) {
+            return 'import-running';
+        }
+        if ($this->config->isPausedRaw()) {
+            return 'paused';
+        }
+        return $this->config->isDataSyncEnabledRaw() ? null : 'sync-disabled';
     }
 }

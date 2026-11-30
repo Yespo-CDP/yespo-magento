@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -55,7 +56,9 @@ class OrderBulkSyncServiceTest extends TestCase
         $this->monitoringLogger       = $this->createMock(MonitoringLogger::class);
         $this->monitoringLogger->method('buildData')->willReturn('{}');
 
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(true);
         $this->config->method('getOrdersBulkBatchSize')->willReturn(1000);
+        $this->orderMapper->method('isSyncable')->willReturn(true);
         $this->orderMapper->method('map')->willReturn(['externalOrderId' => '1']);
 
         $this->orderPagePreloader = $this->createMock(OrderPagePreloader::class);
@@ -128,6 +131,31 @@ class OrderBulkSyncServiceTest extends TestCase
     /**
      * @return void
      */
+    public function testSendsNothingWhileTheAdminImportIsRunning(): void
+    {
+        $this->config->method('getConnectedWebsiteId')->willReturn(1);
+        $this->config->method('getDataSyncStateRaw')->willReturn(Config::DATA_SYNC_STATE_LOADING);
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(true);
+        $this->apiClient->expects($this->never())->method('ordersBulkUpdate');
+
+        $this->assertSame('import-running', $this->service->run()['status']);
+    }
+
+    /**
+     * @return void
+     */
+    public function testSendsNothingWhileTheIntegrationIsPaused(): void
+    {
+        $this->config->method('getConnectedWebsiteId')->willReturn(1);
+        $this->config->method('isPausedRaw')->willReturn(true);
+        $this->apiClient->expects($this->never())->method('ordersBulkUpdate');
+
+        $this->assertSame('paused', $this->service->run()['status']);
+    }
+
+    /**
+     * @return void
+     */
     public function testReturnsNotConnectedWhenWebsiteHasNoStores(): void
     {
         $this->config->method('getConnectedWebsiteId')->willReturn(1);
@@ -147,6 +175,36 @@ class OrderBulkSyncServiceTest extends TestCase
         $this->orderCollectionFactory->method('create')->willReturn($this->makeCollection([], 0));
 
         $this->assertSame('empty', $this->service->run()['status']);
+    }
+
+    /**
+     * Skipping orders with an unmapped status is not a failed sync
+     *
+     * @return void
+     */
+    public function testOnlyUnmappedStatusesAreReportedAsSkippedNotFailed(): void
+    {
+        $mapper = $this->createMock(OrderMapper::class);
+        $mapper->method('isSyncable')->willReturn(false);
+        $service = new OrderBulkSyncService(
+            $this->apiClient,
+            $this->config,
+            $mapper,
+            $this->productDataResolver,
+            $this->downloadableLinksResolver,
+            $this->orderCollectionFactory,
+            $this->storeManager,
+            $this->monitoringLogger,
+            new FailedOrdersExtractor(),
+            $this->orderPagePreloader,
+            $this->sleeper
+        );
+        $this->stubConnectedWebsite();
+        $this->orderCollectionFactory->method('create')
+            ->willReturn($this->makeCollection([$this->makeOrder()], 1));
+        $this->apiClient->expects($this->never())->method('ordersBulkUpdate');
+
+        $this->assertSame('unmapped', $service->run()['status']);
     }
 
     /**

@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -10,8 +11,11 @@ namespace Yespo\Cdp\Test\Unit\Observer;
 use Yespo\Cdp\Logger\Logger;
 use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Contact\AddressSnapshotRegistry;
+use Yespo\Cdp\Model\Contact\PendingDeleteTracker;
 use Yespo\Cdp\Model\Contact\PendingResyncTracker;
+use Yespo\Cdp\Model\Order\PendingOrderResyncTracker;
 use Yespo\Cdp\Model\Queue\Publisher;
+use Yespo\Cdp\Model\Queue\RealtimeSyncDispatcher;
 use Yespo\Cdp\Model\WebsiteScopeValidator;
 use Yespo\Cdp\Observer\CustomerAddressDeleteObserver;
 use Magento\Customer\Model\Address;
@@ -35,6 +39,7 @@ class CustomerAddressDeleteObserverTest extends TestCase
     protected function setUp(): void
     {
         $this->config                = $this->createMock(Config::class);
+        $this->config->method('wasDataSyncEverStarted')->willReturn(true);
         $this->publisher             = $this->createMock(Publisher::class);
         $this->logger                = $this->createMock(Logger::class);
         $this->websiteScopeValidator = $this->createMock(WebsiteScopeValidator::class);
@@ -42,11 +47,15 @@ class CustomerAddressDeleteObserverTest extends TestCase
         $this->snapshots             = new AddressSnapshotRegistry();
 
         $this->observer = new CustomerAddressDeleteObserver(
-            $this->config,
-            $this->publisher,
+            new RealtimeSyncDispatcher(
+                $this->config,
+                $this->publisher,
+                $this->pendingResyncTracker,
+                $this->createMock(PendingDeleteTracker::class),
+                $this->createMock(PendingOrderResyncTracker::class)
+            ),
             $this->logger,
             $this->websiteScopeValidator,
-            $this->pendingResyncTracker,
             $this->snapshots
         );
     }
@@ -72,7 +81,7 @@ class CustomerAddressDeleteObserverTest extends TestCase
     {
         $this->config->method('isEnabled')->willReturn(true);
         $this->config->method('isDataSyncEnabled')->willReturn($dataSync);
-        $this->websiteScopeValidator->method('isWebsiteAllowed')->with(2)->willReturn(true);
+        $this->websiteScopeValidator->method('isCustomerWebsiteAllowed')->with(2)->willReturn(true);
         $this->snapshots->rememberDeletedDefault(12, ['customer_id' => 7, 'store_id' => 3, 'website_id' => 2]);
     }
 
@@ -122,7 +131,7 @@ class CustomerAddressDeleteObserverTest extends TestCase
     {
         $this->config->method('isEnabled')->willReturn(true);
         $this->config->method('isDataSyncEnabled')->willReturn(true);
-        $this->websiteScopeValidator->method('isWebsiteAllowed')->willReturn(false);
+        $this->websiteScopeValidator->method('isCustomerWebsiteAllowed')->willReturn(false);
         $this->snapshots->rememberDeletedDefault(12, ['customer_id' => 7, 'store_id' => 3, 'website_id' => 2]);
 
         $this->publisher->expects($this->never())->method('publish');

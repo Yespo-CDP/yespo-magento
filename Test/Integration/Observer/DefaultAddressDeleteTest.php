@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -40,6 +41,7 @@ class DefaultAddressDeleteTest extends AbstractYespoIntegrationTestCase
             'yespo_cdp_contacts/sync/sync_address_enabled' => '1',
             'yespo_cdp_contacts/sync/sync_phone_enabled'   => '0',
             'yespo_cdp_contacts/sync/data_sync_enabled'    => '1',
+            'yespo_cdp_contacts/sync/data_sync_ever_started' => '1',
             'yespo_cdp_contacts/sync/contact_fields_mapping' => '',
         ] as $path => $value) {
             $this->setConfig($path, $value);

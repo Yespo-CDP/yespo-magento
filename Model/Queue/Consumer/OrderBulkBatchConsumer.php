@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -20,6 +21,7 @@ use Yespo\Cdp\Model\Order\DownloadablePurchasedLinksResolver;
 use Yespo\Cdp\Model\Order\FailedOrdersExtractor;
 use Yespo\Cdp\Model\Order\OrderPagePreloader;
 use Yespo\Cdp\Model\Order\OrderProductDataResolver;
+use Yespo\Cdp\Model\Queue\BulkPageCursor;
 use Yespo\Cdp\Model\Queue\Publisher;
 use Yespo\Cdp\Model\Queue\RetryQueue;
 use Magento\Framework\Exception\LocalizedException;
@@ -52,6 +54,7 @@ class OrderBulkBatchConsumer
      * @param Logger $logger
      * @param FailedOrdersExtractor $failedOrdersExtractor
      * @param OrderPagePreloader $orderPagePreloader
+     * @param BulkPageCursor $pageCursor
      */
     public function __construct(
         private readonly SerializerInterface $serializer,
@@ -68,7 +71,8 @@ class OrderBulkBatchConsumer
         private readonly MonitoringLogger $monitoringLogger,
         private readonly Logger $logger,
         private readonly FailedOrdersExtractor $failedOrdersExtractor,
-        private readonly OrderPagePreloader $orderPagePreloader
+        private readonly OrderPagePreloader $orderPagePreloader,
+        private readonly BulkPageCursor $pageCursor
     ) {
     }
 
@@ -78,12 +82,15 @@ class OrderBulkBatchConsumer
      */
     public function processBatch(string $message): void
     {
+        $payload = $this->decode($message);
         if (!$this->config->isDataSyncEnabledRaw()) {
+            if (isset($payload['_retry_id'])) {
+                $this->retryQueue->delete((int) $payload['_retry_id']);
+            }
             $this->logger->info('Yespo CDP: skipping order bulk batch -- data sync is disabled.');
             return;
         }
 
-        $payload = $this->decode($message);
         $batch   = (int) ($payload['batch'] ?? 0);
         if ($batch <= 0) {
             $this->logger->warning(sprintf(
@@ -95,13 +102,24 @@ class OrderBulkBatchConsumer
 
         $runId   = isset($payload['run_id']) ? (int) $payload['run_id'] : null;
         $retryId = isset($payload['_retry_id']) ? (int) $payload['_retry_id'] : null;
-        if ($this->isStaleRun($batch, $runId, $retryId) || $this->isWaitingForContacts($batch)) {
+        if ($this->isStaleRun($batch, $runId, $retryId)
+            || $this->isAlreadyDispatched($batch, $retryId)
+            || $this->isWaitingForContacts($batch)
+        ) {
+            return;
+        }
+
+        if ($this->config->isPausedRaw()) {
+            $this->deferWhilePaused($batch, $runId, $retryId);
             return;
         }
 
         try {
             $this->processBatchInternal($batch, $runId, $retryId);
         } catch (\Throwable $e) {
+            if ($retryId !== null) {
+                $this->retryQueue->delete($retryId);
+            }
             $described = ThrowableFormatter::describe($e);
             $this->logger->error(sprintf('Yespo CDP: order bulk batch #%d failed: %s', $batch, $described));
             $this->dataSyncState->save([
@@ -111,7 +129,7 @@ class OrderBulkBatchConsumer
             ]);
             $this->monitoringLogger->logError(
                 EventCode::SEND_ORDERS_BULK_FAILED,
-                $described,
+                ThrowableFormatter::describeForRemote($e),
                 $this->monitoringLogger->buildData(['batch' => $batch])
             );
         }
@@ -187,17 +205,31 @@ class OrderBulkBatchConsumer
         $this->orderPagePreloader->preload($pageOrders);
         $this->primeProductData($pageOrders);
 
-        $orders = [];
+        $orders  = [];
+        $skipped = [];
         foreach ($pageOrders as $order) {
-            $orders[] = $this->orderMapper->map($order);
+            if ($this->orderMapper->isSyncable($order)) {
+                $orders[] = $this->orderMapper->map($order);
+            } else {
+                $skipped[] = $order;
+            }
         }
 
-        $result = $this->postBatch(['orders' => $orders], $batch, count($orders), $runId, $retryId);
-        if ($result === null) {
+        $result = ['failedCount' => 0];
+        if ($orders !== []) {
+            $result = $this->postBatch(['orders' => $orders], $batch, count($orders), $runId, $retryId);
+            if ($result === null) {
+                return;
+            }
+        }
+
+        if ($this->isRunGone($batch, $runId)) {
             return;
         }
 
-        $this->recordDispatched($batch, count($orders), $result['failedCount']);
+        $this->orderMapper->logSkipped($skipped);
+        $lastId = (int) $pageOrders[array_key_last($pageOrders)]->getId();
+        $this->recordDispatched($batch, count($orders), $result['failedCount'], $lastId);
         $this->queueNextBatch($batch, $runId);
     }
 
@@ -211,19 +243,18 @@ class OrderBulkBatchConsumer
      */
     private function loadPage(int $batch, int $websiteId, ?int $retryId): ?array
     {
+        $storeIds   = $this->getWebsiteStoreIds($websiteId);
         $collection = $this->orderCollectionFactory->create();
-        $collection->addFieldToFilter('store_id', ['in' => $this->getWebsiteStoreIds($websiteId)]);
+        $collection->addFieldToFilter('store_id', ['in' => $storeIds]);
 
         $batchSize = $this->config->getOrdersRunBatchSize();
-        $offset    = ($batch - 1) * $batchSize;
-        if ($offset >= (int) $collection->getSize()) {
-            $this->endImport($batch, $retryId);
-            return null;
-        }
-
+        $collection->addFieldToFilter(
+            'entity_id',
+            ['gt' => $this->pageCursor->ordersAfterId($batch, $storeIds, $batchSize)]
+        );
         $collection->setOrder('entity_id', 'ASC');
         $collection->setPageSize($batchSize);
-        $collection->setCurPage($batch);
+        $collection->setCurPage(1);
 
         /** @var list<Order> $pageOrders */
         $pageOrders = [];
@@ -255,17 +286,21 @@ class OrderBulkBatchConsumer
      * @param int $batch
      * @param int $count
      * @param int $failedCount
+     * @param int $lastId
      * @return void
      */
-    private function recordDispatched(int $batch, int $count, int $failedCount): void
+    private function recordDispatched(int $batch, int $count, int $failedCount, int $lastId): void
     {
         $successCount = $count - $failedCount;
 
         $this->dataSyncState->saveProgress([
-            'orders_next_batch'   => (string) ($batch + 1),
-            'orders_synchronized' => (string) ($this->config->getOrdersSynchronized() + $count),
-            'orders_success'      => (string) ($this->config->getOrdersSuccess() + $successCount),
-            'orders_failed'       => (string) ($this->config->getOrdersFailed() + $failedCount),
+            'orders_next_batch' => (string) ($batch + 1),
+            'orders_last_id'    => (string) $lastId,
+        ]);
+        $this->dataSyncState->increment([
+            'orders_synchronized' => $count,
+            'orders_success'      => $successCount,
+            'orders_failed'       => $failedCount,
         ]);
         $this->logger->info(sprintf(
             'Yespo CDP: dispatched order bulk batch #%d (%d orders, %d rejected).',
@@ -385,7 +420,9 @@ class OrderBulkBatchConsumer
                     'Yespo CDP: order bulk batch #%d had %d order(s) rejected: %s',
                     $batch,
                     count($failedOrders),
-                    substr((string) $this->serializer->serialize($failedOrders), 0, 1000)
+                    $this->config->isDebugEnabled()
+                        ? substr((string) $this->serializer->serialize($failedOrders), 0, 1000)
+                        : $this->failedOrdersExtractor->describeErrors($failedOrders)
                 ));
             }
 
@@ -439,7 +476,7 @@ class OrderBulkBatchConsumer
             $e->getRetryAfter()
         );
         if ($exhausted) {
-            $this->handleBatchFailure($e, $batch, $count);
+            $this->handleBatchFailure($e, $batch, $count, false);
             return;
         }
         $this->logger->info(sprintf(
@@ -453,9 +490,10 @@ class OrderBulkBatchConsumer
      * @param ApiException $e
      * @param int $batch
      * @param int $count
+     * @param bool $sendMonitoringLog
      * @return void
      */
-    private function handleBatchFailure(ApiException $e, int $batch, int $count): void
+    private function handleBatchFailure(ApiException $e, int $batch, int $count, bool $sendMonitoringLog = true): void
     {
         $this->logger->error(sprintf(
             'Yespo CDP: order bulk batch #%d failed: %s',
@@ -475,11 +513,78 @@ class OrderBulkBatchConsumer
             'orders_error_type' => $errorType,
         ]);
 
-        $this->monitoringLogger->logError(
-            EventCode::SEND_ORDERS_BULK_FAILED,
-            $e->getMessage(),
-            $this->monitoringLogger->buildData(['batch' => $batch, 'count' => $count])
-        );
+        if ($sendMonitoringLog) {
+            $this->monitoringLogger->logError(
+                EventCode::SEND_ORDERS_BULK_FAILED,
+                $e->getMessage(),
+                $this->monitoringLogger->buildData(['batch' => $batch, 'count' => $count])
+            );
+        }
+    }
+
+    /**
+     * @param int $batch
+     * @param int|null $runId
+     * @param int|null $retryId
+     * @return void
+     */
+    private function deferWhilePaused(int $batch, ?int $runId, ?int $retryId): void
+    {
+        if ($retryId === null) {
+            $payload = ['batch' => $batch];
+            if ($runId !== null) {
+                $payload['run_id'] = $runId;
+            }
+            $this->retryQueue->createDeferred(self::TOPIC, $payload);
+        }
+        $this->logger->info(sprintf(
+            'Yespo CDP: order bulk batch #%d deferred - data transfer is paused.',
+            $batch
+        ));
+    }
+
+    /**
+     * @param int $batch
+     * @param int|null $runId
+     * @return bool
+     */
+    private function isRunGone(int $batch, ?int $runId): bool
+    {
+        if ($this->config->isConnectedRaw()
+            && ($runId === null || $runId === $this->config->getDataSyncRunId())
+        ) {
+            return false;
+        }
+
+        $this->logger->info(sprintf(
+            'Yespo CDP: order bulk batch #%d was sent, but the run it belongs to is over - progress not recorded.',
+            $batch
+        ));
+
+        return true;
+    }
+
+    /**
+     * @param int $batch
+     * @param int|null $retryId
+     * @return bool
+     */
+    private function isAlreadyDispatched(int $batch, ?int $retryId): bool
+    {
+        if ($batch >= $this->config->getOrdersNextBatch()) {
+            return false;
+        }
+
+        $this->logger->info(sprintf(
+            'Yespo CDP: skipping order bulk batch #%d -- it was already dispatched (next batch #%d).',
+            $batch,
+            $this->config->getOrdersNextBatch()
+        ));
+        if ($retryId !== null) {
+            $this->retryQueue->delete($retryId);
+        }
+
+        return true;
     }
 
     /**

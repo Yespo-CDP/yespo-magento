@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -31,6 +32,7 @@ class OrderPlacementSyncTest extends AbstractYespoIntegrationTestCase
         $this->setConfig('yespo_cdp/integration/enabled', '1');
         $this->setConfig('yespo_cdp/integration/connected_website_id', '1');
         $this->setConfig('yespo_cdp_contacts/sync/data_sync_enabled', '1');
+        $this->setConfig('yespo_cdp_contacts/sync/data_sync_ever_started', '1');
         $this->setRawConfig('yespo_cdp/integration/enabled', '1');
         $this->setRawConfig('yespo_cdp_contacts/sync/data_sync_enabled', '1');
         $this->setConfig('yespo_cdp_web/events/enabled', '0');

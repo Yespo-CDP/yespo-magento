@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -38,16 +39,32 @@ class TrackingPriceFormatter
     public function format(float $basePrice, ?int $storeId = null): string
     {
         /** @var Store $store */
-        $store       = $this->storeManager->getStore($storeId);
-        $defaultCode = (string) $store->getDefaultCurrencyCode();
+        $store        = $this->storeManager->getStore($storeId);
+        $currencyCode = $this->displayCurrencyCode($store);
         $price = number_format(
-            (float) $this->priceCurrency->convert($basePrice, $storeId, $defaultCode),
+            (float) $this->priceCurrency->convert($basePrice, $storeId, $currencyCode),
             2,
             '.',
             ''
         );
-        $code  = (string) $this->priceCurrency->getCurrency($storeId, $defaultCode)->getData('currency_code');
+        $code  = (string) $this->priceCurrency->getCurrency($storeId, $currencyCode)->getData('currency_code');
 
         return $code !== '' ? $price . ' ' . $code : $price;
+    }
+
+    /**
+     * @param Store $store
+     * @return string
+     */
+    private function displayCurrencyCode(Store $store): string
+    {
+        $defaultCode = (string) $store->getDefaultCurrencyCode();
+        try {
+            $rate = $store->getBaseCurrency()->getRate($defaultCode);
+        } catch (\Throwable) {
+            $rate = false;
+        }
+
+        return $rate ? $defaultCode : (string) $store->getBaseCurrencyCode();
     }
 }

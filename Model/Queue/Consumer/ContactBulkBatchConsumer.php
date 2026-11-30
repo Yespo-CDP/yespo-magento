@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -19,6 +20,7 @@ use Yespo\Cdp\Model\Contact\DataSyncState;
 use Yespo\Cdp\Model\Contact\FailedContactsExtractor;
 use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
+use Yespo\Cdp\Model\Queue\BulkPageCursor;
 use Yespo\Cdp\Model\Queue\Publisher;
 use Yespo\Cdp\Model\Queue\RetryQueue;
 use Magento\Customer\Model\Customer;
@@ -47,6 +49,7 @@ class ContactBulkBatchConsumer
      * @param MonitoringLogger $monitoringLogger
      * @param Logger $logger
      * @param FailedContactsExtractor $failedContactsExtractor
+     * @param BulkPageCursor $pageCursor
      */
     public function __construct(
         private readonly SerializerInterface $serializer,
@@ -61,7 +64,8 @@ class ContactBulkBatchConsumer
         private readonly RetryQueue $retryQueue,
         private readonly MonitoringLogger $monitoringLogger,
         private readonly Logger $logger,
-        private readonly FailedContactsExtractor $failedContactsExtractor
+        private readonly FailedContactsExtractor $failedContactsExtractor,
+        private readonly BulkPageCursor $pageCursor
     ) {
     }
 
@@ -71,12 +75,15 @@ class ContactBulkBatchConsumer
      */
     public function processBatch(string $message): void
     {
+        $payload = $this->decode($message);
         if (!$this->config->isDataSyncEnabledRaw()) {
+            if (isset($payload['_retry_id'])) {
+                $this->retryQueue->delete((int) $payload['_retry_id']);
+            }
             $this->logger->info('Yespo CDP: skipping contact bulk batch -- data sync is disabled.');
             return;
         }
 
-        $payload = $this->decode($message);
         $batch   = (int) ($payload['batch'] ?? 0);
         if ($batch <= 0) {
             $this->logger->warning(sprintf(
@@ -101,9 +108,21 @@ class ContactBulkBatchConsumer
             return;
         }
 
+        if ($this->isAlreadyDispatched($batch, $retryId)) {
+            return;
+        }
+
+        if ($this->config->isPausedRaw()) {
+            $this->deferWhilePaused($batch, $runId, $retryId);
+            return;
+        }
+
         try {
             $this->processBatchInternal($batch, $runId, $retryId);
         } catch (\Throwable $e) {
+            if ($retryId !== null) {
+                $this->retryQueue->delete($retryId);
+            }
             $described = ThrowableFormatter::describe($e);
             $this->logger->error(sprintf('Yespo CDP: contact bulk batch #%d failed: %s', $batch, $described));
             $this->dataSyncState->save([
@@ -113,7 +132,7 @@ class ContactBulkBatchConsumer
             ]);
             $this->monitoringLogger->logError(
                 EventCode::SEND_CONTACTS_BULK_FAILED,
-                $described,
+                ThrowableFormatter::describeForRemote($e),
                 $this->monitoringLogger->buildData(['batch' => $batch])
             );
         }
@@ -156,7 +175,12 @@ class ContactBulkBatchConsumer
             return;
         }
 
-        $this->recordDispatched($batch, count($contacts), $result['sessionId'], $result['failedCount']);
+        if ($this->isRunGone($batch, $runId)) {
+            return;
+        }
+
+        $lastId = (int) $pageCustomers[array_key_last($pageCustomers)]->getId();
+        $this->recordDispatched($batch, count($contacts), $result['sessionId'], $result['failedCount'], $lastId);
         $this->queueNextBatch($batch, $runId);
     }
 
@@ -174,23 +198,19 @@ class ContactBulkBatchConsumer
             $this->customerMapper->getAttributeCodesToSelect($websiteId),
             ['default_billing', 'default_shipping']
         ));
-        $collection->addFieldToFilter('website_id', $websiteId);
-
-        $batchSize = $this->config->getContactsRunBatchSize();
-        $offset    = ($batch - 1) * $batchSize;
-        if ($offset >= (int) $collection->getSize()) {
-            $this->markAllBatchesDispatched($retryId, sprintf(
-                'Yespo CDP: all contact bulk batches dispatched (last checked at batch #%d, offset %d >= %d).',
-                $batch,
-                $offset,
-                $collection->getSize()
-            ));
-            return null;
+        $customerWebsiteId = $this->config->areCustomersSharedAcrossWebsites() ? null : $websiteId;
+        if ($customerWebsiteId !== null) {
+            $collection->addFieldToFilter('website_id', $customerWebsiteId);
         }
 
+        $batchSize = $this->config->getContactsRunBatchSize();
+        $collection->addFieldToFilter(
+            'entity_id',
+            ['gt' => $this->pageCursor->contactsAfterId($batch, $customerWebsiteId, $batchSize)]
+        );
         $collection->setOrder('entity_id', 'ASC');
         $collection->setPageSize($batchSize);
-        $collection->setCurPage($batch);
+        $collection->setCurPage(1);
 
         /** @var list<Customer> $pageCustomers */
         $pageCustomers = [];
@@ -232,22 +252,23 @@ class ContactBulkBatchConsumer
      * @param int $count
      * @param string|null $sessionId
      * @param int $failedCount
+     * @param int $lastId
      * @return void
      */
-    private function recordDispatched(int $batch, int $count, ?string $sessionId, int $failedCount): void
+    private function recordDispatched(int $batch, int $count, ?string $sessionId, int $failedCount, int $lastId): void
     {
         if ($sessionId !== null) {
             $this->bulkSessionTracker->create($batch, $sessionId, $count - $failedCount);
         }
 
-        $progress = [
-            'contacts_next_batch'   => (string) ($batch + 1),
-            'contacts_synchronized' => (string) ($this->config->getContactsSynchronized() + $count),
-        ];
-        if ($failedCount > 0) {
-            $progress['contacts_failed'] = (string) ($this->config->getContactsFailed() + $failedCount);
-        }
-        $this->dataSyncState->saveProgress($progress);
+        $this->dataSyncState->saveProgress([
+            'contacts_next_batch' => (string) ($batch + 1),
+            'contacts_last_id'    => (string) $lastId,
+        ]);
+        $this->dataSyncState->increment([
+            'contacts_synchronized' => $count,
+            'contacts_failed'       => $failedCount,
+        ]);
         $this->logger->info(sprintf(
             'Yespo CDP: dispatched contact bulk batch #%d (%d contacts, %d rejected inline, session %s).',
             $batch,
@@ -356,7 +377,9 @@ class ContactBulkBatchConsumer
                     'Yespo CDP: contact bulk batch #%d had %d contact(s) rejected inline: %s',
                     $batch,
                     count($failedContacts),
-                    substr((string) $this->serializer->serialize($failedContacts), 0, 1000)
+                    $this->config->isDebugEnabled()
+                        ? substr((string) $this->serializer->serialize($failedContacts), 0, 1000)
+                        : $this->failedContactsExtractor->describeErrors($failedContacts)
                 ));
             }
 
@@ -413,7 +436,7 @@ class ContactBulkBatchConsumer
             $e->getRetryAfter()
         );
         if ($exhausted) {
-            $this->handleBatchFailure($e, $batch, $count);
+            $this->handleBatchFailure($e, $batch, $count, false);
             return;
         }
         $this->logger->info(sprintf(
@@ -427,9 +450,10 @@ class ContactBulkBatchConsumer
      * @param ApiException $e
      * @param int $batch
      * @param int $count
+     * @param bool $sendMonitoringLog
      * @return void
      */
-    private function handleBatchFailure(ApiException $e, int $batch, int $count): void
+    private function handleBatchFailure(ApiException $e, int $batch, int $count, bool $sendMonitoringLog = true): void
     {
         $this->logger->error(sprintf(
             'Yespo CDP: contact bulk batch #%d failed: %s',
@@ -449,11 +473,78 @@ class ContactBulkBatchConsumer
             'contacts_error_type' => $errorType,
         ]);
 
-        $this->monitoringLogger->logError(
-            EventCode::SEND_CONTACTS_BULK_FAILED,
-            $e->getMessage(),
-            $this->monitoringLogger->buildData(['batch' => $batch, 'count' => $count])
-        );
+        if ($sendMonitoringLog) {
+            $this->monitoringLogger->logError(
+                EventCode::SEND_CONTACTS_BULK_FAILED,
+                $e->getMessage(),
+                $this->monitoringLogger->buildData(['batch' => $batch, 'count' => $count])
+            );
+        }
+    }
+
+    /**
+     * @param int $batch
+     * @param int|null $runId
+     * @param int|null $retryId
+     * @return void
+     */
+    private function deferWhilePaused(int $batch, ?int $runId, ?int $retryId): void
+    {
+        if ($retryId === null) {
+            $payload = ['batch' => $batch];
+            if ($runId !== null) {
+                $payload['run_id'] = $runId;
+            }
+            $this->retryQueue->createDeferred(self::TOPIC, $payload);
+        }
+        $this->logger->info(sprintf(
+            'Yespo CDP: contact bulk batch #%d deferred - data transfer is paused.',
+            $batch
+        ));
+    }
+
+    /**
+     * @param int $batch
+     * @param int|null $runId
+     * @return bool
+     */
+    private function isRunGone(int $batch, ?int $runId): bool
+    {
+        if ($this->config->isConnectedRaw()
+            && ($runId === null || $runId === $this->config->getDataSyncRunId())
+        ) {
+            return false;
+        }
+
+        $this->logger->info(sprintf(
+            'Yespo CDP: contact bulk batch #%d was sent, but the run it belongs to is over - progress not recorded.',
+            $batch
+        ));
+
+        return true;
+    }
+
+    /**
+     * @param int $batch
+     * @param int|null $retryId
+     * @return bool
+     */
+    private function isAlreadyDispatched(int $batch, ?int $retryId): bool
+    {
+        if ($batch >= $this->config->getContactsNextBatch()) {
+            return false;
+        }
+
+        $this->logger->info(sprintf(
+            'Yespo CDP: skipping contact bulk batch #%d -- it was already dispatched (next batch #%d).',
+            $batch,
+            $this->config->getContactsNextBatch()
+        ));
+        if ($retryId !== null) {
+            $this->retryQueue->delete($retryId);
+        }
+
+        return true;
     }
 
     /**

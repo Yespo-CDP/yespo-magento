@@ -1,5 +1,6 @@
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 define([
     'jquery',
@@ -41,7 +42,7 @@ define([
     /**
      * @param {jQuery} $form
      * @param {Object} form
-     * @param {{syncPhone: boolean, callingCode: string}} settings
+     * @param {{syncPhone: boolean}} settings
      * @return {Object<string, string>}
      */
     function collect($form, form, settings) {
@@ -49,7 +50,7 @@ define([
         var email = value($form, form, 'email');
         var name  = [value($form, form, 'firstname'), value($form, form, 'lastname')]
             .filter(Boolean).join(' ');
-        var phone = settings.syncPhone ? value($form, form, 'phone') : '';
+        var phone = settings.syncPhone ? phoneNormalizer(value($form, form, 'phone')) : '';
 
         if (EMAIL_RE.test(email)) {
             data.user_email = email;
@@ -58,7 +59,7 @@ define([
             data.user_name = name;
         }
         if (phone) {
-            data.user_phone = phoneNormalizer(phone, settings.callingCode);
+            data.user_phone = phone;
         }
 
         return data;
@@ -84,7 +85,7 @@ define([
     }
 
     /**
-     * @param {{siteId: string, syncPhone: boolean, callingCode: string}} settings
+     * @param {{siteId: string, syncPhone: boolean}} settings
      * @return {void}
      */
     return function (settings) {

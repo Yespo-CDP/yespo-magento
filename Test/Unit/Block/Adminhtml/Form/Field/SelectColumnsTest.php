@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -131,19 +132,70 @@ class SelectColumnsTest extends TestCase
     /**
      * @return void
      */
-    public function testOrderStatusColumnsListMagentoAndYespoStatuses(): void
+    public function testOrderStatusColumnsAreReadOnlyForMagentoAndOfferSelectForYespo(): void
     {
-        $magentoSource = $this->createMock(MagentoOrderStatus::class);
-        $magentoSource->method('toOptionArray')->willReturn([['value' => 'processing', 'label' => 'Processing']]);
         $yespoSource = $this->createMock(YespoOrderStatus::class);
         $yespoSource->method('toOptionArray')->willReturn([['value' => 'IN_PROGRESS', 'label' => __('In progress')]]);
 
+        $magentoSource = $this->createMock(MagentoOrderStatus::class);
+        $magentoSource->method('toOptionArray')->willReturn([['value' => 'processing', 'label' => 'Processing']]);
         $magentoColumn = new MagentoOrderStatusColumn($this->makeContext(), $magentoSource);
-        $yespoColumn   = new YespoOrderStatusColumn($this->makeContext(), $yespoSource);
-        $magentoColumn->_toHtml();
+        $magentoColumn->setInputName('n');
+        $magentoColumn->setInputId('i');
+        $yespoColumn = new YespoOrderStatusColumn($this->makeContext(), $yespoSource);
+        $magentoHtml = $magentoColumn->_toHtml();
         $yespoColumn->_toHtml();
 
+        $this->assertStringContainsString('type="hidden"', $magentoHtml);
+        $this->assertStringContainsString('<select', $magentoHtml);
+        $this->assertStringContainsString('disabled="disabled"', $magentoHtml);
         $this->assertSame(['processing' => 'Processing'], $this->optionsOf($magentoColumn));
-        $this->assertSame(['IN_PROGRESS' => 'In progress'], $this->optionsOf($yespoColumn));
+        $this->assertSame(['' => 'Select status', 'IN_PROGRESS' => 'In progress'], $this->optionsOf($yespoColumn));
+    }
+
+    /**
+     * @return void
+     */
+    public function testYespoColumnShowsAnArrowAndOffersOnlyTheSourceStatuses(): void
+    {
+        $yespoSource = $this->createMock(YespoOrderStatus::class);
+        $yespoSource->method('toOptionArray')->willReturn([['value' => 'IN_PROGRESS', 'label' => __('In progress')]]);
+        $column = new YespoOrderStatusColumn($this->makeContext(), $yespoSource);
+
+        $html = $column->_toHtml();
+
+        $this->assertStringContainsString('yespo-status-arrow', $html);
+        $this->assertStringContainsString('<% if (!yespo_status) { %> yespo-status-arrow--hidden<% } %>', $html);
+        $this->assertSame(['' => 'Select status', 'IN_PROGRESS' => 'In progress'], $this->optionsOf($column));
+    }
+
+    /**
+     * An escaped placeholder is never substituted by the row template: all rows would post under one name.
+     *
+     * @return void
+     */
+    public function testRowInputNamesKeepTheTemplatePlaceholder(): void
+    {
+        $escaper = $this->createMock(Escaper::class);
+        $escaper->method('escapeHtml')->willReturnArgument(0);
+        $escaper->method('escapeHtmlAttr')->willReturn('escaped');
+        $context = $this->getMockBuilder(Context::class)->disableOriginalConstructor()->getMock();
+        $context->method('getEscaper')->willReturn($escaper);
+
+        $columns = [
+            new MagentoOrderStatusColumn($context, $this->createMock(MagentoOrderStatus::class)),
+            new YespoOrderStatusColumn($context, $this->createMock(YespoOrderStatus::class)),
+        ];
+        foreach ($columns as $column) {
+            $column->setInputName('value[<%- _id %>][status]');
+            $column->setInputId('<%- _id %>_status');
+
+            $html = $column->_toHtml();
+
+            $this->assertMatchesRegularExpression(
+                '#<input type="hidden" id="<%- _id %>_status" name="value\[<%- _id %>\]\[status\]"#',
+                $html
+            );
+        }
     }
 }

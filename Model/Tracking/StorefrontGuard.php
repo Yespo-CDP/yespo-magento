@@ -1,12 +1,14 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
 
 namespace Yespo\Cdp\Model\Tracking;
 
+use Magento\Authorization\Model\UserContextInterface;
 use Magento\Customer\Model\Session as CustomerSession;
 use Magento\Framework\App\Area;
 use Magento\Framework\App\RequestInterface;
@@ -19,20 +21,19 @@ class StorefrontGuard
 {
     private const LOGIN_AS_CUSTOMER_ROUTE = 'loginascustomer';
 
-    /**
-     * Session key of the assisting admin ID (sic: "admind")
-     */
     private const SESSION_ASSISTING_ADMIN_ID = 'logged_as_customer_admind_id';
 
     /**
      * @param State $appState
      * @param RequestInterface $request
      * @param CustomerSession $customerSession
+     * @param UserContextInterface $userContext
      */
     public function __construct(
         private readonly State $appState,
         private readonly RequestInterface $request,
-        private readonly CustomerSession $customerSession
+        private readonly CustomerSession $customerSession,
+        private readonly UserContextInterface $userContext
     ) {
     }
 
@@ -42,6 +43,55 @@ class StorefrontGuard
     public function isCustomerSession(): bool
     {
         return $this->isStorefront() && !$this->isAssistedSession();
+    }
+
+    /**
+     * @param int $customerId
+     * @return bool
+     */
+    public function isOwnStorefrontSession(int $customerId): bool
+    {
+        try {
+            return $customerId > 0
+                && $this->isCustomerSession()
+                && (int) $this->customerSession->getCustomerId() === $customerId;
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * @param int $customerId
+     * @return bool
+     */
+    public function isOwnApiRequest(int $customerId): bool
+    {
+        try {
+            $area = $this->appState->getAreaCode();
+            if ($area !== Area::AREA_WEBAPI_REST && $area !== Area::AREA_GRAPHQL) {
+                return false;
+            }
+            return $customerId > 0
+                && (int) $this->userContext->getUserType() === UserContextInterface::USER_TYPE_CUSTOMER
+                && (int) $this->userContext->getUserId() === $customerId;
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * @param int $customerId
+     * @return bool
+     */
+    public function isOwnSessionApiRequest(int $customerId): bool
+    {
+        try {
+            return $this->isOwnApiRequest($customerId)
+                && !$this->isAssistedSession()
+                && (int) $this->customerSession->getCustomerId() === $customerId;
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     /**
@@ -72,16 +122,21 @@ class StorefrontGuard
     }
 
     /**
-     * Storefront or the REST / GraphQL API of a headless one.
-     *
      * @return bool
      */
     public function isShopperChannel(): bool
     {
         try {
-            return in_array(
-                $this->appState->getAreaCode(),
-                [Area::AREA_FRONTEND, Area::AREA_WEBAPI_REST, Area::AREA_GRAPHQL],
+            $area = $this->appState->getAreaCode();
+            if ($area === Area::AREA_FRONTEND) {
+                return true;
+            }
+            if ($area !== Area::AREA_WEBAPI_REST && $area !== Area::AREA_GRAPHQL) {
+                return false;
+            }
+            return !in_array(
+                $this->userContext->getUserType(),
+                [UserContextInterface::USER_TYPE_ADMIN, UserContextInterface::USER_TYPE_INTEGRATION],
                 true
             );
         } catch (\Throwable) {

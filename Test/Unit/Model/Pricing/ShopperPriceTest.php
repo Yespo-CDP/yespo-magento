@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -58,15 +59,37 @@ class ShopperPriceTest extends TestCase
     }
 
     /**
+     * @dataProvider displayTypes
+     * @param int $type
+     * @param bool $expected
      * @return void
      */
-    public function testCartAndOrderFollowTheirOwnDisplaySettings(): void
+    #[DataProvider('displayTypes')]
+    public function testCartShowsTaxUnlessItIsExcluded(int $type, bool $expected): void
     {
-        $this->taxConfig->method('displayCartPricesInclTax')->willReturn(true);
-        $this->taxConfig->method('displaySalesPricesInclTax')->willReturn(false);
+        $this->taxConfig->method('displayCartPricesInclTax')
+            ->willReturn($type === TaxConfig::DISPLAY_TYPE_INCLUDING_TAX);
+        $this->taxConfig->method('displayCartPricesBoth')->willReturn($type === TaxConfig::DISPLAY_TYPE_BOTH);
 
-        $this->assertTrue($this->shopperPrice->cartIncludesTax(1));
+        $this->assertSame($expected, $this->shopperPrice->cartIncludesTax(1));
         $this->assertFalse($this->shopperPrice->ordersIncludeTax(1));
+    }
+
+    /**
+     * @dataProvider displayTypes
+     * @param int $type
+     * @param bool $expected
+     * @return void
+     */
+    #[DataProvider('displayTypes')]
+    public function testOrdersShowTaxUnlessItIsExcluded(int $type, bool $expected): void
+    {
+        $this->taxConfig->method('displaySalesPricesInclTax')
+            ->willReturn($type === TaxConfig::DISPLAY_TYPE_INCLUDING_TAX);
+        $this->taxConfig->method('displaySalesPricesBoth')->willReturn($type === TaxConfig::DISPLAY_TYPE_BOTH);
+
+        $this->assertSame($expected, $this->shopperPrice->ordersIncludeTax(1));
+        $this->assertFalse($this->shopperPrice->cartIncludesTax(1));
     }
 
     /**

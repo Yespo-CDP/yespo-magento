@@ -1,12 +1,15 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
 
 namespace Yespo\Cdp\Block\Frontend;
 
+use Yespo\Cdp\Logger\Logger;
+use Yespo\Cdp\Logger\ThrowableFormatter;
 use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Tracking\ProductPageDataBuilder;
 use Yespo\Cdp\Model\WebsiteScopeValidator;
@@ -40,6 +43,7 @@ class Tracking extends Template
      * @param ProductPageDataBuilder $productPageDataBuilder
      * @param JsonHexTag $jsonSerializer
      * @param HttpContext $httpContext
+     * @param Logger $yespoLogger
      * @param array<string, mixed> $data
      */
     public function __construct(
@@ -53,6 +57,7 @@ class Tracking extends Template
         private readonly ProductPageDataBuilder $productPageDataBuilder,
         private readonly JsonHexTag $jsonSerializer,
         private readonly HttpContext $httpContext,
+        private readonly Logger $yespoLogger,
         array $data = []
     ) {
         parent::__construct($context, $data);
@@ -99,13 +104,12 @@ class Tracking extends Template
     }
 
     /**
-     * @return array{syncPhone: bool, callingCode: string}
+     * @return array{syncPhone: bool}
      */
     public function getPhoneSettings(): array
     {
         return [
-            'syncPhone'   => $this->config->isSyncPhoneEnabled(),
-            'callingCode' => $this->config->getDefaultCallingCode(),
+            'syncPhone' => $this->config->isSyncPhoneEnabled(),
         ];
     }
 
@@ -193,9 +197,8 @@ class Tracking extends Template
         return (string) $this->jsonSerializer->serialize([
             '*' => [
                 $component => [
-                    'siteId'      => $this->getSiteId(),
-                    'syncPhone'   => (bool) $phone['syncPhone'],
-                    'callingCode' => (string) $phone['callingCode'],
+                    'siteId'    => $this->getSiteId(),
+                    'syncPhone' => (bool) $phone['syncPhone'],
                 ],
             ],
         ]);
@@ -234,7 +237,8 @@ class Tracking extends Template
                 return null;
             }
             return $this->productPageDataBuilder->build($product);
-        } catch (\Throwable) {
+        } catch (\Throwable $e) {
+            $this->yespoLogger->warning('Yespo CDP: ProductPage event not built: ' . ThrowableFormatter::describe($e));
             return null;
         }
     }
@@ -289,20 +293,55 @@ class Tracking extends Template
      */
     private function wrapScripts(string $html): string
     {
-        if ($html === '' || preg_match_all('#<script>(.*?)</script>#s', $html, $matches) === false) {
+        if ($html === '') {
+            return '';
+        }
+        if (!preg_match_all('#<script\b([^>]*)>(.*?)</script>#is', $html, $matches, PREG_SET_ORDER)) {
+            $this->yespoLogger->warning('Yespo CDP: the stored Yespo script has no <script> tag, nothing is rendered.');
             return '';
         }
 
         $rendered = '';
-        foreach ($matches[1] as $scriptBody) {
+        foreach ($matches as [, $attributes, $scriptBody]) {
             $rendered .= $this->secureRenderer->renderTag(
                 'script',
-                ['type' => 'text/plain', 'data-yespo-vendor-script' => '1'],
+                $this->parseAttributes($attributes) + ['type' => 'text/plain', 'data-yespo-vendor-script' => '1'],
                 $scriptBody,
                 false
             );
         }
         return $rendered;
+    }
+
+    /**
+     * @param string $attributes
+     * @return array<string, string>
+     */
+    private function parseAttributes(string $attributes): array
+    {
+        preg_match_all(
+            '/([a-zA-Z_:][\w:.-]*)(?:\s*=\s*(?:"([^"]*)"|\'([^\']*)\'|([^\s"\'>]+)))?/',
+            $attributes,
+            $matches,
+            PREG_SET_ORDER
+        );
+
+        $parsed = [];
+        foreach ($matches as $match) {
+            $name = strtolower($match[1]);
+            if ($name === 'type' || $name === 'nonce') {
+                continue;
+            }
+            $value = '';
+            foreach ([2, 3, 4] as $group) {
+                if (($match[$group] ?? '') !== '') {
+                    $value = $match[$group];
+                    break;
+                }
+            }
+            $parsed[$name] = html_entity_decode($value, ENT_QUOTES);
+        }
+        return $parsed;
     }
 
     /**

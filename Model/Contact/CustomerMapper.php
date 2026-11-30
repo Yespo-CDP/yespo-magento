@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -35,6 +36,8 @@ class CustomerMapper
      * @param DateTime $dateTime
      * @param CustomFieldRegistry $customFieldRegistry
      * @param CustomerPhoneResolver $customerPhoneResolver
+     * @param ContactNameValidator $nameValidator
+     * @param CustomerStoreResolver $customerStoreResolver
      * @param string[] $additionalContactFields
      */
     public function __construct(
@@ -47,6 +50,8 @@ class CustomerMapper
         private readonly DateTime $dateTime,
         private readonly CustomFieldRegistry $customFieldRegistry,
         private readonly CustomerPhoneResolver $customerPhoneResolver,
+        private readonly ContactNameValidator $nameValidator,
+        private readonly CustomerStoreResolver $customerStoreResolver,
         private readonly array $additionalContactFields = []
     ) {
     }
@@ -59,16 +64,16 @@ class CustomerMapper
     public function map(Customer $customer, ?Address $defaultAddress = null): array
     {
         $contact = new DataObject();
-        $storeId = (int) $customer->getStoreId();
+        $storeId = $this->customerStoreResolver->resolve($customer);
 
-        $email = (string) $customer->getData('email');
+        $email = mb_strtolower(trim((string) $customer->getData('email')));
 
         $contact->setData('externalCustomerId', (string) $customer->getId());
-        $firstName = $this->contactName((string) $customer->getData('firstname'));
+        $firstName = $this->nameValidator->sanitize((string) $customer->getData('firstname'), true);
         if ($firstName !== null) {
             $contact->setData('firstName', $firstName);
         }
-        $lastName = $this->contactName((string) $customer->getData('lastname'));
+        $lastName = $this->nameValidator->sanitize((string) $customer->getData('lastname'), false);
         if ($lastName !== null) {
             $contact->setData('lastName', $lastName);
         }
@@ -80,7 +85,7 @@ class CustomerMapper
         }
 
         if ($this->config->isSyncPhoneEnabled($storeId)) {
-            $phone = $this->resolvePhone($customer, $defaultAddress);
+            $phone = $this->resolvePhone($customer, $storeId, $defaultAddress);
             if ($phone !== '') {
                 $contact->setData('phone', $phone);
                 $channels[] = ['type' => 'sms', 'value' => $phone];
@@ -115,19 +120,6 @@ class CustomerMapper
         ]);
 
         return $contact->getData();
-    }
-
-    /**
-     * @param string $name
-     * @return string|null
-     */
-    private function contactName(string $name): ?string
-    {
-        if (preg_match('/\p{L}/u', $name) !== 1) {
-            return null;
-        }
-
-        return mb_substr($name, 0, 40, 'UTF-8');
     }
 
     /**
@@ -205,14 +197,14 @@ class CustomerMapper
 
     /**
      * @param Customer $customer
+     * @param int $storeId
      * @param Address|null $defaultAddress
      * @return string
      */
-    private function resolvePhone(Customer $customer, ?Address $defaultAddress = null): string
+    private function resolvePhone(Customer $customer, int $storeId, ?Address $defaultAddress = null): string
     {
-        $storeId = (int) $customer->getStoreId();
         $raw     = $this->customerPhoneResolver->resolveRaw($customer, $defaultAddress);
-        return $raw !== '' ? $this->phoneNormalizer->normalize($raw, $this->config->getDefaultCallingCode($storeId)) : '';
+        return $raw !== '' ? $this->phoneNormalizer->normalize($raw) : '';
     }
 
     /**
@@ -275,6 +267,15 @@ class CustomerMapper
             $optionText = $attribute->getSource()->getOptionText($value);
             if (is_string($optionText) && $optionText !== '') {
                 return $optionText;
+            }
+            if (is_array($optionText)) {
+                $labels = array_filter(
+                    array_map(static fn ($label): string => trim((string) $label), $optionText),
+                    static fn (string $label): bool => $label !== ''
+                );
+                if ($labels !== []) {
+                    return implode(', ', $labels);
+                }
             }
 
             $frontendInput = (string) $attribute->getFrontendInput();

@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -11,7 +12,10 @@ use Yespo\Cdp\Api\ApiClientInterface;
 use Yespo\Cdp\Logger\Logger;
 use Yespo\Cdp\Model\Config;
 use Magento\Framework\Serialize\SerializerInterface;
+use Magento\Framework\UrlInterface;
+use Magento\Store\Model\Store;
 use Magento\Store\Model\StoreManagerInterface;
+use Magento\Store\Model\Website;
 
 /**
  * Writes integration events and errors to the Yespo monitoring log.
@@ -46,8 +50,14 @@ class MonitoringLogger
     {
         $domain = '';
         try {
+            $websiteId = $this->config->getConnectedWebsiteId();
+            $website   = $websiteId !== null ? $this->storeManager->getWebsite($websiteId) : null;
+            $store     = $website instanceof Website ? $website->getDefaultStore() : null;
+            if (!$store instanceof Store) {
+                $store = $this->storeManager->getStore();
+            }
             // @phpstan-ignore-next-line
-            $domain = (string) parse_url((string) $this->storeManager->getStore()->getBaseUrl(), PHP_URL_HOST); // phpcs:ignore Magento2.Functions.DiscouragedFunction.Discouraged
+            $domain = (string) parse_url((string) $store->getBaseUrl(UrlInterface::URL_TYPE_WEB, true), PHP_URL_HOST); // phpcs:ignore Magento2.Functions.DiscouragedFunction.Discouraged
         } catch (\Throwable $e) {
             $this->logger->warning('Monitoring event is sent without the store domain: ' . $e->getMessage());
         }

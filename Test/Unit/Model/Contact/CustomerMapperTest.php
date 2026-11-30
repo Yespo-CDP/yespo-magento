@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -9,8 +10,10 @@ namespace Yespo\Cdp\Test\Unit\Model\Contact;
 
 use PHPUnit\Framework\Attributes\DataProvider;
 use Yespo\Cdp\Model\Config;
+use Yespo\Cdp\Model\Contact\ContactNameValidator;
 use Yespo\Cdp\Model\Contact\CustomerMapper;
 use Yespo\Cdp\Model\Contact\CustomerPhoneResolver;
+use Yespo\Cdp\Model\Contact\CustomerStoreResolver;
 use Yespo\Cdp\Model\Contact\CustomFieldRegistry;
 use Yespo\Cdp\Model\PhoneNormalizer;
 use Magento\Customer\Model\Address;
@@ -62,8 +65,23 @@ class CustomerMapperTest extends TestCase
             $this->eventManager,
             $this->dateTime,
             $this->customFieldRegistry,
-            new CustomerPhoneResolver($this->config)
+            new CustomerPhoneResolver($this->config),
+            new ContactNameValidator(),
+            $this->storeResolver()
         );
+    }
+
+    /**
+     * @return CustomerStoreResolver&MockObject
+     */
+    private function storeResolver(): CustomerStoreResolver&MockObject
+    {
+        $resolver = $this->createMock(CustomerStoreResolver::class);
+        $resolver->method('resolve')->willReturnCallback(
+            static fn (Customer $customer): int => (int) $customer->getStoreId()
+        );
+
+        return $resolver;
     }
 
     /**
@@ -75,7 +93,6 @@ class CustomerMapperTest extends TestCase
         $defaults = [
             'isSyncPhoneEnabled'     => false,
             'getPhoneAttributeCode'  => '',
-            'getDefaultCallingCode'  => '',
             'isSyncAddressEnabled'   => false,
             'getContactFieldsMapping' => [],
         ];
@@ -245,6 +262,8 @@ class CustomerMapperTest extends TestCase
             $this->dateTime,
             $this->customFieldRegistry,
             new CustomerPhoneResolver($this->config),
+            new ContactNameValidator(),
+            $this->storeResolver(),
             ['marketId', 'email']
         );
 
@@ -365,11 +384,10 @@ class CustomerMapperTest extends TestCase
         $this->configureConfig([
             'isSyncPhoneEnabled'    => true,
             'getPhoneAttributeCode' => 'mobile_phone',
-            'getDefaultCallingCode' => '380',
         ]);
         $this->configureLocale();
         $this->configureWebsite(null);
-        $this->phoneNormalizer->method('normalize')->with('0501234567', '380')->willReturn('+380501234567');
+        $this->phoneNormalizer->method('normalize')->with('0501234567')->willReturn('+380501234567');
         $customer = $this->makeCustomer(5, ['mobile_phone' => '0501234567']);
 
         $result = $this->mapper->map($customer);
@@ -383,7 +401,7 @@ class CustomerMapperTest extends TestCase
         $this->configureConfig(['isSyncPhoneEnabled' => true]);
         $this->configureLocale();
         $this->configureWebsite(null);
-        $this->phoneNormalizer->method('normalize')->with('0679998877', '')->willReturn('0679998877');
+        $this->phoneNormalizer->method('normalize')->with('0679998877')->willReturn('0679998877');
         $customer = $this->makeCustomer(5);
         $customer->method('getDefaultBillingAddress')->willReturn($this->makeAddress(['telephone' => '0679998877']));
 
@@ -417,6 +435,19 @@ class CustomerMapperTest extends TestCase
 
         $this->assertArrayNotHasKey('phone', $result);
         $this->assertSame([], $result['channels']);
+    }
+
+    public function testMapSendsTheEmailInLowerCase(): void
+    {
+        $this->configureConfig();
+        $this->configureLocale();
+        $this->configureWebsite(null);
+        $customer = $this->makeCustomer(5, ['email' => ' QA-Buyer.Upper@Example.COM ', 'website_id' => 1]);
+
+        $result = $this->mapper->map($customer);
+
+        $this->assertSame('qa-buyer.upper@example.com', $result['email']);
+        $this->assertSame([['type' => 'email', 'value' => 'qa-buyer.upper@example.com']], $result['channels']);
     }
 
     public function testMapChannelsContainsBothEmailAndSmsWhenBothAvailable(): void
@@ -788,6 +819,25 @@ class CustomerMapperTest extends TestCase
         $this->assertSame('Sports, Music', $result['fields'][0]['value']);
     }
 
+    public function testMapJoinsLabelsOfSeveralMultiselectValues(): void
+    {
+        $this->configureConfig(['getContactFieldsMapping' => ['interests' => 106]]);
+        $this->configureLocale();
+        $this->configureWebsite(null);
+
+        $source = $this->createMock(AbstractSource::class);
+        $source->method('getOptionText')->with('1,2')->willReturn(['Sports', 'Music']);
+        $attribute = $this->createMock(EavAttribute::class);
+        $attribute->method('getBackendType')->willReturn('varchar');
+        $attribute->method('getFrontendInput')->willReturn('multiselect');
+        $attribute->method('getSource')->willReturn($source);
+        $this->eavConfig->method('getAttribute')->with('customer', 'interests')->willReturn($attribute);
+
+        $result = $this->mapper->map($this->makeCustomer(5, ['interests' => '1,2']));
+
+        $this->assertSame([['id' => 106, 'value' => 'Sports, Music']], $result['fields']);
+    }
+
     public function testMapSkipsMultiselectFieldWhenOptionTextUnresolved(): void
     {
         $this->configureConfig(['getContactFieldsMapping' => ['interests' => 106]]);
@@ -795,7 +845,7 @@ class CustomerMapperTest extends TestCase
         $this->configureWebsite(null);
 
         $source = $this->createMock(AbstractSource::class);
-        $source->method('getOptionText')->willReturn('');
+        $source->method('getOptionText')->willReturn([]);
         $attribute = $this->createMock(EavAttribute::class);
         $attribute->method('getBackendType')->willReturn('varchar');
         $attribute->method('getFrontendInput')->willReturn('multiselect');

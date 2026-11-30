@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -30,6 +31,8 @@ class DefaultConnectionPlugin
      * @param DefaultValueProvider $subject
      * @param string $result
      * @return string
+     * @throws \Magento\Framework\Exception\FileSystemException
+     * @throws \Magento\Framework\Exception\RuntimeException
      */
     public function afterGetConnection(DefaultValueProvider $subject, $result): string
     {
@@ -42,8 +45,6 @@ class DefaultConnectionPlugin
     }
 
     /**
-     * Newer cores inject DeploymentConfig into the provider and read the setting themselves.
-     *
      * @param DefaultValueProvider $subject
      * @return bool
      */

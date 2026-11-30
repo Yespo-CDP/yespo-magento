@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -39,6 +40,7 @@ class DataSyncLockedField extends BaseField
         if ($this->yespoConfig->isDataSyncEnabledRaw() || $this->yespoConfig->wasDataSyncEverStartedRaw()) {
             $element->setData('disabled', true);
             $element->setData('readonly', true);
+            $element->setData('is_disable_inheritance', true);
         }
         return parent::_getElementHtml($element);
     }

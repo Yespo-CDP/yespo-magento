@@ -1,27 +1,25 @@
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 define([], function () {
     'use strict';
 
     /**
-     * Same rules as Yespo\Cdp\Model\PhoneNormalizer
+     * Keeps the digits and a leading plus, nothing else is checked or changed.
+     * Same rule as Model/PhoneNormalizer.php. '' when the value has no digits.
      *
      * @param {string} raw
-     * @param {string} callingCode
      * @return {string}
      */
-    return function normalizePhone(raw, callingCode) {
-        var stripped = String(raw || '').replace(/[\s\-().]+/g, '');
-        if (stripped === '' || stripped.startsWith('+')) {
-            return stripped;
+    return function normalizePhone(raw) {
+        var cleaned = String(raw || '').replace(/[^0-9+]+/g, '');
+        var digits  = cleaned.replace(/\+/g, '');
+
+        if (digits === '') {
+            return '';
         }
-        if (stripped.startsWith('00')) {
-            return '+' + stripped.substring(2);
-        }
-        if (callingCode) {
-            return '+' + callingCode + stripped.replace(/^0+/, '');
-        }
-        return stripped;
+
+        return (cleaned.charAt(0) === '+' ? '+' : '') + digits;
     };
 });

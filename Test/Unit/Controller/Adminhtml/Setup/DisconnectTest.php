@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -15,6 +16,7 @@ use Yespo\Cdp\Model\Setup\DisconnectService;
 use Magento\Backend\App\Action\Context;
 use Magento\Framework\Controller\Result\Json;
 use Magento\Framework\Controller\Result\JsonFactory;
+use Magento\Framework\Lock\LockManagerInterface;
 use Magento\Framework\Message\ManagerInterface;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -26,6 +28,7 @@ class DisconnectTest extends TestCase
     private Logger&MockObject $logger;
     private MonitoringLogger&MockObject $monitoringLogger;
     private ManagerInterface&MockObject $messageManager;
+    private LockManagerInterface&MockObject $lockManager;
     private Disconnect $controller;
 
     /**
@@ -42,6 +45,7 @@ class DisconnectTest extends TestCase
         $this->disconnectService = $this->createMock(DisconnectService::class);
         $this->logger            = $this->createMock(Logger::class);
         $this->monitoringLogger  = $this->createMock(MonitoringLogger::class);
+        $this->lockManager       = $this->createMock(LockManagerInterface::class);
 
         $this->monitoringLogger->method('buildData')->willReturnCallback(
             static fn (array $context = []): string => (string) json_encode($context)
@@ -52,7 +56,8 @@ class DisconnectTest extends TestCase
             $this->resultJsonFactory,
             $this->disconnectService,
             $this->logger,
-            $this->monitoringLogger
+            $this->monitoringLogger,
+            $this->lockManager
         );
     }
 
@@ -67,9 +72,34 @@ class DisconnectTest extends TestCase
         return $json;
     }
 
+    public function testExecuteRefusesWhileDataSyncIsBeingUpdated(): void
+    {
+        $json = $this->makeJson();
+        $this->lockManager->method('lock')->with('yespo_cdp_data_sync', 10)->willReturn(false);
+        $this->lockManager->expects($this->never())->method('unlock');
+        $this->disconnectService->expects($this->never())->method('reset');
+        $this->messageManager->expects($this->once())->method('addErrorMessage');
+
+        $json->expects($this->once())->method('setData')
+            ->with(['success' => false, 'error' => 'Disconnect failed. Please try again later.']);
+
+        $this->controller->execute();
+    }
+
+    public function testExecuteReleasesTheLockWhenResetThrows(): void
+    {
+        $this->makeJson();
+        $this->lockManager->method('lock')->willReturn(true);
+        $this->disconnectService->method('reset')->willThrowException(new \RuntimeException('db down'));
+        $this->lockManager->expects($this->once())->method('unlock')->with('yespo_cdp_data_sync');
+
+        $this->controller->execute();
+    }
+
     public function testExecuteReportsSuccessWhenResetLeavesNothingBehind(): void
     {
         $json = $this->makeJson();
+        $this->lockManager->method('lock')->willReturn(true);
         $this->disconnectService->method('reset')->willReturn([]);
 
         $this->monitoringLogger->expects($this->once())->method('logInfo')
@@ -85,6 +115,7 @@ class DisconnectTest extends TestCase
     public function testExecuteReportsFailureWhenResetLeavesArtifacts(): void
     {
         $json = $this->makeJson();
+        $this->lockManager->method('lock')->willReturn(true);
         $this->disconnectService->method('reset')->willReturn(['push-yespo-sw-5.js']);
 
         $this->monitoringLogger->expects($this->never())->method('logInfo');
@@ -93,6 +124,8 @@ class DisconnectTest extends TestCase
         $this->logger->expects($this->once())->method('error')
             ->with($this->stringContains('push-yespo-sw-5.js'));
         $this->messageManager->expects($this->never())->method('addWarningMessage');
+        $this->messageManager->expects($this->once())->method('addErrorMessage')
+            ->with($this->stringContains('Disconnect did not fully complete'));
 
         $json->expects($this->once())->method('setData')
             ->with($this->callback(static fn (array $d): bool => $d['success'] === false && isset($d['error'])));
@@ -103,12 +136,19 @@ class DisconnectTest extends TestCase
     public function testExecuteReportsFailureWhenResetThrows(): void
     {
         $json = $this->makeJson();
+        $this->lockManager->method('lock')->willReturn(true);
         $this->disconnectService->method('reset')
             ->willThrowException(new \RuntimeException('db locked'));
 
         $this->monitoringLogger->expects($this->never())->method('logInfo');
         $this->monitoringLogger->expects($this->once())->method('logError')
-            ->with(EventCode::DISCONNECT_FAILED, $this->stringContains('db locked'), $this->anything());
+            ->with(
+                EventCode::DISCONNECT_FAILED,
+                $this->logicalAnd($this->stringContains('db locked'), $this->logicalNot($this->stringContains(__FILE__))),
+                $this->anything()
+            );
+        $this->messageManager->expects($this->once())->method('addErrorMessage')
+            ->with('Disconnect failed. Please try again later.');
 
         $json->expects($this->once())->method('setData')
             ->with($this->callback(static fn (array $d): bool => $d['success'] === false));

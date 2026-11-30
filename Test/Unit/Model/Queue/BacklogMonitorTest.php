@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -10,14 +11,17 @@ namespace Yespo\Cdp\Test\Unit\Model\Queue;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Yespo\Cdp\Logger\Logger;
 use Yespo\Cdp\Model\Config;
+use Yespo\Cdp\Model\Config\StateWriter;
 use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
 use Yespo\Cdp\Model\Queue\BacklogMonitor;
-use Magento\Framework\App\Config\ScopeConfigInterface;
-use Magento\Framework\App\Config\Storage\WriterInterface;
+use Yespo\Cdp\Model\Queue\Topics;
 use Magento\Framework\App\ResourceConnection;
 use Magento\Framework\DB\Adapter\AdapterInterface;
 use Magento\Framework\DB\Select;
+use Magento\Framework\MessageQueue\Publisher\Config\PublisherConfigItemInterface;
+use Magento\Framework\MessageQueue\Publisher\Config\PublisherConnectionInterface;
+use Magento\Framework\MessageQueue\Publisher\ConfigInterface as PublisherConfigInterface;
 use Magento\Framework\MessageQueue\QueueInterface;
 use Magento\Framework\MessageQueue\QueueRepository;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -29,11 +33,16 @@ class BacklogMonitorTest extends TestCase
 
     private QueueRepository&MockObject $queueRepository;
     private Config&MockObject $config;
-    private WriterInterface&MockObject $configWriter;
+    private StateWriter&MockObject $stateWriter;
     private MonitoringLogger&MockObject $monitoringLogger;
     private Logger&MockObject $logger;
     private ResourceConnection&MockObject $resourceConnection;
     private BacklogMonitor $backlogMonitor;
+
+    /**
+     * @var string[]
+     */
+    private array $amqpTopics = [];
 
     /**
      * @return void
@@ -42,20 +51,32 @@ class BacklogMonitorTest extends TestCase
     {
         $this->queueRepository  = $this->createMock(QueueRepository::class);
         $this->config           = $this->createMock(Config::class);
-        $this->configWriter     = $this->createMock(WriterInterface::class);
+        $this->stateWriter     = $this->createMock(StateWriter::class);
         $this->monitoringLogger = $this->createMock(MonitoringLogger::class);
         $this->logger           = $this->createMock(Logger::class);
         $this->resourceConnection = $this->createMock(ResourceConnection::class);
 
         $this->config->method('getQueueBacklogThreshold')->willReturn(500);
 
+        $publisherConfig = $this->createMock(PublisherConfigInterface::class);
+        $publisherConfig->method('getPublisher')->willReturnCallback(
+            function (string $topic): PublisherConfigItemInterface {
+                $connection = $this->createMock(PublisherConnectionInterface::class);
+                $connection->method('getName')->willReturn(in_array($topic, $this->amqpTopics, true) ? 'amqp' : 'db');
+                $publisher = $this->createMock(PublisherConfigItemInterface::class);
+                $publisher->method('getConnection')->willReturn($connection);
+                return $publisher;
+            }
+        );
+
         $this->backlogMonitor = new BacklogMonitor(
             $this->queueRepository,
             $this->config,
-            $this->configWriter,
+            $this->stateWriter,
             $this->monitoringLogger,
             $this->logger,
-            $this->resourceConnection
+            $this->resourceConnection,
+            $publisherConfig
         );
     }
 
@@ -89,7 +110,7 @@ class BacklogMonitorTest extends TestCase
         $this->mockQueueCounts([]);
         $this->config->method('getQueueBacklogDetectedQueueRaw')->willReturn('');
 
-        $this->configWriter->expects($this->never())->method('save');
+        $this->stateWriter->expects($this->never())->method('save');
         $this->monitoringLogger->expects($this->never())->method('logError');
         $this->monitoringLogger->expects($this->never())->method('logInfo');
 
@@ -104,11 +125,9 @@ class BacklogMonitorTest extends TestCase
         $this->mockQueueCounts(['yespo.order.sync' => 600]);
         $this->config->method('getQueueBacklogDetectedQueueRaw')->willReturn('');
 
-        $this->configWriter->expects($this->once())->method('save')->with(
+        $this->stateWriter->expects($this->once())->method('save')->with(
             self::XML_PATH_DETECTED,
-            'yespo.order.sync',
-            ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
-            0
+            'yespo.order.sync'
         );
         $this->monitoringLogger->expects($this->once())->method('logError')->with(
             EventCode::QUEUE_BACKLOG_DETECTED,
@@ -127,7 +146,7 @@ class BacklogMonitorTest extends TestCase
         $this->mockQueueCounts(['yespo.order.sync' => 600]);
         $this->config->method('getQueueBacklogDetectedQueueRaw')->willReturn('yespo.order.sync');
 
-        $this->configWriter->expects($this->never())->method('save');
+        $this->stateWriter->expects($this->never())->method('save');
         $this->monitoringLogger->expects($this->never())->method('logError');
 
         $this->backlogMonitor->check();
@@ -141,16 +160,43 @@ class BacklogMonitorTest extends TestCase
         $this->mockQueueCounts([]);
         $this->config->method('getQueueBacklogDetectedQueueRaw')->willReturn('yespo.order.sync');
 
-        $this->configWriter->expects($this->once())->method('save')->with(
+        $this->stateWriter->expects($this->once())->method('save')->with(
             self::XML_PATH_DETECTED,
-            '',
-            ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
-            0
+            ''
         );
         $this->monitoringLogger->expects($this->once())->method('logInfo')->with(
             EventCode::QUEUE_BACKLOG_RESOLVED,
             $this->anything()
         );
+
+        $this->backlogMonitor->check();
+    }
+
+    /**
+     * @return void
+     */
+    public function testATopicOnAmqpIsNotCountedFromTheDatabaseQueue(): void
+    {
+        $this->amqpTopics = ['yespo.order.sync'];
+        $this->mockQueueCounts(['yespo.order.sync' => 600]);
+        $this->config->method('getQueueBacklogDetectedQueueRaw')->willReturn('');
+
+        $this->stateWriter->expects($this->never())->method('save');
+        $this->monitoringLogger->expects($this->never())->method('logError');
+
+        $this->backlogMonitor->check();
+    }
+
+    /**
+     * @return void
+     */
+    public function testABacklogNoticeIsClearedOnceEveryTopicMovedToAmqp(): void
+    {
+        $this->amqpTopics = Topics::ALL;
+        $this->queueRepository->expects($this->never())->method('get');
+        $this->config->method('getQueueBacklogDetectedQueueRaw')->willReturn('yespo.order.sync');
+
+        $this->stateWriter->expects($this->once())->method('save')->with(self::XML_PATH_DETECTED, '');
 
         $this->backlogMonitor->check();
     }
@@ -187,11 +233,9 @@ class BacklogMonitorTest extends TestCase
         $this->mockDatabaseCount(600);
         $this->config->method('getQueueBacklogDetectedQueueRaw')->willReturn('');
 
-        $this->configWriter->expects($this->once())->method('save')->with(
+        $this->stateWriter->expects($this->once())->method('save')->with(
             self::XML_PATH_DETECTED,
-            'yespo.contact.sync',
-            ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
-            0
+            'yespo.contact.sync'
         );
 
         $this->backlogMonitor->check();
@@ -205,7 +249,7 @@ class BacklogMonitorTest extends TestCase
         $this->mockDatabaseCount(3);
         $this->config->method('getQueueBacklogDetectedQueueRaw')->willReturn('');
 
-        $this->configWriter->expects($this->never())->method('save');
+        $this->stateWriter->expects($this->never())->method('save');
 
         $this->backlogMonitor->check();
     }
@@ -219,7 +263,7 @@ class BacklogMonitorTest extends TestCase
         $this->config->method('getQueueBacklogDetectedQueueRaw')->willReturn('');
         $this->logger->expects($this->exactly(7))->method('warning');
 
-        $this->configWriter->expects($this->never())->method('save');
+        $this->stateWriter->expects($this->never())->method('save');
 
         $this->backlogMonitor->check();
     }
@@ -233,7 +277,7 @@ class BacklogMonitorTest extends TestCase
         $this->config->method('getQueueBacklogDetectedQueueRaw')->willReturn('');
         $this->logger->expects($this->exactly(7))->method('warning');
 
-        $this->configWriter->expects($this->never())->method('save');
+        $this->stateWriter->expects($this->never())->method('save');
 
         $this->backlogMonitor->check();
     }
@@ -263,11 +307,9 @@ class BacklogMonitorTest extends TestCase
         $this->mockQueueCounts([$queueName => 600]);
         $this->config->method('getQueueBacklogDetectedQueueRaw')->willReturn('');
 
-        $this->configWriter->expects($this->once())->method('save')->with(
+        $this->stateWriter->expects($this->once())->method('save')->with(
             self::XML_PATH_DETECTED,
-            $queueName,
-            ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
-            0
+            $queueName
         );
 
         $this->backlogMonitor->check();

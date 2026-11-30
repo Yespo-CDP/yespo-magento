@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -49,6 +50,21 @@ class FailedContactsExtractor
             $errors[] = is_scalar($error) && (string) $error !== ''
                 ? (string) $error
                 : (string) json_encode($entry, JSON_UNESCAPED_UNICODE);
+        }
+
+        return mb_substr(implode('; ', array_unique($errors)), 0, 1000, 'UTF-8');
+    }
+
+    /**
+     * @param list<array<string, mixed>> $failedContacts
+     * @return string
+     */
+    public function describeErrors(array $failedContacts): string
+    {
+        $errors = [];
+        foreach ($failedContacts as $entry) {
+            $error    = $entry['error'] ?? null;
+            $errors[] = is_scalar($error) && (string) $error !== '' ? (string) $error : 'no error text';
         }
 
         return mb_substr(implode('; ', array_unique($errors)), 0, 1000, 'UTF-8');

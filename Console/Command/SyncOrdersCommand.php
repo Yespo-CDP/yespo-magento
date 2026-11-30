@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -50,7 +51,7 @@ class SyncOrdersCommand extends Command
                 self::OPTION_FROM_DATE,
                 null,
                 InputOption::VALUE_OPTIONAL,
-                'Only sync orders created on/after this date (Y-m-d). Default: full order history.'
+                'Only sync orders created on/after this date (Y-m-d, UTC). Default: full order history.'
             );
         parent::configure();
     }
@@ -67,6 +68,10 @@ class SyncOrdersCommand extends Command
         $batchSize       = $batchSizeOption !== null && (int) $batchSizeOption > 0 ? (int) $batchSizeOption : null;
         $fromDateOption  = $input->getOption(self::OPTION_FROM_DATE);
         $fromDate        = is_string($fromDateOption) && $fromDateOption !== '' ? $fromDateOption : null;
+        if ($fromDate !== null && !$this->isValidDate($fromDate)) {
+            $output->writeln('<error>--from-date must be a date in Y-m-d format.</error>');
+            return Cli::RETURN_FAILURE;
+        }
 
         $result = $this->orderBulkSyncService->run($batchSize, $fromDate);
 
@@ -74,8 +79,22 @@ class SyncOrdersCommand extends Command
             case 'not-connected':
                 $output->writeln('<error>Connect the integration first.</error>');
                 return Cli::RETURN_FAILURE;
+            case 'import-running':
+                $output->writeln(
+                    '<error>Data sync import is running in admin. Wait until it finishes, then run the command again.</error>'
+                );
+                return Cli::RETURN_FAILURE;
+            case 'paused':
+                $output->writeln('<error>Data transfer is paused. See the Yespo CDP settings page.</error>');
+                return Cli::RETURN_FAILURE;
+            case 'sync-disabled':
+                $output->writeln('<error>Enable Data sync in the Yespo CDP settings first.</error>');
+                return Cli::RETURN_FAILURE;
             case 'empty':
                 $output->writeln('<info>No orders to sync.</info>');
+                return Cli::RETURN_SUCCESS;
+            case 'unmapped':
+                $output->writeln('<info>No orders with a mapped status to sync.</info>');
                 return Cli::RETURN_SUCCESS;
             case 'failed':
                 $message = $result['error'] !== null ? $result['error']->getMessage() : 'The order sync could not be started.';
@@ -94,7 +113,7 @@ class SyncOrdersCommand extends Command
     private function reportStarted(OutputInterface $output, array $result): int
     {
         $output->writeln(sprintf(
-            '<info>Sync started (%d orders). Check the Order Sync stats table in admin for progress.</info>',
+            '<info>Sent %d orders to Yespo.</info>',
             $result['total']
         ));
         $errorMessage = $result['error'] !== null ? $result['error']->getMessage() : '';
@@ -114,5 +133,16 @@ class SyncOrdersCommand extends Command
             ));
         }
         return Cli::RETURN_SUCCESS;
+    }
+
+    /**
+     * @param string $value
+     * @return bool
+     */
+    private function isValidDate(string $value): bool
+    {
+        $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $value);
+
+        return $date !== false && $date->format('Y-m-d') === $value;
     }
 }

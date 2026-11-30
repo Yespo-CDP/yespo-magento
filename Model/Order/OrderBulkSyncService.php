@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -58,7 +59,8 @@ class OrderBulkSyncService
     /**
      * @param int|null $batchSizeOverride
      * @param string|null $fromDate
-     * @return array{status: 'not-connected'|'empty'|'started'|'failed', total: int, rejected?: int,
+     * @return array{status: 'not-connected'|'import-running'|'paused'|'sync-disabled'|'empty'|'unmapped'|'started'|'failed',
+     *     total: int, rejected?: int,
      *     stoppedAtPage?: int|null, error: ApiException|null}
      * @throws NoSuchEntityException
      */
@@ -67,6 +69,10 @@ class OrderBulkSyncService
         $websiteId = $this->config->getConnectedWebsiteId();
         if ($websiteId === null) {
             return ['status' => 'not-connected', 'total' => 0, 'error' => null];
+        }
+        $unavailable = $this->unavailableStatus();
+        if ($unavailable !== null) {
+            return ['status' => $unavailable, 'total' => 0, 'error' => null];
         }
 
         $storeIds = $this->resolveStoreIds($websiteId);
@@ -102,6 +108,10 @@ class OrderBulkSyncService
             }
         }
 
+        if ($syncedCount === 0 && $rejectedCount === 0 && $lastError === null) {
+            return ['status' => 'unmapped', 'total' => 0, 'error' => null];
+        }
+
         if ($syncedCount === 0) {
             return [
                 'status' => 'failed',
@@ -129,6 +139,7 @@ class OrderBulkSyncService
     {
         $collection = $this->orderCollectionFactory->create();
         $collection->addFieldToFilter('store_id', ['in' => $storeIds]);
+        $collection->setOrder('entity_id', 'ASC');
         if ($fromDate !== null && $fromDate !== '') {
             $collection->addFieldToFilter('created_at', ['gteq' => $fromDate]);
         }
@@ -143,6 +154,8 @@ class OrderBulkSyncService
      * @param \Magento\Sales\Model\ResourceModel\Order\Collection $collection
      * @param int $page
      * @return list<array<string, mixed>>
+     * @throws NoSuchEntityException
+     * @throws \Magento\Framework\Exception\LocalizedException
      */
     private function mapPage($collection, int $page): array
     {
@@ -151,9 +164,15 @@ class OrderBulkSyncService
 
         /** @var list<Order> $pageOrders */
         $pageOrders = [];
+        $skipped    = [];
         foreach ($collection as $order) {
-            $pageOrders[] = $order;
+            if ($this->orderMapper->isSyncable($order)) {
+                $pageOrders[] = $order;
+            } else {
+                $skipped[] = $order;
+            }
         }
+        $this->orderMapper->logSkipped($skipped);
         if ($pageOrders === []) {
             return [];
         }
@@ -276,5 +295,19 @@ class OrderBulkSyncService
             $this->productDataResolver->prime($productIdsByStore[$storeId] ?? [], $storeId);
             $this->downloadableLinksResolver->prime($orderIds, $storeId);
         }
+    }
+
+    /**
+     * @return 'import-running'|'paused'|'sync-disabled'|null
+     */
+    private function unavailableStatus(): ?string
+    {
+        if ($this->config->getDataSyncStateRaw() === Config::DATA_SYNC_STATE_LOADING) {
+            return 'import-running';
+        }
+        if ($this->config->isPausedRaw()) {
+            return 'paused';
+        }
+        return $this->config->isDataSyncEnabledRaw() ? null : 'sync-disabled';
     }
 }

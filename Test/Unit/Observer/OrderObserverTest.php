@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -9,8 +10,11 @@ namespace Yespo\Cdp\Test\Unit\Observer;
 
 use Yespo\Cdp\Logger\Logger;
 use Yespo\Cdp\Model\Config;
+use Yespo\Cdp\Model\Contact\PendingDeleteTracker;
+use Yespo\Cdp\Model\Contact\PendingResyncTracker;
 use Yespo\Cdp\Model\Order\PendingOrderResyncTracker;
 use Yespo\Cdp\Model\Queue\Publisher;
+use Yespo\Cdp\Model\Queue\RealtimeSyncDispatcher;
 use Yespo\Cdp\Model\WebsiteScopeValidator;
 use Yespo\Cdp\Observer\OrderObserver;
 use Magento\Framework\Event;
@@ -36,16 +40,21 @@ class OrderObserverTest extends TestCase
         (new \ReflectionProperty(OrderObserver::class, 'queued'))->setValue(null, []);
 
         $this->config                    = $this->createMock(Config::class);
+        $this->config->method('wasDataSyncEverStarted')->willReturn(true);
         $this->publisher                 = $this->createMock(Publisher::class);
         $this->websiteScopeValidator     = $this->createMock(WebsiteScopeValidator::class);
         $this->pendingOrderResyncTracker = $this->createMock(PendingOrderResyncTracker::class);
 
         $this->observer = new OrderObserver(
-            $this->config,
-            $this->publisher,
+            new RealtimeSyncDispatcher(
+                $this->config,
+                $this->publisher,
+                $this->createMock(PendingResyncTracker::class),
+                $this->createMock(PendingDeleteTracker::class),
+                $this->pendingOrderResyncTracker
+            ),
             $this->createMock(Logger::class),
-            $this->websiteScopeValidator,
-            $this->pendingOrderResyncTracker
+            $this->websiteScopeValidator
         );
     }
 
@@ -131,6 +140,22 @@ class OrderObserverTest extends TestCase
         $this->publisher->expects($this->never())->method('publish');
 
         $this->observer->execute($this->makeObserver($this->makeOrder(401)));
+    }
+
+    /**
+     * @return void
+     */
+    public function testRecordsPendingResyncWhileIntegrationIsPaused(): void
+    {
+        $this->config->method('isEnabled')->willReturn(false);
+        $this->config->method('isPaused')->willReturn(true);
+        $this->config->method('isDataSyncEnabled')->willReturn(true);
+        $this->websiteScopeValidator->method('isWebsiteAllowed')->willReturn(true);
+
+        $this->pendingOrderResyncTracker->expects($this->once())->method('record')->with(402);
+        $this->publisher->expects($this->never())->method('publish');
+
+        $this->observer->execute($this->makeObserver($this->makeOrder(402)));
     }
 
     /**

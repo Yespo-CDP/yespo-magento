@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -43,12 +44,58 @@ class SyncOrdersCommandTest extends TestCase
     /**
      * @return void
      */
+    public function testRefusesWhileTheAdminImportIsRunning(): void
+    {
+        $this->service->method('run')->willReturn(['status' => 'import-running', 'total' => 0, 'error' => null]);
+
+        $this->assertSame(Cli::RETURN_FAILURE, $this->tester->execute([]));
+        $this->assertStringContainsString('Data sync import is running in admin', $this->tester->getDisplay());
+    }
+
+    /**
+     * @return void
+     */
+    public function testRejectsAnInvalidFromDateWithoutRunningTheSync(): void
+    {
+        $this->service->expects($this->never())->method('run');
+
+        foreach (['2026-13-40', 'abc', '2026-1-5'] as $value) {
+            $this->assertSame(Cli::RETURN_FAILURE, $this->tester->execute(['--from-date' => $value]));
+            $this->assertStringContainsString('--from-date must be a date in Y-m-d format.', $this->tester->getDisplay());
+        }
+    }
+
+    /**
+     * @return void
+     */
+    public function testRefusesWhileDataSyncIsDisabled(): void
+    {
+        $this->service->method('run')->willReturn(['status' => 'sync-disabled', 'total' => 0, 'error' => null]);
+
+        $this->assertSame(Cli::RETURN_FAILURE, $this->tester->execute([]));
+        $this->assertStringContainsString('Enable Data sync', $this->tester->getDisplay());
+    }
+
+    /**
+     * @return void
+     */
     public function testReturnsSuccessWhenEmpty(): void
     {
         $this->service->method('run')->willReturn(['status' => 'empty', 'total' => 0, 'error' => null]);
 
         $this->assertSame(Cli::RETURN_SUCCESS, $this->tester->execute([]));
         $this->assertStringContainsString('No orders to sync.', $this->tester->getDisplay());
+    }
+
+    /**
+     * @return void
+     */
+    public function testOrdersWithUnmappedStatusesOnlyAreNotAFailure(): void
+    {
+        $this->service->method('run')->willReturn(['status' => 'unmapped', 'total' => 0, 'error' => null]);
+
+        $this->assertSame(Cli::RETURN_SUCCESS, $this->tester->execute([]));
+        $this->assertStringContainsString('No orders with a mapped status to sync.', $this->tester->getDisplay());
     }
 
     /**
@@ -108,7 +155,8 @@ class SyncOrdersCommandTest extends TestCase
         $this->service->method('run')->willReturn(['status' => 'started', 'total' => 42, 'error' => null]);
 
         $this->assertSame(Cli::RETURN_SUCCESS, $this->tester->execute([]));
-        $this->assertStringContainsString('Sync started (42 orders)', $this->tester->getDisplay());
+        $this->assertStringContainsString('Sent 42 orders to Yespo.', $this->tester->getDisplay());
+        $this->assertStringNotContainsString('stats table', $this->tester->getDisplay());
     }
 
     /**

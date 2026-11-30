@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -14,8 +15,8 @@ use Yespo\Cdp\Model\Api\HttpClient;
 use Yespo\Cdp\Model\Api\HttpResponse;
 use Yespo\Cdp\Model\Api\RateLimiter;
 use Yespo\Cdp\Model\Config;
-use Magento\Framework\App\Config\ScopeConfigInterface;
-use Magento\Framework\App\Config\Storage\WriterInterface;
+use Yespo\Cdp\Model\Config\StateWriter;
+use Yespo\Cdp\Model\Contact\DataSyncState;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
@@ -23,8 +24,9 @@ class HttpClientTest extends TestCase
 {
     private CurlClientInterface&MockObject $curl;
     private Config&MockObject $config;
-    private WriterInterface&MockObject $configWriter;
+    private StateWriter&MockObject $stateWriter;
     private Logger&MockObject $logger;
+    private DataSyncState&MockObject $dataSyncState;
     private HttpClient $httpClient;
 
     /**
@@ -45,8 +47,9 @@ class HttpClientTest extends TestCase
             fn (): HttpResponse => array_shift($this->queued) ?? $this->response
         );
         $this->config        = $this->createMock(Config::class);
-        $this->configWriter  = $this->createMock(WriterInterface::class);
+        $this->stateWriter  = $this->createMock(StateWriter::class);
         $this->logger        = $this->createMock(Logger::class);
+        $this->dataSyncState = $this->createMock(DataSyncState::class);
 
         $this->config->method('getBaseUrl')->willReturn('https://api.esputnik.com');
         $this->config->method('getApiKey')->willReturn('test-key');
@@ -62,9 +65,10 @@ class HttpClientTest extends TestCase
         $this->httpClient = new HttpClient(
             $this->curl,
             $this->config,
-            $this->configWriter,
+            $this->stateWriter,
             $this->logger,
-            new RateLimiter()
+            new RateLimiter(),
+            $this->dataSyncState
         );
     }
 
@@ -112,7 +116,7 @@ class HttpClientTest extends TestCase
         $this->respond(200, '', 'Operation timed out after 30000 milliseconds');
 
         $saved = [];
-        $this->configWriter->method('save')->willReturnCallback(
+        $this->stateWriter->method('save')->willReturnCallback(
             function (string $path, string $value) use (&$saved): void {
                 $saved[$path] = $value;
             }
@@ -134,7 +138,7 @@ class HttpClientTest extends TestCase
     {
         $this->respond(401, '{"error":"unauthorized"}');
 
-        $this->configWriter->expects($this->never())->method('save');
+        $this->stateWriter->expects($this->never())->method('save');
 
         try {
             $this->httpClient->postLog('https://events.yespo.io/logs/v1/plugin', ['message' => 'X']);
@@ -149,7 +153,7 @@ class HttpClientTest extends TestCase
     {
         $this->respond(0, '', 'Could not resolve host: events.yespo.io');
 
-        $this->configWriter->expects($this->never())->method('save');
+        $this->stateWriter->expects($this->never())->method('save');
 
         try {
             $this->httpClient->postLog('https://events.yespo.io/logs/v1/plugin', ['message' => 'X']);
@@ -167,12 +171,12 @@ class HttpClientTest extends TestCase
         $config->method('getHttpConnectTimeout')->willReturn(10);
         $config->method('isEnabledRaw')->willReturn(true);
         $config->method('getConnectionFailureCountRaw')->willReturn(3);
-        $httpClient = new HttpClient($this->curl, $config, $this->configWriter, $this->logger, new RateLimiter());
+        $httpClient = new HttpClient($this->curl, $config, $this->stateWriter, $this->logger, new RateLimiter(), $this->dataSyncState);
 
         $this->respond(200, '{"ok":true}');
 
-        $this->configWriter->expects($this->never())->method('save');
-        $this->configWriter->expects($this->never())->method('delete');
+        $this->stateWriter->expects($this->never())->method('save');
+        $this->stateWriter->expects($this->never())->method('delete');
 
         $httpClient->postLog('https://events.yespo.io/logs/v1/plugin', ['message' => 'X']);
 
@@ -234,11 +238,12 @@ class HttpClientTest extends TestCase
         $this->respond(401, 'Unauthorized');
 
         $saveCalls = [];
-        $this->configWriter->method('save')->willReturnCallback(
+        $this->stateWriter->method('save')->willReturnCallback(
             function (string $path, string $value) use (&$saveCalls): void {
                 $saveCalls[$path] = $value;
             }
         );
+        $this->stateWriter->expects($this->once())->method('cleanConfigCache');
 
         $this->expectException(ApiException::class);
         try {
@@ -252,13 +257,74 @@ class HttpClientTest extends TestCase
         }
     }
 
+    /**
+     * @return void
+     */
+    public function test401OutsideTheDataTransferMarksTheRunningImport(): void
+    {
+        $this->respond(401, 'Unauthorized');
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(true);
+        $this->config->method('getDataSyncStateRaw')->willReturn(Config::DATA_SYNC_STATE_LOADING);
+        $this->dataSyncState->expects($this->once())->method('markActiveRowInvalidKey');
+
+        $this->expectException(ApiException::class);
+        $this->httpClient->get('/api/v1/account/info');
+    }
+
+    /**
+     * @return void
+     */
+    public function test401LeavesTheImportStateToTheDataTransferCaller(): void
+    {
+        $this->respond(401, 'Unauthorized');
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(true);
+        $this->config->method('getDataSyncStateRaw')->willReturn(Config::DATA_SYNC_STATE_LOADING);
+        $this->dataSyncState->expects($this->never())->method('markActiveRowInvalidKey');
+
+        $this->expectException(ApiException::class);
+        $this->httpClient->post('/api/v1/contacts', []);
+    }
+
+    /**
+     * @return void
+     */
+    public function test401WithoutARunningImportLeavesDataSyncAlone(): void
+    {
+        $this->respond(401, 'Unauthorized');
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(true);
+        $this->config->method('getDataSyncStateRaw')->willReturn(Config::DATA_SYNC_STATE_SUCCESS);
+        $this->dataSyncState->expects($this->never())->method('markActiveRowInvalidKey');
+
+        $this->expectException(ApiException::class);
+        $this->httpClient->get('/api/v1/account/info');
+    }
+
+    /**
+     * @return void
+     */
+    public function test401FromAnUnauthenticatedEndpointKeepsTheIntegrationOn(): void
+    {
+        $this->respond(401, 'Unauthorized');
+
+        $this->stateWriter->expects($this->never())->method('save');
+        $this->stateWriter->expects($this->never())->method('cleanConfigCache');
+
+        try {
+            $this->httpClient->post('https://tracker.yespo.io/api/v2', ['GeneralInfo' => []], false);
+            $this->fail('Expected ApiException for the 401.');
+        } catch (ApiException $e) {
+            $this->assertSame(401, $e->getCode());
+            $this->assertFalse($e->isRetryable());
+        }
+    }
+
     public function test401IsSilentWhenIntegrationAlreadyDisabledByInvalidKey(): void
     {
         $this->respond(401, 'Unauthorized');
         $this->config->method('getDisabledReasonRaw')->willReturn(Config::DISABLED_REASON_INVALID_KEY);
 
         $this->logger->expects($this->never())->method('error');
-        $this->configWriter->expects($this->never())->method('save');
+        $this->stateWriter->expects($this->never())->method('save');
 
         $this->expectException(ApiException::class);
         try {
@@ -275,7 +341,7 @@ class HttpClientTest extends TestCase
         $this->respond(0);
 
         $saved = [];
-        $this->configWriter->method('save')->willReturnCallback(
+        $this->stateWriter->method('save')->willReturnCallback(
             function (string $path, string $value) use (&$saved): void {
                 $saved[$path] = $value;
             }
@@ -308,14 +374,15 @@ class HttpClientTest extends TestCase
         $httpClient = new HttpClient(
             $this->curl,
             $config,
-            $this->configWriter,
+            $this->stateWriter,
             $this->logger,
-            new RateLimiter()
+            new RateLimiter(),
+            $this->dataSyncState
         );
         $this->respond(0);
 
         $saved = [];
-        $this->configWriter->method('save')->willReturnCallback(
+        $this->stateWriter->method('save')->willReturnCallback(
             function (string $path, string $value) use (&$saved): void {
                 $saved[$path] = $value;
             }
@@ -344,13 +411,14 @@ class HttpClientTest extends TestCase
         $httpClient = new HttpClient(
             $this->curl,
             $this->config,
-            $this->configWriter,
+            $this->stateWriter,
             $this->logger,
-            new RateLimiter()
+            new RateLimiter(),
+            $this->dataSyncState
         );
 
         $saveCalls = [];
-        $this->configWriter->method('save')->willReturnCallback(
+        $this->stateWriter->method('save')->willReturnCallback(
             function (string $path, string $value) use (&$saveCalls): void {
                 $saveCalls[$path] = $value;
             }
@@ -385,12 +453,13 @@ class HttpClientTest extends TestCase
         $httpClient = new HttpClient(
             $this->curl,
             $config,
-            $this->configWriter,
+            $this->stateWriter,
             $this->logger,
-            new RateLimiter()
+            new RateLimiter(),
+            $this->dataSyncState
         );
 
-        $this->configWriter->expects($this->never())->method('save');
+        $this->stateWriter->expects($this->never())->method('save');
 
         $this->expectException(ApiException::class);
         $httpClient->get('/test');
@@ -409,24 +478,21 @@ class HttpClientTest extends TestCase
         $httpClient = new HttpClient(
             $this->curl,
             $config,
-            $this->configWriter,
+            $this->stateWriter,
             $this->logger,
-            new RateLimiter()
+            new RateLimiter(),
+            $this->dataSyncState
         );
 
         $this->respond(200, '{}');
 
-        $this->configWriter->expects($this->once())->method('save')->with(
+        $this->stateWriter->expects($this->once())->method('save')->with(
             'yespo_cdp_options/advanced/connection_failure_count',
-            '0',
-            ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
-            0
+            '0'
         );
 
-        $this->configWriter->expects($this->once())->method('delete')->with(
-            'yespo_cdp_options/advanced/connection_failure_since',
-            ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
-            0
+        $this->stateWriter->expects($this->once())->method('delete')->with(
+            'yespo_cdp_options/advanced/connection_failure_since'
         );
 
         $httpClient->get('/api/v1/importstatus/s-1');
@@ -436,7 +502,7 @@ class HttpClientTest extends TestCase
     {
         $this->respond(200, '{}');
 
-        $this->configWriter->expects($this->never())->method('save');
+        $this->stateWriter->expects($this->never())->method('save');
 
         $this->httpClient->get('/test');
     }
@@ -503,6 +569,43 @@ class HttpClientTest extends TestCase
         } catch (ApiException $e) {
             $this->assertTrue($e->isRetryable());
             throw $e;
+        }
+    }
+
+    /**
+     * @return array<string, array{int, bool}>
+     */
+    public static function retryClassificationProvider(): array
+    {
+        return [
+            '501 Not Implemented'          => [501, true],
+            '505 HTTP Version'             => [505, true],
+            '520 CDN unknown error'        => [520, true],
+            '524 CDN timeout'              => [524, true],
+            '429 Too Many Requests'        => [429, true],
+            '408 is a 4xx, not retried'    => [408, false],
+            '403 Forbidden'                => [403, false],
+            '422 Unprocessable'            => [422, false],
+        ];
+    }
+
+    /**
+     * @dataProvider retryClassificationProvider
+     * @param int $status
+     * @param bool $retryable
+     * @return void
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('retryClassificationProvider')]
+    public function testOnly429AndEvery5xxAreRetryable(int $status, bool $retryable): void
+    {
+        $this->respond($status, 'error');
+
+        try {
+            $this->httpClient->get('/test');
+            $this->fail('An ApiException was expected.');
+        } catch (ApiException $e) {
+            $this->assertSame($retryable, $e->isRetryable());
+            $this->assertSame($status, $e->getCode());
         }
     }
 
@@ -728,9 +831,10 @@ class HttpClientTest extends TestCase
         $httpClient = new HttpClient(
             $this->curl,
             $this->config,
-            $this->configWriter,
+            $this->stateWriter,
             $this->logger,
-            $rateLimiter
+            $rateLimiter,
+            $this->dataSyncState
         );
 
         $this->respond(200, '{}');
@@ -746,9 +850,10 @@ class HttpClientTest extends TestCase
         $httpClient = new HttpClient(
             $this->curl,
             $this->config,
-            $this->configWriter,
+            $this->stateWriter,
             $this->logger,
-            $rateLimiter
+            $rateLimiter,
+            $this->dataSyncState
         );
 
         $this->respond(200, '{}');
@@ -759,7 +864,7 @@ class HttpClientTest extends TestCase
     public function testSetupRequestsNeverCountTowardsTheConnectionFailurePause(): void
     {
         $this->respond(0, '', 'Operation timed out after 5001 milliseconds');
-        $this->configWriter->expects($this->never())->method('save');
+        $this->stateWriter->expects($this->never())->method('save');
 
         foreach ([
             ['post', '/api/v1/site/webpush/domain'],
@@ -789,13 +894,14 @@ class HttpClientTest extends TestCase
         $httpClient = new HttpClient(
             $this->curl,
             $config,
-            $this->configWriter,
+            $this->stateWriter,
             $this->logger,
-            new RateLimiter()
+            new RateLimiter(),
+            $this->dataSyncState
         );
 
         $this->respond(200, '{}');
-        $this->configWriter->expects($this->never())->method('save');
+        $this->stateWriter->expects($this->never())->method('save');
 
         $httpClient->get('/api/v1/account/info');
     }
@@ -804,7 +910,7 @@ class HttpClientTest extends TestCase
     {
         $this->respond(401, 'Unauthorized');
         $saveCalls = [];
-        $this->configWriter->method('save')->willReturnCallback(
+        $this->stateWriter->method('save')->willReturnCallback(
             function (string $path, string $value) use (&$saveCalls): void {
                 $saveCalls[$path] = $value;
             }
@@ -864,6 +970,49 @@ class HttpClientTest extends TestCase
         $this->httpClient->post('/api/v1/site/webpush/domain', ['domains' => []]);
     }
 
+    public function testBulkContactAndOrderRequestsUseTheBulkTimeout(): void
+    {
+        $this->config->method('getHttpTimeoutBulk')->willReturn(60);
+        $this->respond(200, '{"asyncSessionId":"s1"}');
+        $this->curl->expects($this->exactly(2))->method('request')->with(
+            $this->anything(),
+            $this->anything(),
+            $this->anything(),
+            ['timeout' => 60, 'connect_timeout' => 10]
+        );
+
+        $this->httpClient->post('/api/v1/contacts', ['contacts' => []]);
+        $this->httpClient->post('/api/v1/orders', ['orders' => []]);
+    }
+
+    public function testSingleContactAndImportStatusKeepTheGeneralTimeout(): void
+    {
+        $this->config->method('getHttpTimeoutBulk')->willReturn(60);
+        $this->respond(200, '{}');
+        $this->curl->expects($this->exactly(2))->method('request')->with(
+            $this->anything(),
+            $this->anything(),
+            $this->anything(),
+            ['timeout' => 30, 'connect_timeout' => 10]
+        );
+
+        $this->httpClient->post('/api/v1/contact', ['email' => 'a@example.com']);
+        $this->httpClient->get('/api/v1/importstatus/s1');
+    }
+
+    public function testBulkFallsBackToTheGeneralTimeoutWhenNoneIsSet(): void
+    {
+        $this->respond(200, '{}');
+        $this->curl->expects($this->once())->method('request')->with(
+            $this->anything(),
+            $this->anything(),
+            $this->anything(),
+            ['timeout' => 30, 'connect_timeout' => 10]
+        );
+
+        $this->httpClient->post('/api/v1/contacts', ['contacts' => []]);
+    }
+
     public function testTrackerFullUrlPathThrottlesUnderTheTrackerBucket(): void
     {
         $rateLimiter = $this->createMock(RateLimiter::class);
@@ -872,9 +1021,10 @@ class HttpClientTest extends TestCase
         $httpClient = new HttpClient(
             $this->curl,
             $this->config,
-            $this->configWriter,
+            $this->stateWriter,
             $this->logger,
-            $rateLimiter
+            $rateLimiter,
+            $this->dataSyncState
         );
 
         $this->respond(200, '{}');
@@ -897,9 +1047,10 @@ class HttpClientTest extends TestCase
         $httpClient = new HttpClient(
             $this->curl,
             $config,
-            $this->configWriter,
+            $this->stateWriter,
             $this->logger,
-            $rateLimiter
+            $rateLimiter,
+            $this->dataSyncState
         );
 
         $this->respond(200, '{}');
@@ -980,35 +1131,10 @@ class HttpClientTest extends TestCase
         $this->httpClient->get('/api/v1/account/info');
     }
 
-    /**
-     * @return void
-     */
-    public function testUnauthenticated401DisablesTheIntegrationAsAnInvalidKey(): void
-    {
-        $this->respond(401, 'Unauthorized');
-        $saveCalls = [];
-        $this->configWriter->method('save')->willReturnCallback(
-            function (string $path, string $value) use (&$saveCalls): void {
-                $saveCalls[$path] = $value;
-            }
-        );
-
-        try {
-            $this->httpClient->post('https://tracker.yespo.io/api/v2', ['event' => 'x'], false);
-            $this->fail('Expected ApiException for HTTP 401.');
-        } catch (ApiException $e) {
-            $this->assertSame(401, $e->getCode());
-            $this->assertFalse($e->isRetryable());
-            $this->assertSame('0', $saveCalls['yespo_cdp/integration/enabled']);
-            $this->assertSame(Config::DISABLED_REASON_INVALID_KEY, $saveCalls['yespo_cdp/integration/disabled_reason']);
-            $this->assertArrayNotHasKey('yespo_cdp_options/advanced/connection_failure_count', $saveCalls);
-        }
-    }
-
     public function testUnauthenticatedConnectionFailureDoesNotCountTowardsThePause(): void
     {
         $this->respond(0, '', 'Could not resolve host: tracker.yespo.io');
-        $this->configWriter->expects($this->never())->method('save');
+        $this->stateWriter->expects($this->never())->method('save');
 
         try {
             $this->httpClient->post('https://tracker.yespo.io/api/v2', ['event' => 'x'], false);
@@ -1024,13 +1150,52 @@ class HttpClientTest extends TestCase
         $config->method('getHttpTimeout')->willReturn(30);
         $config->method('getHttpConnectTimeout')->willReturn(10);
         $config->method('getConnectionFailureCountRaw')->willReturn(3);
-        $httpClient = new HttpClient($this->curl, $config, $this->configWriter, $this->logger, new RateLimiter());
+        $httpClient = new HttpClient($this->curl, $config, $this->stateWriter, $this->logger, new RateLimiter(), $this->dataSyncState);
         $this->respond(200, '{}');
 
-        $this->configWriter->expects($this->never())->method('save');
-        $this->configWriter->expects($this->never())->method('delete');
+        $this->stateWriter->expects($this->never())->method('save');
+        $this->stateWriter->expects($this->never())->method('delete');
 
         $httpClient->post('https://tracker.yespo.io/api/v2', ['event' => 'x'], false);
         $this->assertSame('200 OK', $httpClient->getLastStatusText(), 'the tracker still reports its status');
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetWithApiKeySendsTheGivenKeyNotTheStoredOne(): void
+    {
+        $headers = [];
+        $curl    = $this->createMock(CurlClientInterface::class);
+        $curl->expects($this->once())->method('request')->willReturnCallback(
+            static function (string $method, string $url, array $sent) use (&$headers): HttpResponse {
+                $headers = $sent;
+                return new HttpResponse(200, '{"orgId":7}');
+            }
+        );
+        $httpClient = new HttpClient($curl, $this->config, $this->stateWriter, $this->logger, new RateLimiter(), $this->dataSyncState);
+
+        $this->assertSame(['orgId' => 7], $httpClient->getWithApiKey('/api/v1/account/info', 'typed-key'));
+        $this->assertSame('Basic ' . base64_encode('user:typed-key'), $headers['Authorization']);
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetWithApiKey401LeavesTheIntegrationStateAlone(): void
+    {
+        $this->respond(401, 'Unauthorized');
+        $this->stateWriter->expects($this->never())->method('save');
+        $this->stateWriter->expects($this->never())->method('delete');
+        $this->stateWriter->expects($this->never())->method('cleanConfigCache');
+
+        try {
+            $this->httpClient->getWithApiKey('/api/v1/account/info', 'bad-key');
+            $this->fail('Expected ApiException for HTTP 401.');
+        } catch (ApiException $e) {
+            $this->assertSame(401, $e->getCode());
+            $this->assertFalse($e->isRetryable());
+            $this->assertStringNotContainsString('bad-key', $e->getMessage());
+        }
     }
 }

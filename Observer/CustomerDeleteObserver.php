@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -10,8 +11,7 @@ namespace Yespo\Cdp\Observer;
 use Yespo\Cdp\Logger\Logger;
 use Yespo\Cdp\Logger\ThrowableFormatter;
 use Yespo\Cdp\Model\Config;
-use Yespo\Cdp\Model\Contact\PendingDeleteTracker;
-use Yespo\Cdp\Model\Queue\Publisher;
+use Yespo\Cdp\Model\Queue\RealtimeSyncDispatcher;
 use Yespo\Cdp\Model\WebsiteScopeValidator;
 use Magento\Customer\Model\Customer;
 use Magento\Framework\Event\Observer;
@@ -22,21 +22,17 @@ use Magento\Framework\Event\ObserverInterface;
  */
 class CustomerDeleteObserver implements ObserverInterface
 {
-    private const TOPIC = 'yespo.contact.delete';
-
     /**
      * @param Config $config
-     * @param Publisher $publisher
+     * @param RealtimeSyncDispatcher $syncDispatcher
      * @param Logger $logger
      * @param WebsiteScopeValidator $websiteScopeValidator
-     * @param PendingDeleteTracker $pendingDeleteTracker
      */
     public function __construct(
         private readonly Config $config,
-        private readonly Publisher $publisher,
+        private readonly RealtimeSyncDispatcher $syncDispatcher,
         private readonly Logger $logger,
-        private readonly WebsiteScopeValidator $websiteScopeValidator,
-        private readonly PendingDeleteTracker $pendingDeleteTracker
+        private readonly WebsiteScopeValidator $websiteScopeValidator
     ) {
     }
 
@@ -47,11 +43,9 @@ class CustomerDeleteObserver implements ObserverInterface
     public function execute(Observer $observer): void
     {
         try {
-            if (!$this->config->isEnabled()) {
+            if (!$this->syncDispatcher->isTracking()) {
                 return;
             }
-
-            $deleteMode = $this->config->getContactDeleteMode();
 
             $customerData = $observer->getData('customer');
             $customerId   = $customerData instanceof Customer ? (int) $customerData->getId() : 0;
@@ -60,26 +54,15 @@ class CustomerDeleteObserver implements ObserverInterface
             }
 
             $websiteId = $customerData instanceof Customer ? (int) $customerData->getWebsiteId() : 0;
-            if (!$this->websiteScopeValidator->isWebsiteAllowed($websiteId)) {
+            if (!$this->websiteScopeValidator->isCustomerWebsiteAllowed($websiteId)) {
                 return;
             }
 
-            $erase = $deleteMode === Config::CONTACT_DELETE_MODE_GDPR;
+            $erase = $this->config->getContactDeleteMode() === Config::CONTACT_DELETE_MODE_GDPR;
 
             $storeId = $customerData instanceof Customer ? (int) $customerData->getStoreId() : 0;
 
-            if (!$this->config->isDataSyncEnabled()) {
-                if (!$this->config->isOrdersImportComplete()) {
-                    $this->pendingDeleteTracker->record($customerId, $erase, $storeId);
-                }
-                return;
-            }
-
-            $this->publisher->publish(self::TOPIC, [
-                'customer_id' => $customerId,
-                'erase'       => $erase,
-                'storeId'     => $storeId,
-            ]);
+            $this->syncDispatcher->customerDelete($customerId, $erase, $storeId);
         } catch (\Throwable $e) {
             $this->logger->error('CustomerDeleteObserver: ' . ThrowableFormatter::describe($e));
         }

@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -23,10 +24,9 @@ class YespoOrderStatus implements OptionSourceInterface
     {
         return [
             ['value' => Config::ORDER_STATUS_INITIALIZED, 'label' => __('Initialized')],
-            ['value' => Config::ORDER_STATUS_IN_PROGRESS, 'label' => __('In Progress')],
+            ['value' => Config::ORDER_STATUS_IN_PROGRESS, 'label' => __('In progress')],
             ['value' => Config::ORDER_STATUS_DELIVERED, 'label' => __('Delivered')],
             ['value' => Config::ORDER_STATUS_CANCELLED, 'label' => __('Cancelled')],
-            ['value' => Config::ORDER_STATUS_ABANDONED_SHOPPING_CART, 'label' => __('Abandoned Shopping Cart')],
         ];
     }
 }

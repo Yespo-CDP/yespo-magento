@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -62,11 +63,13 @@ class OrderStatusMapperTest extends TestCase
     /**
      * @return void
      */
-    public function testResolveFallsBackToInitializedForUnknownStatus(): void
+    public function testResolveRefusesAnUnmappedStatusInsteadOfFallingBack(): void
     {
         $this->config->method('getOrderStatusMapping')->willReturn([]);
 
-        $this->assertSame(Config::ORDER_STATUS_INITIALIZED, $this->mapper->resolve('some_custom_status'));
+        $this->expectException(\LogicException::class);
+
+        $this->mapper->resolve('some_custom_status');
     }
 
     /**

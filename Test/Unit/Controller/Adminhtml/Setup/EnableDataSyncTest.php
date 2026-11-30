@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -9,8 +10,9 @@ namespace Yespo\Cdp\Test\Unit\Controller\Adminhtml\Setup;
 
 use Yespo\Cdp\Controller\Adminhtml\Setup\EnableDataSync;
 use Yespo\Cdp\Model\Config;
+use Yespo\Cdp\Model\Config\StateWriter;
+use Yespo\Cdp\Model\Contact\BulkSessionTracker;
 use Yespo\Cdp\Model\Contact\DataSyncState;
-use Yespo\Cdp\Model\Contact\PendingDeleteTracker;
 use Yespo\Cdp\Model\Contact\PendingResyncTracker;
 use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
@@ -28,6 +30,7 @@ use Magento\Sales\Model\ResourceModel\Order\Collection as OrderCollection;
 use Magento\Sales\Model\ResourceModel\Order\CollectionFactory as OrderCollectionFactory;
 use Magento\Store\Model\StoreManagerInterface;
 use Magento\Store\Model\Website;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
@@ -44,9 +47,10 @@ class EnableDataSyncTest extends TestCase
     private Publisher&MockObject $publisher;
     private MonitoringLogger&MockObject $monitoringLogger;
     private PendingResyncTracker&MockObject $pendingResyncTracker;
-    private PendingDeleteTracker&MockObject $pendingDeleteTracker;
+    private StateWriter&MockObject $stateWriter;
     private PendingOrderResyncTracker&MockObject $pendingOrderResyncTracker;
     private LockManagerInterface&MockObject $lockManager;
+    private BulkSessionTracker&MockObject $bulkSessionTracker;
     private EnableDataSync $controller;
 
     /**
@@ -58,6 +62,7 @@ class EnableDataSyncTest extends TestCase
         $this->config                    = $this->createMock(Config::class);
         $this->config->method('getContactsBulkBatchSize')->willReturn(2000);
         $this->config->method('getOrdersBulkBatchSize')->willReturn(1000);
+        $this->config->method('wasDataSyncEverStartedRaw')->willReturn(true);
         $this->dataSyncState             = $this->createMock(DataSyncState::class);
         $this->customerCollectionFactory = $this->createMock(CustomerCollectionFactory::class);
         $this->orderCollectionFactory    = $this->createMock(OrderCollectionFactory::class);
@@ -65,15 +70,15 @@ class EnableDataSyncTest extends TestCase
         $this->publisher                 = $this->createMock(Publisher::class);
         $this->monitoringLogger          = $this->createMock(MonitoringLogger::class);
         $this->pendingResyncTracker      = $this->createMock(PendingResyncTracker::class);
-        $this->pendingDeleteTracker      = $this->createMock(PendingDeleteTracker::class);
+        $this->stateWriter               = $this->createMock(StateWriter::class);
         $this->pendingOrderResyncTracker = $this->createMock(PendingOrderResyncTracker::class);
         $this->lockManager               = $this->createMock(LockManagerInterface::class);
+        $this->bulkSessionTracker        = $this->createMock(BulkSessionTracker::class);
 
         $this->monitoringLogger->method('buildData')->willReturnCallback(
             static fn (array $context = []): string => (string) json_encode($context)
         );
         $this->pendingResyncTracker->method('getAll')->willReturn([]);
-        $this->pendingDeleteTracker->method('getAll')->willReturn([]);
         $this->pendingOrderResyncTracker->method('getAll')->willReturn([]);
         $this->lockManager->method('lock')->willReturn(true);
         $this->dataSyncState->method('startNewRun')->willReturn(self::RUN_ID);
@@ -106,9 +111,10 @@ class EnableDataSyncTest extends TestCase
             $this->publisher,
             $this->monitoringLogger,
             $this->pendingResyncTracker,
-            $this->pendingDeleteTracker,
             $this->pendingOrderResyncTracker,
-            $this->lockManager
+            $this->lockManager,
+            $this->stateWriter,
+            $this->bulkSessionTracker
         );
     }
 
@@ -172,6 +178,46 @@ class EnableDataSyncTest extends TestCase
             ->with(['success' => false, 'error' => 'Connect the integration first.']);
 
         $this->controller->execute();
+    }
+
+    /**
+     * @param string $reason
+     * @param string $text
+     * @return void
+     * @dataProvider pausedReasonProvider
+     */
+    #[DataProvider('pausedReasonProvider')]
+    public function testExecuteExplainsWhyAPausedIntegrationCannotStartDataSync(string $reason, string $text): void
+    {
+        $json = $this->makeJson();
+        $this->config->method('isConnectedRaw')->willReturn(true);
+        $this->config->method('isEnabledRaw')->willReturn(false);
+        $this->config->method('getDisabledReasonRaw')->willReturn($reason);
+        $this->dataSyncState->expects($this->never())->method('save');
+        $this->publisher->expects($this->never())->method('publish');
+
+        $json->expects($this->once())->method('setData')->with(['success' => false, 'error' => $text]);
+
+        $this->controller->execute();
+    }
+
+    /**
+     * @return array<string, array{0: string, 1: string}>
+     */
+    public static function pausedReasonProvider(): array
+    {
+        return [
+            'invalid key' => [
+                Config::DISABLED_REASON_INVALID_KEY,
+                'Invalid API key. Disable integration and try again using a valid API key with Full access '
+                . 'permissions. The configuration will restart, but any data already transferred will not be lost.',
+            ],
+            'connection failures' => [
+                Config::DISABLED_REASON_CONNECTION_FAILURE,
+                'Data transfer is paused: the Yespo API cannot be reached. It will resume automatically once the '
+                . 'connection is restored. Data already transferred will not be lost.',
+            ],
+        ];
     }
 
     public function testExecuteReturnsErrorWhenNoConnectedWebsite(): void
@@ -248,6 +294,24 @@ class EnableDataSyncTest extends TestCase
         $this->controller->execute();
     }
 
+    public function testExecuteWritesNothingWhenDisconnectFinishedWhileWaitingForTheLock(): void
+    {
+        $json = $this->makeJson();
+        $this->config->method('isConnectedRaw')->willReturnOnConsecutiveCalls(true, false, false);
+        $this->config->method('isEnabledRaw')->willReturn(true);
+        $this->config->method('getConnectedWebsiteIdRaw')->willReturn(1);
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(false);
+
+        $this->dataSyncState->expects($this->never())->method('save');
+        $this->publisher->expects($this->never())->method('publish');
+        $this->lockManager->expects($this->once())->method('unlock')->with('yespo_cdp_data_sync');
+
+        $json->expects($this->once())->method('setData')
+            ->with(['success' => false, 'error' => 'Connect the integration first.']);
+
+        $this->controller->execute();
+    }
+
     public function testExecuteResetsCountersAndStartsFromBatch1WhenPreviousImportWasComplete(): void
     {
         $this->makeJson();
@@ -273,12 +337,16 @@ class EnableDataSyncTest extends TestCase
 
         $this->pendingResyncTracker->expects($this->once())->method('clear');
         $this->pendingResyncTracker->expects($this->never())->method('getAll');
-        $this->pendingDeleteTracker->expects($this->once())->method('clear');
         $this->pendingOrderResyncTracker->expects($this->once())->method('clear');
         $this->pendingOrderResyncTracker->expects($this->never())->method('getAll');
 
-        $this->publisher->expects($this->once())->method('publish')
-            ->with('yespo.contact.bulk_batch', ['batch' => 1, 'run_id' => self::RUN_ID]);
+        $published = [];
+        $this->publisher->expects($this->exactly(2))->method('publish')->willReturnCallback(
+            function (string $topic, array $payload) use (&$published): void {
+                $published[] = [$topic, $payload];
+            }
+        );
+        $this->stateWriter->expects($this->once())->method('cleanConfigCache');
 
         $loggedInfoCodes = [];
         $this->monitoringLogger->expects($this->exactly(2))->method('logInfo')->willReturnCallback(
@@ -292,10 +360,15 @@ class EnableDataSyncTest extends TestCase
 
         $this->assertSame([EventCode::SEND_CONTACTS_BULK_STARTED, EventCode::DATA_SYNC_ENABLED], $loggedInfoCodes);
         $this->assertSame([
+            ['yespo.pending.resync', []],
+            ['yespo.contact.bulk_batch', ['batch' => 1, 'run_id' => self::RUN_ID]],
+        ], $published);
+        $this->assertSame([
             'contacts_synchronized'           => 0,
             'contacts_success'                => 0,
             'contacts_failed'                 => 0,
             'contacts_next_batch'             => 1,
+            'contacts_last_id'                => '',
             'contacts_import_complete'        => false,
             'contacts_all_batches_dispatched' => false,
             'contacts_run_batch_size'         => '',
@@ -304,10 +377,13 @@ class EnableDataSyncTest extends TestCase
             'orders_success'                   => 0,
             'orders_failed'                    => 0,
             'orders_next_batch'                => 1,
+            'orders_last_id'                   => '',
             'orders_import_complete'           => false,
             'orders_all_batches_dispatched'    => false,
             'orders_run_batch_size'            => '',
             'orders_row_state'                 => Config::DATA_SYNC_STATE_DEFAULT,
+            'contacts_error_type'              => Config::CONTACTS_ERROR_TYPE_NONE,
+            'orders_error_type'                => Config::CONTACTS_ERROR_TYPE_NONE,
         ], $saves[0]);
         $this->assertSame([
             'data_sync_enabled'      => true,
@@ -320,6 +396,51 @@ class EnableDataSyncTest extends TestCase
             'contacts_row_state'  => Config::DATA_SYNC_STATE_LOADING,
             'contacts_error_type' => Config::CONTACTS_ERROR_TYPE_NONE,
         ], $saves[1]);
+    }
+
+    /**
+     * @return void
+     */
+    public function testExecuteResetsProgressLeftByAnEarlierConnectionOnTheFirstStart(): void
+    {
+        $this->makeJson();
+        $this->config = $this->createMock(Config::class);
+        $this->config->method('getContactsBulkBatchSize')->willReturn(2000);
+        $this->config->method('getOrdersBulkBatchSize')->willReturn(1000);
+        $this->config->method('wasDataSyncEverStartedRaw')->willReturn(false);
+        $this->config->method('isConnectedRaw')->willReturn(true);
+        $this->config->method('isEnabledRaw')->willReturn(true);
+        $this->config->method('getConnectedWebsiteIdRaw')->willReturn(1);
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(false);
+        $this->config->method('isContactsImportCompleteRaw')->willReturn(false);
+        $this->config->method('getContactsNextBatch')->willReturn(1);
+        $this->customerCollectionFactory->method('create')->willReturn($this->makeCollection(50));
+        $this->dataSyncState->method('getSnapshot')->willReturn(['dataSyncEnabled' => true]);
+        $this->rebuildController();
+
+        $saves = [];
+        $this->dataSyncState->expects($this->exactly(2))->method('save')->willReturnCallback(
+            function (array $values) use (&$saves): void {
+                $saves[] = $values;
+            }
+        );
+        $this->bulkSessionTracker->expects($this->once())->method('clear');
+        $this->pendingResyncTracker->expects($this->once())->method('clear');
+        $this->pendingOrderResyncTracker->expects($this->once())->method('clear');
+
+        $published = [];
+        $this->publisher->method('publish')->willReturnCallback(
+            function (string $topic, array $payload) use (&$published): void {
+                $published[] = [$topic, $payload];
+            }
+        );
+
+        $this->controller->execute();
+
+        $this->assertSame(1, $saves[0]['contacts_next_batch']);
+        $this->assertSame('', $saves[0]['contacts_last_id']);
+        $this->assertSame(0, $saves[0]['contacts_synchronized']);
+        $this->assertSame(['yespo.contact.bulk_batch', ['batch' => 1, 'run_id' => self::RUN_ID]], $published[1]);
     }
 
     public function testExecuteResumesFromNextBatchWhenPreviousImportWasIncomplete(): void
@@ -437,8 +558,6 @@ class EnableDataSyncTest extends TestCase
         $this->pendingResyncTracker = $this->createMock(PendingResyncTracker::class);
         $this->pendingResyncTracker->expects($this->never())->method('getAll');
         $this->pendingResyncTracker->expects($this->never())->method('delete');
-        $this->pendingDeleteTracker = $this->createMock(PendingDeleteTracker::class);
-        $this->pendingDeleteTracker->expects($this->never())->method('getAll');
         $this->pendingOrderResyncTracker = $this->createMock(PendingOrderResyncTracker::class);
         $this->pendingOrderResyncTracker->expects($this->never())->method('getAll');
         $this->rebuildController();
@@ -458,7 +577,7 @@ class EnableDataSyncTest extends TestCase
     /**
      * @return void
      */
-    public function testExecuteClearsPendingQueuesAndDoesNotReplayThemWhenPreviousImportWasComplete(): void
+    public function testExecuteClearsPendingChangesButKeepsPendingDeletesWhenPreviousImportWasComplete(): void
     {
         $this->makeJson();
         $this->config->method('isConnectedRaw')->willReturn(true);
@@ -474,18 +593,24 @@ class EnableDataSyncTest extends TestCase
         $this->pendingResyncTracker = $this->createMock(PendingResyncTracker::class);
         $this->pendingResyncTracker->expects($this->once())->method('clear');
         $this->pendingResyncTracker->expects($this->never())->method('getAll');
-        $this->pendingDeleteTracker = $this->createMock(PendingDeleteTracker::class);
-        $this->pendingDeleteTracker->expects($this->once())->method('clear');
-        $this->pendingDeleteTracker->expects($this->never())->method('getAll');
         $this->pendingOrderResyncTracker = $this->createMock(PendingOrderResyncTracker::class);
         $this->pendingOrderResyncTracker->expects($this->once())->method('clear');
         $this->pendingOrderResyncTracker->expects($this->never())->method('getAll');
         $this->rebuildController();
 
-        $this->publisher->expects($this->once())->method('publish')
-            ->with('yespo.contact.bulk_batch', ['batch' => 1, 'run_id' => self::RUN_ID]);
+        $published = [];
+        $this->publisher->expects($this->exactly(2))->method('publish')->willReturnCallback(
+            function (string $topic, array $payload) use (&$published): void {
+                $published[] = [$topic, $payload];
+            }
+        );
 
         $this->controller->execute();
+
+        $this->assertSame([
+            ['yespo.pending.resync', []],
+            ['yespo.contact.bulk_batch', ['batch' => 1, 'run_id' => self::RUN_ID]],
+        ], $published);
     }
 
     /**

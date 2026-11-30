@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -79,6 +80,26 @@ class DataSyncState
     }
 
     /**
+     * @return void
+     */
+    public function markActiveRowInvalidKey(): void
+    {
+        if (!$this->config->isContactsImportCompleteRaw()) {
+            $row = 'contacts';
+        } elseif (!$this->config->isOrdersImportCompleteRaw()) {
+            $row = 'orders';
+        } else {
+            return;
+        }
+
+        $this->save([
+            $row . '_row_state'  => Config::DATA_SYNC_STATE_ERROR,
+            'data_sync_state'    => Config::DATA_SYNC_STATE_ERROR,
+            $row . '_error_type' => Config::CONTACTS_ERROR_TYPE_INVALID_KEY,
+        ]);
+    }
+
+    /**
      * @param array<string, int|string|bool> $values
      *     value
      * @return void
@@ -105,6 +126,35 @@ class DataSyncState
     public function saveProgress(array $values): void
     {
         $this->upsert($values);
+    }
+
+    /**
+     * @param array<string, int> $deltas
+     * @return void
+     */
+    public function increment(array $deltas): void
+    {
+        $rows = [];
+        foreach ($deltas as $suffix => $delta) {
+            if ($delta <= 0) {
+                continue;
+            }
+            $rows[] = [
+                'scope'    => ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
+                'scope_id' => 0,
+                'path'     => 'yespo_cdp_contacts/sync/' . $suffix,
+                'value'    => (string) $delta,
+            ];
+        }
+        if ($rows === []) {
+            return;
+        }
+
+        $this->resourceConnection->getConnection()->insertOnDuplicate(
+            $this->resourceConnection->getTableName('core_config_data'),
+            $rows,
+            ['value' => new \Zend_Db_Expr("IF(`value` REGEXP '^[0-9]+$', `value`, 0) + VALUES(`value`)")]
+        );
     }
 
     /**

@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -12,16 +13,16 @@ use Yespo\Cdp\Api\ApiClientInterface;
 use Yespo\Cdp\Exception\ApiException;
 use Yespo\Cdp\Logger\Logger;
 use Yespo\Cdp\Model\Config;
+use Yespo\Cdp\Model\Config\StateWriter;
 use Yespo\Cdp\Model\Setup\ConnectionRecoveryService;
 use Yespo\Cdp\Model\Setup\PauseCatchUp;
-use Magento\Framework\App\Config\Storage\WriterInterface;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
 class ConnectionRecoveryServiceTest extends TestCase
 {
     private ApiClientInterface&MockObject $apiClient;
-    private WriterInterface&MockObject $configWriter;
+    private StateWriter&MockObject $stateWriter;
     private PauseCatchUp&MockObject $pauseCatchUp;
     private Logger&MockObject $logger;
 
@@ -31,7 +32,7 @@ class ConnectionRecoveryServiceTest extends TestCase
     protected function setUp(): void
     {
         $this->apiClient     = $this->createMock(ApiClientInterface::class);
-        $this->configWriter  = $this->createMock(WriterInterface::class);
+        $this->stateWriter  = $this->createMock(StateWriter::class);
         $this->pauseCatchUp  = $this->createMock(PauseCatchUp::class);
         $this->logger        = $this->createMock(Logger::class);
     }
@@ -53,7 +54,7 @@ class ConnectionRecoveryServiceTest extends TestCase
         return new ConnectionRecoveryService(
             $this->apiClient,
             $config,
-            $this->configWriter,
+            $this->stateWriter,
             $this->pauseCatchUp,
             $this->logger
         );
@@ -83,7 +84,7 @@ class ConnectionRecoveryServiceTest extends TestCase
     public function testDoesNothingUnlessThePauseCameFromConnectionFailures(bool $enabled, string $reason, string $apiKey): void
     {
         $this->apiClient->expects($this->never())->method('getAccountInfo');
-        $this->configWriter->expects($this->never())->method('save');
+        $this->stateWriter->expects($this->never())->method('save');
         $this->pauseCatchUp->expects($this->never())->method('queue');
 
         $this->service($enabled, $reason, $apiKey)->recover();
@@ -95,8 +96,8 @@ class ConnectionRecoveryServiceTest extends TestCase
     public function testStaysPausedWhileYespoDoesNotAnswer(): void
     {
         $this->apiClient->method('getAccountInfo')->willThrowException(new ApiException('timeout', true, 0));
-        $this->configWriter->expects($this->never())->method('save');
-        $this->configWriter->expects($this->never())->method('delete');
+        $this->stateWriter->expects($this->never())->method('save');
+        $this->stateWriter->expects($this->never())->method('delete');
         $this->pauseCatchUp->expects($this->never())->method('queue');
 
         $this->service(false, Config::DISABLED_REASON_CONNECTION_FAILURE)->recover();
@@ -109,19 +110,20 @@ class ConnectionRecoveryServiceTest extends TestCase
     {
         $this->apiClient->expects($this->once())->method('getAccountInfo')->willReturn(['orgId' => 1]);
         $saved = [];
-        $this->configWriter->method('save')->willReturnCallback(
+        $this->stateWriter->method('save')->willReturnCallback(
             function (string $path, string $value) use (&$saved): void {
                 $saved[$path] = $value;
             }
         );
         $deleted = [];
-        $this->configWriter->method('delete')->willReturnCallback(
+        $this->stateWriter->method('delete')->willReturnCallback(
             function (string $path) use (&$deleted): void {
                 $deleted[] = $path;
             }
         );
         $this->pauseCatchUp->expects($this->once())->method('queue')->with('2026-10-05 10:00:00')
             ->willReturn(['customers' => 4, 'orders' => 1]);
+        $this->stateWriter->expects($this->once())->method('cleanConfigCache');
 
         $this->service(false, Config::DISABLED_REASON_CONNECTION_FAILURE)->recover();
 
@@ -140,7 +142,7 @@ class ConnectionRecoveryServiceTest extends TestCase
     {
         $this->apiClient->method('getAccountInfo')->willReturn([]);
         $this->pauseCatchUp->method('queue')->willThrowException(new \RuntimeException('db gone'));
-        $this->configWriter->expects($this->once())->method('save')->with('yespo_cdp/integration/enabled', '1');
+        $this->stateWriter->expects($this->once())->method('save')->with('yespo_cdp/integration/enabled', '1');
         $this->logger->expects($this->once())->method('error')->with($this->stringContains('catching up'));
 
         $this->service(false, Config::DISABLED_REASON_CONNECTION_FAILURE)->recover();

@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -35,6 +36,16 @@ class ApiClientTest extends TestCase
 
         $result = $this->apiClient->getAccountInfo();
         $this->assertSame(['name' => 'Test Org'], $result);
+    }
+
+    public function testValidateApiKeyAsksAccountInfoWithTheGivenKey(): void
+    {
+        $this->httpClient->expects($this->once())->method('getWithApiKey')
+            ->with('/api/v1/account/info', 'typed-key')
+            ->willReturn(['orgId' => 7]);
+        $this->httpClient->expects($this->never())->method('get');
+
+        $this->assertSame(['orgId' => 7], $this->apiClient->validateApiKey('typed-key'));
     }
 
     public function testRegisterSiteDomainPostsDomain(): void
@@ -239,6 +250,19 @@ class ApiClientTest extends TestCase
 
         $result = $this->apiClient->getImportSessionStatus('abc-123');
         $this->assertSame(['status' => 'FINISHED', 'totalCount' => 10], $result);
+    }
+
+    /**
+     * @return void
+     * @throws ApiException
+     */
+    public function testGetImportSessionStatusEncodesTheSessionId(): void
+    {
+        $this->httpClient->expects($this->once())->method('get')
+            ->with('/api/v1/importstatus/..%2Faccount%2Finfo%3Fx%3D1')
+            ->willReturn([]);
+
+        $this->apiClient->getImportSessionStatus('../account/info?x=1');
     }
 
     /**

@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -42,8 +43,6 @@ class Handler extends BaseHandler
     }
 
     /**
-     * Untyped parameter: Monolog 1/2 pass an array, Monolog 3 passes LogRecord.
-     *
      * @param array<string, mixed>|LogRecord $record
      * @return bool
      */

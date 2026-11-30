@@ -1,5 +1,6 @@
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 define(['jquery', 'Magento_Customer/js/customer-data', 'jquery/jquery-storageapi'], function ($, customerData) {
     'use strict';
@@ -8,8 +9,6 @@ define(['jquery', 'Magento_Customer/js/customer-data', 'jquery/jquery-storageapi
     var debugEnabled = false;
 
     /**
-     * No-op unless web tracking debug is on.
-     *
      * @return {void}
      */
     function debugLog() {
@@ -19,7 +18,6 @@ define(['jquery', 'Magento_Customer/js/customer-data', 'jquery/jquery-storageapi
     }
 
     /**
-     * GeneralInfo locator built from the yespo-identity section and the web-push contact ID.
      *
      * @param {Object} data yespo-identity section data
      * @return {{externalCustomerId: (string|undefined), user_email: (string|undefined), user_phone: (string|undefined), user_es_contact_id: (string|undefined)}}
@@ -37,33 +35,23 @@ define(['jquery', 'Magento_Customer/js/customer-data', 'jquery/jquery-storageapi
                 identity.user_es_contact_id = String(contactId);
             }
         } catch (e) {
-            // Storage can be blocked (private mode); the event goes out without the contact id
+            // storage blocked (private mode): send without the contact id
         }
         return identity;
     }
 
     /**
-     * Copies the web-push contact ID from localStorage into a cookie for the backend events.
-     *
      * @return {void}
      */
-    function syncContactIdCookie() {
+    function removeLegacyContactIdCookie() {
         try {
-            var contactId = window.localStorage.getItem('esWebPushContactId');
-            if (!contactId) {
-                return;
+            if (document.cookie.indexOf('yespo_es_contact_id=') !== -1) {
+                document.cookie = 'yespo_es_contact_id=; path=/; max-age=0; SameSite=Lax';
             }
-            document.cookie = 'yespo_es_contact_id=' + encodeURIComponent(contactId)
-                + '; path=/; max-age=31536000; SameSite=Lax'
-                + (window.location.protocol === 'https:' ? '; Secure' : '');
-        } catch (e) {
-            // Cookies can be blocked; tracking still works without the persisted id
-        }
+        } catch (e) {}
     }
 
     /**
-     * Whether the section is not loaded yet, or is expired or invalidated.
-     *
      * @param {Object} data
      * @return {boolean}
      */
@@ -79,9 +67,6 @@ define(['jquery', 'Magento_Customer/js/customer-data', 'jquery/jquery-storageapi
         return customerData.getExpiredSectionNames().includes(SECTION);
     }
 
-    /**
-     * Page events sent without a payload.
-     */
     var BARE_EVENTS = new Set(['MainPage', 'NotFound', 'StatusCartPage']);
 
     /**
@@ -114,8 +99,6 @@ define(['jquery', 'Magento_Customer/js/customer-data', 'jquery/jquery-storageapi
     }
 
     /**
-     * Events waiting for the Yespo site script to load.
-     *
      * @type {Array<{event: string, payload: (Object|null), config: Object}>}
      */
     var pending = [];
@@ -128,8 +111,6 @@ define(['jquery', 'Magento_Customer/js/customer-data', 'jquery/jquery-storageapi
     }
 
     /**
-     * The final eS('sendEvent', ...) call, exposed as `tracking.emit` for tests.
-     *
      * @param {string} event
      * @param {Object|null} payload null for a bare event
      * @param {Object} config
@@ -163,8 +144,6 @@ define(['jquery', 'Magento_Customer/js/customer-data', 'jquery/jquery-storageapi
     }
 
     /**
-     * Sends now if the Yespo site script is active, otherwise queues the event.
-     *
      * @param {string} event
      * @param {Object|null} payload null for a bare event
      * @param {Object} config
@@ -181,7 +160,7 @@ define(['jquery', 'Magento_Customer/js/customer-data', 'jquery/jquery-storageapi
     }
 
     $(document).on('yespo:vendor-script-activated', flush);
-    syncContactIdCookie();
+    removeLegacyContactIdCookie();
 
     /**
      * @param {{event: string, siteId: (string|undefined), data: (Object|undefined)}} config
@@ -204,9 +183,6 @@ define(['jquery', 'Magento_Customer/js/customer-data', 'jquery/jquery-storageapi
     var identityPromise = null;
 
     /**
-     * Resolves the visitor's identity once per page. When the yespo-identity section isn't usable
-     * yet it is reloaded first; resolves with an empty identity if that reload fails.
-     *
      * @return {jQuery.Promise}
      */
     function getIdentityPromise() {
@@ -278,11 +254,8 @@ define(['jquery', 'Magento_Customer/js/customer-data', 'jquery/jquery-storageapi
     }
 
     /**
-     * Re-sends ProductPage when the visitor completes a variant choice in the add-to-cart form.
-     *
      * @param {{data: Object}} config
-     * @return {Object|null} the variant already fully chosen when the page loads (edit from cart or
-     *     wishlist, a theme that preselects options), so the first event matches what the visitor sees
+     * @return {Object|null} variant already chosen on page load (edit from cart, preselected options)
      */
     function watchVariants(config) {
         var variants = config.data.variants || [];
@@ -324,8 +297,6 @@ define(['jquery', 'Magento_Customer/js/customer-data', 'jquery/jquery-storageapi
     }
 
     /**
-     * Sends the page's tracking event once, with the visitor's identity.
-     *
      * @param {{event: (string|undefined), data: (Object|undefined), guest: (boolean|undefined), debugEnabled: (boolean|undefined)}} config
      * @return {void}
      */

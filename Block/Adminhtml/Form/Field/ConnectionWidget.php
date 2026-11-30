@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -48,6 +49,14 @@ class ConnectionWidget extends BaseField
     }
 
     /**
+     * @return bool
+     */
+    public function canDisconnect(): bool
+    {
+        return $this->_authorization->isAllowed('Yespo_Cdp::config_disconnect');
+    }
+
+    /**
      * @return string
      */
     public function getOrganisationName(): string
@@ -61,6 +70,14 @@ class ConnectionWidget extends BaseField
     public function isIntegrationEnabled(): bool
     {
         return $this->config->isEnabledRaw();
+    }
+
+    /**
+     * @return bool
+     */
+    public function isDisconnectFailed(): bool
+    {
+        return $this->config->isDisconnectFailedRaw();
     }
 
     /**
@@ -162,6 +179,9 @@ class ConnectionWidget extends BaseField
 
         $options = [];
         foreach ($websites as $website) {
+            if ($this->websiteResolver->getDomain((int) $website->getId()) === '') {
+                continue;
+            }
             $options[] = ['value' => (string) $website->getId(), 'label' => (string) $website->getName()];
         }
 

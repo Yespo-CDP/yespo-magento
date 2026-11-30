@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -35,7 +36,7 @@ class ServiceWorkerTest extends TestCase
         $this->request       = $this->createMock(RequestInterface::class);
 
         $this->request->method('getParam')->with('website_id')->willReturn('5');
-        $this->config->method('getConnectedWebsiteId')->willReturn(5);
+        $this->config->method('getConnectedWebsiteIdRaw')->willReturn(5);
 
         $this->controller = new ServiceWorker($this->resultFactory, $this->config, $this->request);
     }
@@ -53,7 +54,7 @@ class ServiceWorkerTest extends TestCase
     {
         $raw = $this->makeRaw();
         $this->resultFactory->method('create')->with(ResultFactory::TYPE_RAW)->willReturn($raw);
-        $this->config->method('getWebPushSwContent')->willReturn('/* sw content */');
+        $this->config->method('getWebPushSwContentRaw')->willReturn('/* sw content */');
 
         $result = $this->controller->execute();
 
@@ -73,7 +74,7 @@ class ServiceWorkerTest extends TestCase
         );
 
         $this->resultFactory->method('create')->willReturn($raw);
-        $this->config->method('getWebPushSwContent')->willReturn('/* sw */');
+        $this->config->method('getWebPushSwContentRaw')->willReturn('/* sw */');
 
         $this->controller->execute();
 
@@ -81,16 +82,24 @@ class ServiceWorkerTest extends TestCase
         $this->assertContains('Cache-Control', $seenNames);
     }
 
-    public function testExecuteUsesFallbackCommentWhenContentEmpty(): void
+    public function testExecuteReturns404WhenNoContentIsStored(): void
     {
-        $raw = $this->createMock(Raw::class);
-        $raw->method('setHeader')->willReturnSelf();
-        $raw->expects($this->once())->method('setContents')
-            ->with($this->stringContains('not configured'))
-            ->willReturnSelf();
+        $raw = $this->makeRaw();
+        $raw->expects($this->once())->method('setHttpResponseCode')->with(404);
+        $raw->expects($this->once())->method('setContents')->with('');
 
         $this->resultFactory->method('create')->willReturn($raw);
-        $this->config->method('getWebPushSwContent')->willReturn('');
+        $this->config->method('getWebPushSwContentRaw')->willReturn('');
+
+        $this->controller->execute();
+    }
+
+    public function testExecuteReadsTheDatabaseNotTheConfigCache(): void
+    {
+        $this->resultFactory->method('create')->willReturn($this->makeRaw());
+        $this->config->method('getWebPushSwContentRaw')->willReturn('/* sw */');
+        $this->config->expects($this->never())->method('getConnectedWebsiteId');
+        $this->config->expects($this->never())->method('getWebPushSwContent');
 
         $this->controller->execute();
     }
@@ -104,7 +113,7 @@ class ServiceWorkerTest extends TestCase
             ->willReturnSelf();
 
         $this->resultFactory->method('create')->willReturn($raw);
-        $this->config->method('getWebPushSwContent')->willReturn('importScripts("push-worker.js");');
+        $this->config->method('getWebPushSwContentRaw')->willReturn('importScripts("push-worker.js");');
 
         $this->controller->execute();
     }
@@ -120,7 +129,7 @@ class ServiceWorkerTest extends TestCase
 
         $this->resultFactory->method('create')->willReturn($raw);
         $this->config->expects($this->never())->method('isEnabled');
-        $this->config->method('getWebPushSwContent')->willReturn('importScripts("push-worker.js");');
+        $this->config->method('getWebPushSwContentRaw')->willReturn('importScripts("push-worker.js");');
 
         $this->controller->execute();
     }
@@ -128,13 +137,13 @@ class ServiceWorkerTest extends TestCase
     public function testExecuteReturns404WhenNothingConnected(): void
     {
         $this->config = $this->createMock(Config::class);
-        $this->config->method('getConnectedWebsiteId')->willReturn(null);
+        $this->config->method('getConnectedWebsiteIdRaw')->willReturn(null);
         $controller = new ServiceWorker($this->resultFactory, $this->config, $this->request);
 
         $raw = $this->makeRaw();
         $this->resultFactory->method('create')->willReturn($raw);
         $raw->expects($this->once())->method('setHttpResponseCode')->with(404);
-        $this->config->expects($this->never())->method('getWebPushSwContent');
+        $this->config->expects($this->never())->method('getWebPushSwContentRaw');
 
         $controller->execute();
     }
@@ -148,7 +157,7 @@ class ServiceWorkerTest extends TestCase
         $raw = $this->makeRaw();
         $this->resultFactory->method('create')->willReturn($raw);
         $raw->expects($this->once())->method('setHttpResponseCode')->with(404);
-        $this->config->expects($this->never())->method('getWebPushSwContent');
+        $this->config->expects($this->never())->method('getWebPushSwContentRaw');
 
         $controller->execute();
     }

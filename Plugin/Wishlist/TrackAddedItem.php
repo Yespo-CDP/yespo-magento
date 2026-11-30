@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -60,8 +61,6 @@ class TrackAddedItem
     }
 
     /**
-     * updateItem re-adds the item: not a new product.
-     *
      * @param Wishlist $subject
      * @param callable $proceed
      * @param mixed ...$args
@@ -112,6 +111,8 @@ class TrackAddedItem
      * @param Wishlist $wishlist
      * @param WishlistItem $item
      * @return void
+     * @throws \Magento\Framework\Exception\LocalizedException
+     * @throws \Magento\Framework\Exception\NoSuchEntityException
      */
     private function track(Wishlist $wishlist, WishlistItem $item): void
     {

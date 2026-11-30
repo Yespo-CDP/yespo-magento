@@ -1,13 +1,13 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
 
 namespace Yespo\Cdp\Model;
 
-use Yespo\Cdp\Model\Config\Source\CallingCodes;
 use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Framework\App\ResourceConnection;
 use Magento\Framework\Encryption\EncryptorInterface;
@@ -24,6 +24,8 @@ class Config
 
     private const XML_PATH_ENABLED                   = 'yespo_cdp/integration/enabled';
     private const XML_PATH_CONNECTED_WEBSITE_ID      = 'yespo_cdp/integration/connected_website_id';
+    private const XML_PATH_CONNECTION_ID             = 'yespo_cdp/integration/connection_id';
+    private const XML_PATH_DISCONNECT_FAILED         = 'yespo_cdp/integration/disconnect_failed';
     private const XML_PATH_API_KEY                   = 'yespo_cdp/integration/api_key';
     private const XML_PATH_ORG_ID                    = 'yespo_cdp/integration/org_id';
     private const XML_PATH_ORGANISATION_NAME         = 'yespo_cdp/integration/organisation_name';
@@ -39,8 +41,10 @@ class Config
     private const XML_PATH_WEBPUSH_PAGE_SCRIPT       = 'yespo_cdp/integration/webpush_page_script';
     private const XML_PATH_WEBPUSH_SW_CONTENT        = 'yespo_cdp/integration/webpush_sw_content';
     private const XML_PATH_DEBUG_ENABLED             = 'yespo_cdp_options/advanced/debug_enabled';
+    private const XML_PATH_AUTO_CLEAN_CONFIG_CACHE   = 'yespo_cdp_options/advanced/auto_clean_config_cache';
     private const XML_PATH_HTTP_TIMEOUT              = 'yespo_cdp_options/advanced/http_timeout';
     private const XML_PATH_HTTP_TIMEOUT_WEB_PUSH     = 'yespo_cdp_options/advanced/http_timeout_web_push';
+    private const XML_PATH_HTTP_TIMEOUT_BULK         = 'yespo_cdp_options/advanced/http_timeout_bulk';
     private const XML_PATH_HTTP_CONNECT_TIMEOUT      = 'yespo_cdp_options/advanced/http_connect_timeout';
     private const XML_PATH_RATE_LIMIT_DEFAULT        = 'yespo_cdp_options/advanced/rate_limit_default';
     private const XML_PATH_RATE_LIMIT_EVENT_V3       = 'yespo_cdp_options/advanced/rate_limit_event_v3';
@@ -57,6 +61,8 @@ class Config
         = 'yespo_cdp_options/advanced/stuck_message_threshold_minutes';
     private const XML_PATH_AMQP_NO_CONSUMER_THRESHOLD_MINUTES
         = 'yespo_cdp_options/advanced/amqp_no_consumer_threshold_minutes';
+    private const XML_PATH_TRACKED_ORDER_RETENTION_DAYS
+        = 'yespo_cdp_options/advanced/tracked_order_retention_days';
     private const XML_PATH_PENDING_RESYNC_BATCH_SIZE
         = 'yespo_cdp_options/advanced/pending_resync_batch_size';
     private const XML_PATH_AMQP_NO_CONSUMER_SINCE_QUEUE
@@ -80,8 +86,6 @@ class Config
 
     private const XML_PATH_CONTACTS_SYNC_PHONE_ENABLED = 'yespo_cdp_contacts/sync/sync_phone_enabled';
     private const XML_PATH_CONTACTS_PHONE_ATTRIBUTE    = 'yespo_cdp_contacts/sync/phone_attribute_code';
-    private const XML_PATH_GENERAL_DEFAULT_COUNTRY = 'general/country/default';
-    private const XML_PATH_CONTACTS_DEFAULT_CALLING_CODE = 'yespo_cdp_contacts/sync/default_calling_code';
     private const XML_PATH_CONTACTS_SYNC_ADDRESS_ENABLED = 'yespo_cdp_contacts/sync/sync_address_enabled';
     private const XML_PATH_CONTACTS_SYNC_ON_UPDATE     = 'yespo_cdp_contacts/sync/sync_on_update';
     private const XML_PATH_CONTACTS_DELETE_MODE        = 'yespo_cdp_contacts/sync/contact_delete_mode';
@@ -106,6 +110,7 @@ class Config
     private const XML_PATH_CONTACTS_SUCCESS            = 'yespo_cdp_contacts/sync/contacts_success';
     private const XML_PATH_CONTACTS_FAILED             = 'yespo_cdp_contacts/sync/contacts_failed';
     private const XML_PATH_CONTACTS_NEXT_BATCH         = 'yespo_cdp_contacts/sync/contacts_next_batch';
+    private const XML_PATH_CONTACTS_LAST_ID            = 'yespo_cdp_contacts/sync/contacts_last_id';
     private const XML_PATH_CONTACTS_IMPORT_COMPLETE    = 'yespo_cdp_contacts/sync/contacts_import_complete';
     private const XML_PATH_CONTACTS_ERROR_TYPE         = 'yespo_cdp_contacts/sync/contacts_error_type';
     private const XML_PATH_CONTACTS_ALL_BATCHES_DISPATCHED = 'yespo_cdp_contacts/sync/contacts_all_batches_dispatched';
@@ -125,8 +130,12 @@ class Config
     private const XML_PATH_ORDERS_SUCCESS              = 'yespo_cdp_contacts/sync/orders_success';
     private const XML_PATH_ORDERS_FAILED               = 'yespo_cdp_contacts/sync/orders_failed';
     private const XML_PATH_ORDERS_NEXT_BATCH           = 'yespo_cdp_contacts/sync/orders_next_batch';
+    private const XML_PATH_ORDERS_LAST_ID              = 'yespo_cdp_contacts/sync/orders_last_id';
     private const XML_PATH_ORDERS_IMPORT_COMPLETE      = 'yespo_cdp_contacts/sync/orders_import_complete';
     private const XML_PATH_ORDERS_ERROR_TYPE           = 'yespo_cdp_contacts/sync/orders_error_type';
+    private const XML_PATH_CUSTOMER_ACCOUNT_SHARE      = 'customer/account_share/scope';
+
+    private const CUSTOMER_ACCOUNT_SHARE_GLOBAL = '0';
 
     /**
      * {@see self::getContactDeleteMode()} values.
@@ -164,7 +173,12 @@ class Config
     public const ORDER_STATUS_IN_PROGRESS           = 'IN_PROGRESS';
     public const ORDER_STATUS_DELIVERED             = 'DELIVERED';
     public const ORDER_STATUS_CANCELLED             = 'CANCELLED';
-    public const ORDER_STATUS_ABANDONED_SHOPPING_CART = 'ABANDONED_SHOPPING_CART';
+    private const ORDER_STATUSES                    = [
+        self::ORDER_STATUS_INITIALIZED,
+        self::ORDER_STATUS_IN_PROGRESS,
+        self::ORDER_STATUS_DELIVERED,
+        self::ORDER_STATUS_CANCELLED,
+    ];
 
     private const DEFAULT_ORDER_STATUS_MAPPING = [
         'pending'         => self::ORDER_STATUS_INITIALIZED,
@@ -206,6 +220,27 @@ class Config
                 ->where('scope = ?', ScopeConfigInterface::SCOPE_TYPE_DEFAULT)
                 ->where('scope_id = ?', 0)
         );
+    }
+
+    /**
+     * @return bool
+     */
+    public function areCustomersSharedAcrossWebsites(): bool
+    {
+        if ((string) $this->scopeConfig->getValue(self::XML_PATH_CUSTOMER_ACCOUNT_SHARE)
+            !== self::CUSTOMER_ACCOUNT_SHARE_GLOBAL
+        ) {
+            return false;
+        }
+
+        $connection = $this->resourceConnection->getConnection();
+        $websites   = (int) $connection->fetchOne(
+            $connection->select()
+                ->from($this->resourceConnection->getTableName('store_website'), ['COUNT(*)'])
+                ->where('website_id > ?', 0)
+        );
+
+        return $websites > 1;
     }
 
     /**
@@ -279,8 +314,6 @@ class Config
     }
 
     /**
-     * The enabled flag read from the database, for long-running consumers.
-     *
      * @return bool
      */
     public function isEnabledRaw(): bool
@@ -306,8 +339,22 @@ class Config
     }
 
     /**
-     * Whether an API key is stored (the admin only needs to know that, not the key)
-     *
+     * @return string
+     */
+    public function getConnectionIdRaw(): string
+    {
+        return $this->getRawSyncValue(self::XML_PATH_CONNECTION_ID);
+    }
+
+    /**
+     * @return bool
+     */
+    public function isDisconnectFailedRaw(): bool
+    {
+        return $this->getRawSyncValue(self::XML_PATH_DISCONNECT_FAILED) === '1';
+    }
+
+    /**
      * @return bool
      */
     public function isConnectedRaw(): bool
@@ -321,6 +368,14 @@ class Config
     public function getOrganisationNameRaw(): string
     {
         return $this->getRawSyncValue(self::XML_PATH_ORGANISATION_NAME);
+    }
+
+    /**
+     * @return string
+     */
+    public function getSiteIdRaw(): string
+    {
+        return $this->getRawSyncValue(self::XML_PATH_SITE_ID);
     }
 
     /**
@@ -369,6 +424,14 @@ class Config
     public function getWebPushSwContentRaw(): string
     {
         return $this->getRawSyncValue(self::XML_PATH_WEBPUSH_SW_CONTENT);
+    }
+
+    /**
+     * @return bool
+     */
+    public function isDataSyncLockedRaw(): bool
+    {
+        return $this->isDataSyncEnabledRaw() || $this->wasDataSyncEverStartedRaw();
     }
 
     /**
@@ -631,6 +694,14 @@ class Config
     }
 
     /**
+     * @return int
+     */
+    public function getHttpTimeoutBulk(): int
+    {
+        return (int) $this->scopeConfig->getValue(self::XML_PATH_HTTP_TIMEOUT_BULK);
+    }
+
+    /**
      * @param int|null $storeId
      * @return int
      */
@@ -752,6 +823,15 @@ class Config
     /**
      * @return int
      */
+    public function getTrackedOrderRetentionDays(): int
+    {
+        $value = (int) $this->scopeConfig->getValue(self::XML_PATH_TRACKED_ORDER_RETENTION_DAYS);
+        return $value > 0 ? $value : 30;
+    }
+
+    /**
+     * @return int
+     */
     public function getAmqpNoConsumerThresholdMinutes(): int
     {
         $value = (int) $this->scopeConfig->getValue(self::XML_PATH_AMQP_NO_CONSUMER_THRESHOLD_MINUTES);
@@ -833,6 +913,39 @@ class Config
     }
 
     /**
+     * @return bool
+     */
+    public function isPaused(): bool
+    {
+        return !$this->isEnabled() && $this->getDisabledReason() !== '';
+    }
+
+    /**
+     * @return bool
+     */
+    public function isPausedRaw(): bool
+    {
+        return !$this->isEnabledRaw() && $this->getDisabledReasonRaw() !== '';
+    }
+
+    /**
+     * @return bool
+     */
+    public function isPausedByConnectionFailureRaw(): bool
+    {
+        return !$this->isEnabledRaw()
+            && $this->getDisabledReasonRaw() === self::DISABLED_REASON_CONNECTION_FAILURE;
+    }
+
+    /**
+     * @return bool
+     */
+    public function isAutoCleanConfigCacheEnabledRaw(): bool
+    {
+        return $this->getRawSyncValue(self::XML_PATH_AUTO_CLEAN_CONFIG_CACHE) !== '0';
+    }
+
+    /**
      * @return int
      */
     public function getOptionsCacheLifetime(): int
@@ -842,29 +955,19 @@ class Config
     }
 
     /**
-     * @param int|null $storeId
      * @return bool
      */
-    public function isWebTrackingEnabled(?int $storeId = null): bool
+    public function isWebTrackingEnabled(): bool
     {
-        return $this->scopeConfig->isSetFlag(
-            self::XML_PATH_WEB_TRACKING_ENABLED,
-            ScopeInterface::SCOPE_STORE,
-            $storeId
-        );
+        return $this->scopeConfig->isSetFlag(self::XML_PATH_WEB_TRACKING_ENABLED);
     }
 
     /**
-     * @param int|null $storeId
      * @return bool
      */
-    public function isCustomerDataTrackingEnabled(?int $storeId = null): bool
+    public function isCustomerDataTrackingEnabled(): bool
     {
-        return $this->scopeConfig->isSetFlag(
-            self::XML_PATH_WEB_TRACKING_CUSTOMER_DATA,
-            ScopeInterface::SCOPE_STORE,
-            $storeId
-        );
+        return $this->scopeConfig->isSetFlag(self::XML_PATH_WEB_TRACKING_CUSTOMER_DATA);
     }
 
     /**
@@ -881,68 +984,43 @@ class Config
     }
 
     /**
-     * @param int|null $storeId
      * @return bool
      */
-    public function isStatusCartTrackingEnabled(?int $storeId = null): bool
+    public function isStatusCartTrackingEnabled(): bool
     {
-        return $this->scopeConfig->isSetFlag(
-            self::XML_PATH_WEB_TRACKING_STATUS_CART,
-            ScopeInterface::SCOPE_STORE,
-            $storeId
-        );
+        return $this->scopeConfig->isSetFlag(self::XML_PATH_WEB_TRACKING_STATUS_CART);
     }
 
     /**
-     * @param int|null $storeId
      * @return bool
      */
-    public function isPurchasedItemsTrackingEnabled(?int $storeId = null): bool
+    public function isPurchasedItemsTrackingEnabled(): bool
     {
-        return $this->scopeConfig->isSetFlag(
-            self::XML_PATH_WEB_TRACKING_PURCHASED_ITEMS,
-            ScopeInterface::SCOPE_STORE,
-            $storeId
-        );
+        return $this->scopeConfig->isSetFlag(self::XML_PATH_WEB_TRACKING_PURCHASED_ITEMS);
     }
 
     /**
-     * @param int|null $storeId
      * @return bool
      */
-    public function isCategoryPageTrackingEnabled(?int $storeId = null): bool
+    public function isCategoryPageTrackingEnabled(): bool
     {
-        return $this->scopeConfig->isSetFlag(
-            self::XML_PATH_WEB_TRACKING_CATEGORY_PAGE,
-            ScopeInterface::SCOPE_STORE,
-            $storeId
-        );
+        return $this->scopeConfig->isSetFlag(self::XML_PATH_WEB_TRACKING_CATEGORY_PAGE);
     }
 
     /**
-     * @param int|null $storeId
      * @return bool
      */
-    public function isSearchRequestTrackingEnabled(?int $storeId = null): bool
+    public function isSearchRequestTrackingEnabled(): bool
     {
-        return $this->scopeConfig->isSetFlag(
-            self::XML_PATH_WEB_TRACKING_SEARCH_REQUEST,
-            ScopeInterface::SCOPE_STORE,
-            $storeId
-        );
+        return $this->scopeConfig->isSetFlag(self::XML_PATH_WEB_TRACKING_SEARCH_REQUEST);
     }
 
     /**
-     * @param int|null $storeId
      * @return bool
      */
-    public function isAddToWishlistTrackingEnabled(?int $storeId = null): bool
+    public function isAddToWishlistTrackingEnabled(): bool
     {
-        return $this->scopeConfig->isSetFlag(
-            self::XML_PATH_WEB_TRACKING_ADD_TO_WISHLIST,
-            ScopeInterface::SCOPE_STORE,
-            $storeId
-        );
+        return $this->scopeConfig->isSetFlag(self::XML_PATH_WEB_TRACKING_ADD_TO_WISHLIST);
     }
 
     /**
@@ -973,30 +1051,6 @@ class Config
 
     /**
      * @param int|null $storeId
-     * @return string
-     */
-    public function getDefaultCallingCode(?int $storeId = null): string
-    {
-        $configured = (string) $this->scopeConfig->getValue(
-            self::XML_PATH_CONTACTS_DEFAULT_CALLING_CODE,
-            ScopeInterface::SCOPE_STORE,
-            $storeId
-        );
-        if ($configured !== '') {
-            return $configured;
-        }
-
-        $country = (string) $this->scopeConfig->getValue(
-            self::XML_PATH_GENERAL_DEFAULT_COUNTRY,
-            ScopeInterface::SCOPE_STORE,
-            $storeId
-        );
-
-        return CallingCodes::CALLING_CODES[$country] ?? '';
-    }
-
-    /**
-     * @param int|null $storeId
      * @return bool
      */
     public function isSyncAddressEnabled(?int $storeId = null): bool
@@ -1022,16 +1076,11 @@ class Config
     }
 
     /**
-     * @param int|null $storeId
      * @return string
      */
-    public function getContactDeleteMode(?int $storeId = null): string
+    public function getContactDeleteMode(): string
     {
-        $value = (string) $this->scopeConfig->getValue(
-            self::XML_PATH_CONTACTS_DELETE_MODE,
-            ScopeInterface::SCOPE_STORE,
-            $storeId
-        );
+        $value = (string) $this->scopeConfig->getValue(self::XML_PATH_CONTACTS_DELETE_MODE);
         return $value === self::CONTACT_DELETE_MODE_GDPR ? $value : self::CONTACT_DELETE_MODE_MANUAL;
     }
 
@@ -1331,6 +1380,14 @@ class Config
     }
 
     /**
+     * @return int
+     */
+    public function getContactsLastIdRaw(): int
+    {
+        return (int) $this->getRawSyncValue(self::XML_PATH_CONTACTS_LAST_ID);
+    }
+
+    /**
      * @return bool
      */
     public function isContactsImportComplete(): bool
@@ -1395,18 +1452,13 @@ class Config
     }
 
     /**
-     * @param int|null $storeId
      * @return array<string, string>
      */
-    public function getOrderStatusMapping(?int $storeId = null): array
+    public function getOrderStatusMapping(): array
     {
         $mapping = self::DEFAULT_ORDER_STATUS_MAPPING;
 
-        $value = $this->scopeConfig->getValue(
-            self::XML_PATH_ORDER_STATUS_MAPPING,
-            ScopeInterface::SCOPE_STORE,
-            $storeId
-        );
+        $value = $this->scopeConfig->getValue(self::XML_PATH_ORDER_STATUS_MAPPING);
 
         if (is_array($value)) {
             $decoded = $value;
@@ -1429,9 +1481,14 @@ class Config
             }
             $magentoStatus = (string) ($row['magento_status'] ?? '');
             $yespoStatus   = (string) ($row['yespo_status'] ?? '');
-            if ($magentoStatus !== '' && $yespoStatus !== '') {
-                $mapping[$magentoStatus] = $yespoStatus;
+            if ($magentoStatus === '') {
+                continue;
             }
+            if (!in_array($yespoStatus, self::ORDER_STATUSES, true)) {
+                unset($mapping[$magentoStatus]);
+                continue;
+            }
+            $mapping[$magentoStatus] = $yespoStatus;
         }
         return $mapping;
     }
@@ -1549,6 +1606,14 @@ class Config
     {
         $value = (int) $this->getRawSyncValue(self::XML_PATH_ORDERS_NEXT_BATCH);
         return $value > 0 ? $value : 1;
+    }
+
+    /**
+     * @return int
+     */
+    public function getOrdersLastIdRaw(): int
+    {
+        return (int) $this->getRawSyncValue(self::XML_PATH_ORDERS_LAST_ID);
     }
 
     /**

@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -13,8 +14,6 @@ namespace Yespo\Cdp\Model\Pricing;
 class LineAmounts
 {
     /**
-     * The discount is calculated on the price without tax, so a taxed line is rebuilt from its parts.
-     *
      * @param float $rowTotal
      * @param float $discount
      * @param float $tax

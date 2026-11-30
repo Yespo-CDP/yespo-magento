@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -69,18 +70,38 @@ class ConnectDomain extends Action implements HttpPostActionInterface
                 'Resolved domain is empty.',
                 $this->monitoringLogger->buildData()
             );
-            return $result->setData(['success' => false, 'error' => (string) __('Could not resolve store domain.')]);
+            return $result->setData([
+                'success'   => false,
+                'error'     => (string) __('Could not resolve store domain.'),
+                'retryable' => false,
+            ]);
         }
 
-        $requestBody = ['domain' => $domain];
+        if ($this->config->isDisconnectFailedRaw()) {
+            return $result->setData([
+                'success'   => false,
+                'error'     => (string) __('Disconnect did not fully complete. Check file/database permissions and try again.'),
+                'retryable' => false,
+            ]);
+        }
 
-        if (!$this->config->isDomainRegisteredRaw()) {
+        $connectionId = $this->config->getConnectionIdRaw();
+        $requestBody  = ['domain' => $domain];
+
+        if (!$this->config->isDomainRegisteredRaw() || $this->config->getSiteIdRaw() === '') {
             try {
                 $registerResult = $this->apiClient->registerSiteDomain($domain);
                 $siteId         = (string) ($registerResult['siteId'] ?? '');
-                if ($siteId !== '') {
-                    $this->configWriter->save('yespo_cdp/integration/site_id', $siteId, ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
+                if ($siteId === '') {
+                    $siteId = $this->lookUpSiteId($domain);
                 }
+                if ($siteId === '') {
+                    throw new ApiException('Yespo did not return a siteId for the domain.', true, 0);
+                }
+                if (!$this->isSameConnection($websiteId, $connectionId)) {
+                    return $result->setData($this->disconnectedResponse());
+                }
+                $this->configWriter->save('yespo_cdp/integration/site_id', $siteId, ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
                 $this->configWriter->save('yespo_cdp/integration/domain_registered', '1', ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
                 $this->monitoringLogger->logInfo(
                     EventCode::ADD_DOMAIN_SUCCESS,
@@ -143,6 +164,10 @@ class ConnectDomain extends Action implements HttpPostActionInterface
             ])
         );
 
+        if (!$this->isSameConnection($websiteId, $connectionId)) {
+            return $result->setData($this->disconnectedResponse());
+        }
+
         try {
             $this->configWriter->save('yespo_cdp/integration/site_script', $script, ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
                 $this->monitoringLogger->logInfo(
@@ -152,7 +177,7 @@ class ConnectDomain extends Action implements HttpPostActionInterface
         } catch (\Throwable $e) {
             $this->monitoringLogger->logError(
                 EventCode::INSERT_SITE_SCRIPT_FAILED,
-                ThrowableFormatter::describe($e),
+                ThrowableFormatter::describeForRemote($e),
                 $this->monitoringLogger->buildData(['domain' => $domain])
             );
             return $result->setData(['success' => false, 'error' => (string) __('Failed to save site script.')]);
@@ -160,7 +185,7 @@ class ConnectDomain extends Action implements HttpPostActionInterface
 
         $this->_session->start();
         $this->messageManager->addWarningMessage(
-            (string) __('Please flush the cache (System > Cache Management > Flush Magento Cache, or at least Full Page Cache) so previously cached storefront pages reflect this change.')
+            (string) __('Please flush the cache (System > Cache Management > Flush Magento Cache) so the storefront shows the Yespo script.')
         );
 
         return $result->setData(['success' => true, 'domain' => $domain]);
@@ -189,6 +214,53 @@ class ConnectDomain extends Action implements HttpPostActionInterface
             'error'     => (string) __($genericError),
             'retryable' => $e->isRetryable(),
         ];
+    }
+
+    /**
+     * @phpstan-impure
+     * @param int|null $websiteId
+     * @param string $connectionId
+     * @return bool
+     */
+    private function isSameConnection(?int $websiteId, string $connectionId): bool
+    {
+        return $websiteId !== null
+            && $this->config->getConnectedWebsiteIdRaw() === $websiteId
+            && $this->config->getConnectionIdRaw() === $connectionId
+            && !$this->config->isDisconnectFailedRaw();
+    }
+
+    /**
+     * @return array{success: bool, error: string, retryable: bool}
+     */
+    private function disconnectedResponse(): array
+    {
+        $this->monitoringLogger->logError(
+            EventCode::INSERT_SITE_SCRIPT_FAILED,
+            'The integration was disconnected while the site script was being installed; nothing was saved.',
+            $this->monitoringLogger->buildData()
+        );
+
+        return ['success' => false, 'error' => (string) __('Site script installation failed.'), 'retryable' => false];
+    }
+
+    /**
+     * @param string $domain
+     * @return string
+     */
+    private function lookUpSiteId(string $domain): string
+    {
+        try {
+            foreach ($this->apiClient->getDomains() as $row) {
+                if ((string) ($row['domain'] ?? '') === $domain && (string) ($row['siteId'] ?? '') !== '') {
+                    return (string) $row['siteId'];
+                }
+            }
+        } catch (ApiException) {
+            return '';
+        }
+
+        return '';
     }
 
     /**

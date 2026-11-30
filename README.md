@@ -5,7 +5,7 @@ store domain and the tracking scripts, keeps contacts and orders in sync, and se
 
 * Package: `yespo/module-cdp` - module `Yespo_Cdp`
 * Magento Open Source 2.4.4 - 2.4.9, PHP 8.1 - 8.5
-* License: OSL 3.0 / AFL 3.0
+* License: [OSL 3.0 or AFL 3.0](COPYING.txt)
 * Yespo documentation: [docs.yespo.io](https://docs.yespo.io) -
   [API integration guide](https://docs.yespo.io/docs/integration-with-api)
 
@@ -48,8 +48,11 @@ store domain and the tracking scripts, keeps contacts and orders in sync, and se
 
 Everything that talks to Yespo after onboarding (contacts, orders, tracking events) goes through Magento's message
 queue. It never blocks a storefront request, but it also means **nothing moves until a queue consumer is
-running**. See [Queue consumers](#queue-consumers---setup): skipping that step is the most common reason a fresh
-install looks "stuck".
+running**. On a standard Magento the cron starts the consumers by itself; see
+[Queue consumers](#queue-consumers---setup) if an install looks "stuck".
+
+Using the module requires a Yespo account. The Yespo service has its own terms and paid plans, see
+[Yespo terms](#yespo-terms).
 
 ## Requirements and compatibility
 
@@ -66,9 +69,10 @@ install looks "stuck".
   ([how to create one](https://docs.yespo.io/reference/api-keys)).
 * Magento cron running every minute (see [Queue consumers](#queue-consumers---setup)).
 * Outbound HTTPS from the server to `api.yespo.io`, `tracker.yespo.io` and `events.yespo.io`.
-* Dependencies (see `composer.json`): `Magento_Amqp`, `Magento_Backend`, `Magento_Catalog`,
+* Dependencies (see `composer.json`): `Magento_Amqp`, `Magento_Authorization`, `Magento_Backend`, `Magento_Catalog`,
   `Magento_CatalogInventory`, `Magento_Checkout`, `Magento_Config`, `Magento_ConfigurableProduct`, `Magento_Cookie`,
-  `Magento_Cron`, `Magento_Csp`, `Magento_Customer`, `Magento_Directory`, `Magento_Eav`, `Magento_MysqlMq`,
+  `Magento_Cron`, `Magento_Csp`, `Magento_Customer`, `Magento_CustomerImportExport`, `Magento_Directory`,
+  `Magento_Eav`, `Magento_ImportExport`, `Magento_MysqlMq`,
   `Magento_Quote`, `Magento_Sales`, `Magento_Store`, `Magento_Tax`, `Magento_Ui`, `Magento_Wishlist`
   and `guzzlehttp/guzzle`.
 
@@ -79,8 +83,10 @@ Nothing in the module changes between them, see [Queue backend](#queue-backend-d
 
 ### Composer
 
-Composer downloads the module from `repo.magento.com`, so it needs your Marketplace access keys (**My Profile >
-Access Keys**). Store them in `auth.json` in the Magento root or in `~/.composer/`:
+The module is published on [Packagist](https://packagist.org/packages/yespo/module-cdp). Its `magento/*`
+dependencies come from `repo.magento.com`, which needs Adobe Commerce Marketplace access keys (**My Profile >
+Access Keys**). A store installed through Composer usually has them already. If not, store them in `auth.json` in the
+Magento root or in `~/.composer/`:
 
 ```json
 {
@@ -93,8 +99,7 @@ Access Keys**). Store them in `auth.json` in the Magento root or in `~/.composer
 }
 ```
 
-A store installed through Composer usually has these keys already. Without them `composer require` fails with
-`401 Unauthorized`.
+Without the keys `composer require` fails with `401 Unauthorized`.
 
 ```bash
 composer require yespo/module-cdp
@@ -130,7 +135,7 @@ The module adds seven tables (`yespo_cdp_contact_retry`, `yespo_cdp_contact_bulk
    historical import of contacts and then orders.
 
 Each step shows its own status. On an ordinary failure a step retries itself 5 times, 3 seconds apart, and then shows
-**Try again** (re-runs only that step) and **Contact Support** (opens <https://yespo.io/contact-us>) side by side.
+**Try again** (re-runs only that step) and **Contact support** (opens <https://yespo.io/contact-us>) side by side.
 
 ## How it works
 
@@ -153,7 +158,10 @@ Magento event (customer saved, order placed, cart changed ...)
 * **One HTTP client.** All calls go through `Model/Api/HttpClient`, which adds authentication, applies the rate
   limit, retries 429/5xx responses on the configured schedule and tags every request with a short request id.
 * **Per-website connection.** The integration is connected for one Magento website. Contacts and orders of other
-  websites are not sent.
+  websites are not sent. Exception: with **Share Customer Accounts = Global** (Stores > Configuration > Customers >
+  Customer Configuration > Account Sharing Options) a customer of any website can shop on the connected one, so the
+  contacts of every website are synced (Contact Deletion Mode of the connected website applies); orders and web
+  tracking stay on the connected website.
 * **State in the database.** Retry rows, import sessions, pending changes and tracked orders live in the seven
   `yespo_cdp_*` tables, so a restart or a deploy loses nothing.
 
@@ -183,6 +191,11 @@ browser. A `401` response disables the integration instead of being retried, see
 
 The Yespo hosts the script needs are added to the CSP allowlist by `etc/csp_whitelist.xml`.
 
+**One domain per connection.** Yespo registers only one site domain per organization, and a Web Push domain can belong
+to one organization only. The module registers the host of the connected website's default store view. The site
+script runs on every store view of that website, but Web Push works only on that one domain. Store views on other
+domains need their own (child) Yespo account.
+
 ### Web Push
 
 **Purpose:** collect Web Push subscriptions from visitors and let Yespo send notifications.
@@ -191,8 +204,11 @@ The Yespo hosts the script needs are added to the CSP allowlist by `etc/csp_whit
    (`POST /api/v1/site/webpush/domain`).
 2. [Get Web Push script](https://docs.yespo.io/reference/getwebpushscript) returns the service worker code
    (`GET /api/v1/site/webpush/script`).
-3. The module writes the worker per website and serves it from the store root as `/push-yespo-sw-<websiteId>.js`,
-   so browsers can register it with the right scope.
+3. The module writes the worker per website and serves it from the store root as `/push-yespo-sw-<websiteId>.js` (under the base URL path, e.g. `/shop/push-yespo-sw-<websiteId>.js`, which is also sent to Yespo as `serviceWorkerPath` / `serviceWorkerScope`),
+   so browsers can register it with the right scope. If `pub/` is read-only (Adobe Commerce Cloud, immutable
+   deployments), the same URL is served from the stored content by the module's router; the step succeeds only after
+   the module has fetched that URL and got the stored worker back. The page script is saved only once the worker is
+   installed.
 
 Web Push requests use a longer timeout than the rest (60 s, see [Config-only settings](#config-only-settings-not-in-the-admin)).
 The **Sync Domain/Web Push Status** cron keeps the local state in line with Yespo and repairs it when it drifts.
@@ -210,6 +226,7 @@ existing customer base once.
 | `customer_save_after` | Contact created or updated |
 | `customer_address_save_after`, `customer_address_delete_commit_after` | Contact updated (address and phone) |
 | `customer_delete_after` | Contact deleted, in the mode chosen under **Contact Deletion Mode** |
+| **System > Data Transfer > Import** (Customers Main File, Customer Addresses, Customers and Addresses) | Imported customers are created/updated, deleted ones are deleted in the **Contact Deletion Mode** (the import writes to the database without the events above, so a plugin on the import picks the changes up) |
 
 **Historical (bulk) import.** Triggered by **Enable** / **Try again** in the admin or by
 `bin/magento yespo:sync:customers`.
@@ -224,15 +241,20 @@ existing customer base once.
    (`GET /api/v1/importstatus/{sessionId}`) and updates the counters.
 4. Each batch publishes the next one, so the import is a chain of small queue messages and survives restarts.
 
-**While the toggle is off.** Changes are recorded in `yespo_cdp_pending_resync` and replayed in batches when sync is
-enabled again. **Disable** only pauses the toggle: no disconnect, no data loss.
+**While the toggle is off.** Changes are recorded in `yespo_cdp_pending_resync`, `yespo_cdp_pending_delete` and
+`yespo_cdp_pending_order_resync` and replayed in batches when sync is enabled again. **Disable** only pauses the toggle:
+no disconnect, no data loss. Deletions are kept even after a complete import, since a re-import never removes a contact.
+Before Data sync is enabled for the first time only deletions are recorded: the first import reads every contact and
+order anyway.
+The same applies while the integration is paused (invalid key or connection failures): changes and deletions are
+recorded, also when a queued message reaches a consumer during the pause, and replayed once it is re-enabled.
 
 **Contact delete modes** (**Contact Sync** tab):
 
 | Mode | Behaviour | Yespo call |
 |---|---|---|
 | Manual Delete (default) | Soft delete: the contact is removed but stays linked to its orders and can be restored | [Delete contact](https://docs.yespo.io/reference/deletecontact-1) |
-| GDPR Erase | The contact is erased permanently on Yespo's side (`erase=true`), rate limited to 13 per hour | [Delete contact](https://docs.yespo.io/reference/deletecontact-1) with `erase=true` |
+| GDPR Erase | The contact is erased permanently on Yespo's side (`erase=true`), rate limited to 13 per hour (shared by every consumer process; a request Yespo did not process, network error or `5xx`, gives its slot back) | [Delete contact](https://docs.yespo.io/reference/deletecontact-1) with `erase=true` |
 
 **Contact field mapping**
 
@@ -241,16 +263,21 @@ enabled again. **Disable** only pauses the toggle: no disconnect, no data loss.
 | `externalCustomerId` | Customer ID |
 | `firstName` / `lastName` | `firstname` / `lastname`, cut to 40 characters; a name with no letter is left out, because Yespo refuses the whole contact otherwise |
 | `channels[type=email]` | `email` |
-| `channels[type=sms]` | Phone: the configured attribute, or the default address `telephone`, normalised with the **Default Country Calling Code** |
+| `channels[type=sms]` | Phone: the configured attribute, or the default address `telephone`, cleaned as described below |
 | `address.address`, `.town`, `.region`, `.postcode`, `.countryCode` | Selected address (billing or shipping, per configuration) |
 | `languageCode` / `timeZone` | Store `general/locale/code` (two letters) / `general/locale/timezone` |
 
 **Status and counters.** The connection page shows live **Total**, **Synchronized**, **Successful** and **Failed** counters for Contacts and Orders. A contact that
 Yespo rejects is counted and its reason is written to the log; one bad contact does not fail the batch.
 
+**Phone normalisation** is the same in PHP and in the storefront JS and does not depend on a country: every character
+except digits and a leading `+` is removed (so an extension such as `ext 5` leaves its digits in the number), a `+` in the
+middle is dropped, and a value without digits is not sent. The number is not checked or changed in any other way: the
+country code is never added, replaced or validated.
+
 **Phone Attribute** is the customer attribute sent as the phone number; only that attribute is sent. Choose **-- Use Default Address Phone Number --** to take the phone from the default billing address, or the default shipping address if there is none. A customer without a value is synced without a phone.
 
-**Phone attribute and calling code are locked once the historical import has started.** To change them, disconnect
+**The phone attribute is locked once the historical import has started.** To change it, disconnect
 and connect again.
 
 ### Order Sync
@@ -259,7 +286,8 @@ and connect again.
 
 **Real-time sync.** `sales_order_save_after` publishes `yespo.order.sync`; the consumer sends the order with
 [Bulk insert orders](https://docs.yespo.io/reference/ordersbulkinsert-1) (`POST /api/v1/orders`). Storefront orders
-and orders created in the admin are both covered.
+and orders created in the admin are both covered. Editing an order address (admin Edit Address, REST
+`PUT /V1/orders/:parent_id`) does not save the order, so a plugin on `OrderAddressRepositoryInterface::save` queues it too.
 
 **Historical import.** Runs automatically once the contact import has finished, or by hand with
 `bin/magento yespo:sync:orders [--batch-size=N] [--from-date=Y-m-d]`. Batches are capped at 1000 orders per
@@ -297,10 +325,12 @@ request; the status of the import is read the same way as for contacts.
 | `processing` | `IN_PROGRESS` |
 | `complete`, `closed` | `DELIVERED` |
 | `canceled`, `fraud` | `CANCELLED` |
-| any other, unmapped status | `INITIALIZED` |
+| any other, unmapped status | not sent: the whole order is skipped |
 
-The mapping is editable until the historical import first starts. After that it is locked for good: switching Data
-sync off again does **not** unlock it; only disconnecting and connecting from scratch does.
+A skipped order is not counted as a failure and is not queued for retry; saving a mapping later does not resend it.
+**Save** stores the mapping without enabling Data sync. Until the first **Enable** every row is editable. After it
+saved mappings are read-only, even after **Disable**; unmapped rows stay editable and become read-only once saved.
+To change a saved mapping, disconnect and reconnect the integration.
 
 ### Web Tracking
 
@@ -326,50 +356,49 @@ event are under **Stores > Configuration > Yespo CDP > Web Tracking**.
 
 | Event | Magento trigger | Notes |
 |---|---|---|
-| [`StatusCart`](https://docs.yespo.io/docs/how-transfer-website-behavior-data-through-rest-api#statuscart) | `sales_quote_save_commit_after` | Cart add/update/remove, in the currency the shopper sees. Always sent from the server, for the storefront and for a headless storefront over REST / GraphQL (without the browser cookie only for a known shopper: signed in or with an email). An unchanged cart is not sent again, a switch of the currency with no cart change sends nothing until the next change. Placing an order sends an empty cart. A bundle is reported as its components |
-| [`PurchasedItems`](https://docs.yespo.io/docs/how-transfer-website-behavior-data-through-rest-api#purchaseditems) | `sales_order_place_after` | Order placed; carries the cart GUID that links the purchase to the cart events |
-| `CustomerData` | Registration, `customer_login`, a change of the default address phone | Identifies the visitor to Yespo |
+| [`StatusCart`](https://docs.yespo.io/docs/how-transfer-website-behavior-data-through-rest-api#statuscart) | `sales_quote_save_commit_after` | Cart add/update/remove, in the currency the shopper sees. Sent from the server for the storefront and for a headless storefront over REST / GraphQL with a customer token or as a guest - not with an admin or integration token. An unchanged cart is not sent again, a switch of the currency with no cart change sends nothing until the next change. Placing an order sends an empty cart. A bundle is reported as its components |
+| [`PurchasedItems`](https://docs.yespo.io/docs/how-transfer-website-behavior-data-through-rest-api#purchaseditems) | `sales_order_save_commit_after` of an order marked on `sales_order_place_after` | Order placed and committed (a failed order save sends nothing); carries the cart GUID that links the purchase to the cart events |
+| `CustomerData` | Registration, `customer_login` (storefront, or a REST / GraphQL customer token issued for the password), a change of the customer's own profile or default address phone | Identifies the visitor to Yespo. Only for the customer's own session or token: not for an admin, an integration, Login as Customer or another account edited on the storefront |
 | `AddToWishlist` | `Wishlist::addNewItem` | Product added to the wishlist: storefront, GraphQL, move from the cart |
 
-The visitor is matched to Yespo's session through the `sc` cookie of the site script. A failed backend event (400, 429, 5xx, network) is logged and dropped: there is no
+The visitor is matched to Yespo's session through the `sc` cookie of the site script. **A backend event is delivered
+only when the Magento request that caused it carried this cookie**; without it the event is skipped. Every backend
+event identifies the shopper with what Magento knows: customer ID, email, name and, when phone sync is enabled, phone.
+A failed backend event (400, 429, 5xx, network) is logged and dropped: there is no
 retry queue for tracking, unlike contacts and orders. Prices follow the shop's display setting (with or without tax).
 
-**Headless storefronts.** Backend events, contacts and orders work for a storefront on REST or GraphQL. The frontend
-events and the Web Push script come from the module's templates and JavaScript: a storefront that does not render
-them sends none, and the module has no REST endpoint to send them. Without the `sc` cookie in the request a
-`StatusCart` is sent only for a known shopper (signed in, or with an email on the cart).
+**Headless storefronts.** Contacts and orders work for a storefront on REST or GraphQL. Backend events work only when
+the requests to Magento carry the `sc` cookie of the site script. The frontend events, the site script and the Web Push
+script come from the module's templates and JavaScript: a storefront that does not render them sends no frontend
+events, and the module has no REST endpoint to send them. A profile or address change made over REST / GraphQL carries
+the `sc` cookie only within the customer's own browser session. With a customer token alone it is skipped: a Login as
+Customer token looks like the customer's own, so the admin's browser is never linked to the contact.
 
 ## Queue consumers - setup
 
 The module publishes to `yespo.contact.sync` / `.delete` / `.bulk_batch`, `yespo.order.sync` / `.bulk_batch`,
 `yespo.event.publish` (Web Tracking's backend events) and `yespo.pending.resync` (replays changes made while Data
 sync was off, in batches, when it is enabled again). Something has to **run**
-`bin/magento queue:consumers:start` for each. Stock Magento can do this through cron (`consumers_runner`, all
-consumers by default), but only once the extra `consumers` cron-group line below is in the crontab - without it
-nothing starts and Data sync just sits at "loading". Use one of the two options below. **Pick one. Don't run both**
-(double processing).
+`bin/magento queue:consumers:start` for each.
 
-**Prerequisite (both options):** Magento cron must run every minute.
+**On a standard Magento nothing has to be set up.** The core cron job `consumers_runner` starts the consumers, all of
+them by default, including the seven of this module. The usual crontab line is enough: `cron:run` starts the core
+`consumers` cron group in its own process by itself.
 
 ```bash
 bin/magento cron:install          # bare-metal; markshust docker: bin/cron start
 crontab -l | grep cron:run        # verify: line is  * * * * *
 ```
 
-**Critical, easy to miss on a fresh install:** the bare `* * * * * cron:run` line only covers cron groups with
-`use_separate_process=0`. Core Magento's own `consumers` group - where `consumers_runner` lives, the job Option A
-relies on to start `queue:consumers:start` processes - ships with `use_separate_process=1`
-(`vendor/magento/module-message-queue/etc/cron_groups.xml`). A group flagged that way is **silently excluded** from
-the bare `cron:run` call, and `bin/magento cron:install` (even `--force`) **never** adds the line for it. This is
-stock Magento behaviour, not something this module controls.
+Setup is needed only in these cases:
 
-Symptom if you miss this: Option A looks fully configured, yet `consumers_runner` never runs, no
-`queue:consumers:start` process ever starts, messages pile up with `consumers = 0` forever, and nothing logs an
-error. Fix - add this line to the same crontab:
+| Case in `app/etc/env.php` or on the server | What to do |
+|---|---|
+| `cron_consumers_runner/consumers` lists some consumers | add the seven `yespo.*` names (Option A) |
+| `cron_consumers_runner/cron_run` is `false` | run the consumers with your process manager (Option B) |
+| PHP may not start processes (`exec` is disabled) | run the consumers with your process manager (Option B) |
 
-```bash
-* * * * * /usr/local/bin/php /path/to/bin/magento cron:run --group=consumers --bootstrap=standaloneProcessStarted=1 >> /path/to/var/log/magento.cron.log 2>&1
-```
+**Use either the cron runner or your own process manager for these consumers, not both** (double processing).
 
 ### Queue backend: `db` (default) or RabbitMQ (`amqp`)
 
@@ -402,14 +431,15 @@ To move to RabbitMQ, add to `app/etc/env.php` inside the returned array:
 queue without an explicit connection goes to RabbitMQ whatever `default_connection` says. The module therefore ships
 a small plugin on `Magento\Framework\MessageQueue\DefaultValueProvider` that reads the setting from `env.php`, so the
 block above behaves the same way on every supported version. On versions that already read the setting themselves
-the plugin does nothing. `etc/queue_topology.xml` declares both exchanges (`magento-db` for `db`, `magento` for
+the plugin does nothing. The plugin is global: on those older versions `queue/default_connection` then applies to
+the queues of every module, not only Yespo's - which is what the setting means in newer Magento, but check other
+extensions' consumers after setting it. `etc/queue_topology.xml` declares both exchanges (`magento-db` for `db`, `magento` for
 `amqp`) because Magento 2.4.4 requires a connection on every exchange.
 
 ### Option A - `cron_consumers_runner` (cron-managed, no host access)
 
-Works with no `env.php` changes at all (all consumers, `max_messages` 10000) once the `consumers` cron-group line
-above is in place. Add the block below only to restrict the list, lower `max_messages` or set
-`multiple_processes`:
+Works with no `env.php` changes at all (all consumers, `max_messages` 10000). Add the block below only to restrict
+the list, lower `max_messages` or set `multiple_processes`:
 
 ```php
 'cron_consumers_runner' => [
@@ -484,6 +514,7 @@ bin/magento yespo:sync:orders [--batch-size=N] [--from-date=Y-m-d]
 
 Same historical import as the admin **Enable** / **Try again** buttons. Both commands publish queue messages and
 return; the consumers do the sending. `--from-date` limits the order import to orders created on or after that date.
+Both commands refuse to run until Data sync is enabled, and while the integration is paused.
 
 ## Configuration reference
 
@@ -493,7 +524,7 @@ the default scope.
 | Tab | What it holds |
 |---|---|
 | Data synchronization | Website, API key, Connect / Disconnect, the status of each onboarding step, the Data sync block |
-| Contacts sync | Phone attribute, default calling code, contact delete mode |
+| Contacts sync | Phone attribute, contact delete mode |
 | Orders sync | Magento status to Yespo status mapping |
 | Web tracking | Master switch and a toggle per event (customer data, cart status, purchased items, category page, search request, add to wishlist) |
 | System settings | Debug logging, bulk batch sizes, **Reset System Settings**, see [System-Options.md](System-Options.md) for every field |
@@ -503,10 +534,39 @@ the default scope.
 | Setting | Default | Purpose |
 |---|---|---|
 | Enable Debug Logging | Off | Adds the request and response lines (method, URL, status, duration, never the body) and the success events of Yespo Monitoring to `yespo_cdp.log`, and widens API error logging to include Yespo's full response body. Errors and warnings are written either way. Turn on only while diagnosing: the log has no admin-role restriction. |
+| Clean Config Cache Automatically | On | Cleans the `config` cache type when the integration is paused or resumed and when Data sync is enabled or disabled. See [Automatic config cache cleaning](#automatic-config-cache-cleaning). |
 | Bulk Sync Batch Size (Contact Sync) | 2000 (hard maximum) | Customers per historical-import request. An import that is already running keeps the size it started with. |
 | Bulk Sync Batch Size (Order Sync) | 1000 (hard maximum) | Orders per historical-import request. An import that is already running keeps the size it started with. |
 
 **Reset System Settings** removes every saved value of the section, including the config-only ones below.
+
+#### Automatic config cache cleaning
+
+**Why it exists.** The integration state - enabled, paused by an invalid key or by connection failures, Data sync on
+or off - lives in `core_config_data`. Cron jobs, queue consumers and the admin write it straight to the database at the
+moment it changes, and the consumers read it back from the database. The storefront observers (customer, address,
+order and deletion hooks) read the same flags from Magento's config cache instead, so a change reaches them only after
+that cache is rebuilt. Until then they act on the old state. Cleaning the `config` cache type right after each change
+closes that gap. Only this cache type is cleaned (never the full page cache), and only when the state actually changes:
+a pause, a recovery, or the Data sync toggle - not on every write.
+
+**What happens with the option off.** The module still writes the state, but the storefront keeps the cached one until
+someone flushes the cache:
+
+* After **Enable** or **Disable** of Data sync the admin gets the notice *Please flush the cache ...*, as before.
+  A pause or a recovery happens in cron, so there is no notice: flush the cache when the admin notice about a paused
+  integration appears or disappears.
+* Paused, but the storefront still sees it enabled: messages are queued and the consumers keep them for replay.
+  Nothing is lost.
+* Resumed, but the storefront still sees it paused: changes go to the pending tables instead of the queue and reach
+  Yespo with the **Replay Pending Changes** cron, up to 5 minutes later.
+* Data sync enabled again after a complete import, but the storefront still sees it off: changes are not recorded at
+  all, because a re-import is about to run. A customer or order that changes after its own batch was already sent stays
+  outdated in Yespo until it changes again. This is the one case where the old state costs data, so keep the option on
+  unless the cache is flushed right after every toggle.
+
+Turn the option off only where background processes must never clean a cache, for example when the cache is managed
+externally by the deployment.
 
 ### Config-only settings (not in the admin)
 
@@ -517,6 +577,7 @@ one only on request from Yespo support, with `bin/magento config:set <path> <val
 | Setting | Default | Config path (`yespo_cdp_options/...`) |
 |---|---|---|
 | HTTP timeout: Web Push | 60 s (other requests: 5 s) | `advanced/http_timeout_web_push` |
+| HTTP timeout: bulk contacts and orders (`/contacts`, `/orders`) | 60 s | `advanced/http_timeout_bulk` |
 | Rate limit: contacts, orders, subscriptions | 200 req/s | `advanced/rate_limit_default` |
 | Rate limit: Generate Event API | 350 req/s | `advanced/rate_limit_event_v3` |
 | Rate limit: Web Tracking API | 50 req/s | `advanced/rate_limit_tracker` |
@@ -536,10 +597,12 @@ one only on request from Yespo support, with `bin/magento config:set <path> <val
 | Sync Domain/Web Push Status | `*/30 * * * *` | `cron/sync_domain_status_schedule` | Status reconciliation; also re-enables an integration disabled by an invalid key once the key works again |
 | Recover After Connection Failures | `*/5 * * * *` | `cron/recover_connection_schedule` | Probes Yespo while the integration is paused by connection failures, re-enables it and queues the changes made during the pause |
 | Retry Contact/Order Sync | `* * * * *` | `contacts_cron/retry_contact_sync_schedule` | Republishes due rows from the retry table |
+| Replay Pending Changes | `*/5 * * * *` | `contacts_cron/replay_pending_schedule` | Queues the changes recorded during a pause or with Data sync off, and the changes real-time delivery gave up on (HTTP 401, retries exhausted), once both are on again |
 | Check Bulk Import Sessions | `* * * * *` | `contacts_cron/check_bulk_sessions_schedule` | Polls Yespo's import status and updates the Contacts / Orders counters |
 | Check Queue Backlog | `*/5 * * * *` | `queue_cron/check_queue_backlog_schedule` | `db` backend only |
 | Check Stuck Messages | `*/5 * * * *` | `queue_cron/check_stuck_messages_schedule` | See the stuck message threshold |
 | Check AMQP Queues | `*/5 * * * *` | `queue_cron/check_amqp_queues_schedule` | `amqp` backend only |
+| Clean Tracked Orders | `30 3 * * *` | `cron/clean_tracked_orders_schedule` | Deletes PurchasedItems de-duplication markers older than `advanced/tracked_order_retention_days` (30) |
 
 ### ACL resources
 
@@ -551,11 +614,11 @@ Access to each tab can be granted to an admin role separately (**System > Permis
 
 | Situation | What the module does |
 |---|---|
-| `429`, `500`, `502`, `503`, `504` from Yespo | Message goes to the retry table and is republished on the schedule (bulk `1, 5, 10` min; real-time `1, 2, 5` min; 5 attempts by default) |
-| `400` | Terminal for that batch or message. The reason is logged. A batch stays failed until **Try again** |
-| `401` (invalid or revoked key) | Never retried. On first entry the form stays editable. Mid-run the integration is disabled and an admin notice asks to disable it and connect with a valid key. When the same key starts working again, the status cron re-enables it |
-| Five failed data-transfer requests in a row (contacts, orders, import status; timeout or no answer) | Integration is paused. The recovery cron probes Yespo every 5 minutes, re-enables it when Yespo answers, and queues the customers and orders changed during the pause. A failing site script, Web Push or tracker call never counts |
-| Onboarding step fails | Retries 5 times, 3 seconds apart, then offers **Try again** and **Contact Support** |
+| `429` or any `5xx` from Yespo (including `520`-`526` from a CDN) | Message goes to the retry table and is republished on the schedule (bulk `1, 5, 10` min; real-time `1, 2, 5` min; 5 attempts by default) |
+| `400` and any other `4xx` (including `408`) | Terminal for that batch or message. The reason is logged. A batch stays failed until **Try again** |
+| `401` (invalid or revoked key) | Never retried. On first entry the form stays editable. Mid-run the integration is disabled and an admin notice asks to disable it and connect with a valid key. When the same key starts working again, the status cron re-enables it. A `401` from the tracker or the log endpoint, which get no API key, is logged as an error and never disables the integration |
+| Five failed data-transfer requests in a row (contacts, orders, import status; timeout or no answer) | Integration is paused. The recovery cron probes Yespo every 5 minutes, re-enables it when Yespo answers, and queues the customers (including address changes), deletions and orders changed during the pause. A failing site script, Web Push or tracker call never counts |
+| Onboarding step fails | Retries 5 times, 3 seconds apart, then offers **Try again** and **Contact support** |
 | Import batch stuck | A batch whose Yespo session returns 404, or stays unresolved past the Bulk Import Session TTL (48 h), is marked failed and dropped automatically |
 | Queue message stuck | Retried once after the stuck threshold, marked failed the second time |
 | Backlog or missing consumer | Admin notice: backlog above the threshold (`db`), or no consumer for 5 minutes (`amqp`); clears by itself |
@@ -589,7 +652,11 @@ Rate limiting is applied before the request is sent, so the module stays under Y
   (`https://events.yespo.io/logs/v1/plugin`) with a stable event code, so Yespo support can see what happened
   without access to the store. Errors are reported for the whole life of the plugin. Success events are
   reported during onboarding, and for every web tracking event sent from the backend (StatusCart, PurchasedItems,
-  CustomerData, AddToWishlist) for as long as the plugin runs, as Yespo confirmed on 2026-10-05.
+  CustomerData, AddToWishlist) for as long as the plugin runs.
+* **Personal data in remote monitoring:** the success and error reports of a backend tracking event contain the full
+  event and Yespo's response: customer ID, email, name, phone, the `sc` cookie value, cart or order lines and the order
+  number. So this data goes to `events.yespo.io` as well as to the tracker. Turning off web tracking, or the single
+  event, stops both.
 * **Admin:** the connection page shows the status of each step and the live Contacts / Orders counters; admin
   notices report a disabled or paused integration, a growing backlog and a missing consumer.
 
@@ -597,8 +664,11 @@ Rate limiting is applied before the request is sent, so the module stays under Y
 
 * The API key is encrypted at rest with Magento's encryptor and is read only on the server.
 * Queue payloads that are kept for retry are stored encrypted.
-* No Magento customer or order data is sent until Data sync is switched on. Custom option text and uploaded files of
-  order items are never sent.
+* Contact and order sync send nothing until Data sync is switched on.
+* **Web tracking does not depend on Data sync** and is enabled by default. Once the store is connected and the site
+  script works, it sends visitor behaviour and shopper data (email, name, phone, cart, purchases) to Yespo, see
+  [Web Tracking](#web-tracking). To prevent this, switch off **Enable Web Tracking**.
+* Custom option text and uploaded files of order items are never sent.
 * **GDPR:** with **Contact Deletion Mode = GDPR Erase** a deleted customer is erased permanently in Yespo. With the
   default **Manual Delete** the contact is only removed and stays linked to its orders.
 * Disconnecting or uninstalling the module **never calls Yespo to delete anything**, see
@@ -607,11 +677,25 @@ Rate limiting is applied before the request is sent, so the module stays under Y
 * Admin access is controlled per tab by ACL resources.
 * Observers never throw into the storefront; every observer catches `\Throwable` and logs it.
 
+### Yespo terms
+
+The module's license covers its code only. The use of the Yespo service is governed by the
+[Terms of Use](https://yespo.io/terms-of-use), the [Privacy Policy](https://yespo.io/privacy-policy) and the
+[Data Processing Agreement](https://yespo.io/data-processing-agreement). Part of the service is free, the rest is paid:
+[pricing](https://yespo.io/pricing).
+
+* The site and Web Push scripts wait for cookie consent only with Magento's **Cookie Restriction Mode** enabled (off by
+  default); the module does not read third-party consent banners.
+* The Yespo site script does not ask for cookie consent itself. If you use a third-party consent tool, configure it to
+  block the Yespo scripts and verify the result. Without the `sc` cookie, backend web tracking events are not sent.
+* The historical import sends every customer of the connected website; subscription status is not sent.
+* Data already sent stays in Yespo after disconnecting or uninstalling the module.
+
 ## Troubleshooting
 
 **Data sync stuck at "loading", counters never move.**
-Almost always a queue consumer problem - see [Queue consumers](#queue-consumers---setup), especially the
-`consumers` cron-group line (needed for Option A on either backend). Check
+Almost always a queue consumer problem - see [Queue consumers](#queue-consumers---setup): check that cron runs and
+that `cron_consumers_runner` in `env.php` does not leave the `yespo.*` consumers out. Check
 `bin/magento queue:consumers:list | grep yespo` and `var/log/yespo_cdp.log`.
 
 **Admin notice: "AMQP queue ... has had no consumer listening for over 5 minutes".**
@@ -643,7 +727,8 @@ starts working, the status cron re-enables it by itself.
 
 **Integration paused after connection failures.**
 Nothing to do: the recovery cron re-enables it within 5 minutes of Yespo answering again and sends the changes made
-during the pause. `var/log/yespo_cdp.log` has the cause.
+during the pause. A historical import running at that moment waits on its current batch (no attempt is spent, the
+import status is not polled) and continues by itself after the recovery. `var/log/yespo_cdp.log` has the cause.
 
 **Tables missing after the first `setup:upgrade`** (cron logs `yespo_cdp_contact_retry doesn't exist`).
 Run `bin/magento setup:upgrade` a second time and check `bin/magento setup:db:status`.
@@ -684,6 +769,12 @@ state:
 * deletes the service worker file and the local log;
 * flushes the `config` and `full_page` caches and bumps the queue poison pill so any running consumer restarts clean.
 
+The integration is stopped first (no tracking, sync or scripts) and the connection is removed last. If a step
+fails, the connection stays, the Account connection row shows the error with **Disable integration** to try again,
+and the error is shown in the admin. A service worker file that cannot be deleted does not block the disconnect:
+it is logged, and the router serves nothing without a connection. An onboarding request still running when
+**Disable integration** is clicked saves nothing afterwards.
+
 It **never touches Yespo's side**: no API call deletes anything remotely (deleting a Web Push domain on Yespo's
 side would also drop its subscribers, which deactivating a plugin must not do). Data already sent to Yespo stays
 there.
@@ -700,7 +791,7 @@ vendor/bin/phpunit -c app/code/Yespo/Cdp/Test/Unit/phpunit.xml
 cd dev/tests/integration
 php -d memory_limit=-1 ../../../vendor/bin/phpunit -c phpunit.xml --filter 'Yespo.Cdp.Test.Integration'
 
-# coding standard used by the Marketplace technical review
+# Magento coding standard
 vendor/bin/phpcs --standard=Magento2 --severity=10 --extensions=php,phtml app/code/Yespo/Cdp
 
 # static analysis
@@ -724,12 +815,14 @@ one (`WebsiteScopeValidator`). Hosts: `https://api.yespo.io` (`yespo_cdp_options
 
 | Hook (`etc/events.xml`) | Observer | Topic | Consumer | Yespo call |
 |---|---|---|---|---|
-| `customer_save_after` | `CustomerUpdateObserver` | `yespo.contact.sync` | `ContactConsumer::processSyncMessage` | `POST /api/v1/contact`; `POST /api/v1/contacts` when `reset_absent` is set (a default address was cleared) |
+| `customer_save_after` | `CustomerUpdateObserver` | `yespo.contact.sync` | `ContactConsumer::processSyncMessage` | `POST /api/v1/contact`; `POST /api/v1/contacts` when `reset_absent` is set (a synced value became empty, a name became invalid or the default address changed) |
 | `customer_address_save_before/after`, `customer_address_delete_before`, `customer_address_delete_commit_after` | `CustomerAddress*Observer` | `yespo.contact.sync` | same | same |
 | `customer_delete_after` | `CustomerDeleteObserver` | `yespo.contact.delete` | `ContactConsumer::processDeleteMessage` | `DELETE /api/v1/contact?externalCustomerId={id}[&erase=true]` |
+| `Customer`, `Address`, `CustomerComposite::importData` (System > Data Transfer > Import) | `Plugin\ImportExport\SyncImportedCustomers` | `yespo.contact.sync`, `yespo.contact.delete` | `ContactConsumer::processSyncMessage`, `processDeleteMessage` | same as `customer_save_after` / `customer_delete_after` |
 | `sales_order_save_after` | `OrderObserver` | `yespo.order.sync` | `OrderConsumer::processSyncMessage` | `POST /api/v1/orders` (one order) |
-| `sales_order_place_after` | `OrderPlacedObserver` | `yespo.event.publish` | `EventConsumer::process` | `POST {tracker_url}` event `PurchasedItems` |
-| `customer_save_after`, address save (storefront customer session only) | same observers | `yespo.event.publish` | `EventConsumer::process` | `POST {tracker_url}` event `CustomerData` |
+| `OrderAddressRepositoryInterface::save` | `Plugin\Sales\SyncEditedOrderAddress` | `yespo.order.sync` | `OrderConsumer::processSyncMessage` | `POST /api/v1/orders` (one order) |
+| `sales_order_place_after` + `sales_order_save_commit_after` | `OrderPlaceFlagObserver` + `OrderPlacedObserver` | `yespo.event.publish` | `EventConsumer::process` | `POST {tracker_url}` event `PurchasedItems` |
+| `customer_save_after`, address save (the customer's own storefront session or REST / GraphQL token) | same observers | `yespo.event.publish` | `EventConsumer::process` | `POST {tracker_url}` event `CustomerData` |
 | `customer_login` | `CustomerLoginObserver` | `yespo.event.publish` | `EventConsumer::process` | `POST {tracker_url}` event `CustomerData` |
 | `sales_quote_save_commit_after` | `CartChangeObserver` | `yespo.event.publish` | `EventConsumer::process` | `POST {tracker_url}` event `StatusCart` |
 | `Wishlist::addNewItem` | `Plugin\Wishlist\TrackAddedItem` | `yespo.event.publish` | `EventConsumer::process` | `POST {tracker_url}` event `AddToWishlist` |
@@ -796,5 +889,5 @@ Further reading on Yespo's side:
 
 * Questions about the Yespo account, API keys or limits: <https://yespo.io/contact-us>.
 * Release history: [CHANGELOG.md](CHANGELOG.md).
-* License: Open Software License 3.0 / Academic Free License 3.0, see [`LICENSE.txt`](LICENSE.txt),
-  [`LICENSE_AFL.txt`](LICENSE_AFL.txt) and the `license` field of `composer.json`.
+* License: Open Software License 3.0 or Academic Free License 3.0, at your option, see [`COPYING.txt`](COPYING.txt).
+  Full texts: [`LICENSE.txt`](LICENSE.txt), [`LICENSE_AFL.txt`](LICENSE_AFL.txt).

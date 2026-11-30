@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -15,6 +16,7 @@ use Yespo\Cdp\Model\Logging\MonitoringLogger;
 use Magento\Framework\Serialize\Serializer\Json as JsonSerializer;
 use Magento\Store\Model\Store;
 use Magento\Store\Model\StoreManagerInterface;
+use Magento\Store\Model\Website;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
@@ -120,6 +122,32 @@ class MonitoringLoggerTest extends TestCase
         $this->assertSame('example.com', $data['domain'] ?? null);
         $this->assertSame('1-100', $data['batchRange'] ?? null);
         $this->assertSame(500, $data['statusCode'] ?? null);
+    }
+
+    /**
+     * @return void
+     */
+    public function testBuildDataUsesTheConnectedWebsiteDomainNotTheCurrentStore(): void
+    {
+        $connectedStore = $this->getMockBuilder(Store::class)
+            ->disableOriginalConstructor()
+            ->onlyMethods(['getBaseUrl'])
+            ->getMock();
+        $connectedStore->method('getBaseUrl')->willReturn('https://second.example.com/');
+        $website = $this->getMockBuilder(Website::class)
+            ->disableOriginalConstructor()
+            ->onlyMethods(['getDefaultStore'])
+            ->getMock();
+        $website->method('getDefaultStore')->willReturn($connectedStore);
+
+        $config = $this->createMock(Config::class);
+        $config->method('getConnectedWebsiteId')->willReturn(2);
+        $this->storeManager->method('getWebsite')->with(2)->willReturn($website);
+
+        $logger = new MonitoringLogger($this->apiClient, $config, $this->logger, $this->storeManager, new JsonSerializer());
+        $data   = json_decode($logger->buildData(), true);
+        $this->assertIsArray($data);
+        $this->assertSame('second.example.com', $data['domain'] ?? null);
     }
 
     public function testBuildDataDomainFallsBackToEmptyOnException(): void

@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -41,7 +42,6 @@ class ContactBulkBatchConsumerTest extends AbstractYespoIntegrationTestCase
             'yespo_cdp_contacts/sync/sync_on_update'          => '0',
             'yespo_cdp_contacts/sync/sync_phone_enabled'      => '1',
             'yespo_cdp_contacts/sync/phone_attribute_code'    => self::PHONE_ATTRIBUTE,
-            'yespo_cdp_contacts/sync/default_calling_code'    => '380',
             'yespo_cdp_options/contacts_advanced/bulk_batch_size' => '2000',
             'yespo_cdp_contacts/sync/contact_fields_mapping'  => '',
         ] as $path => $value) {
@@ -84,7 +84,7 @@ class ContactBulkBatchConsumerTest extends AbstractYespoIntegrationTestCase
         $customerId = (int) $this->objectManager->get(CustomerRepositoryInterface::class)->save($customer)->getId();
 
         $model = $this->objectManager->create(CustomerFactory::class)->create()->load($customerId);
-        $model->setData(self::PHONE_ATTRIBUTE, '0501111111');
+        $model->setData(self::PHONE_ATTRIBUTE, '+380 50 111 11 11');
         $model->getResource()->saveAttribute($model, self::PHONE_ATTRIBUTE);
 
         return $customerId;

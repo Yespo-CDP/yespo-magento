@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -10,6 +11,7 @@ namespace Yespo\Cdp\Model\Queue\Consumer;
 use Yespo\Cdp\Api\ApiClientInterface;
 use Yespo\Cdp\Exception\ApiException;
 use Yespo\Cdp\Logger\Logger;
+use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
 use Magento\Framework\Serialize\SerializerInterface;
@@ -24,12 +26,14 @@ class EventConsumer
      * @param MonitoringLogger $monitoringLogger
      * @param Logger $logger
      * @param SerializerInterface $serializer
+     * @param Config $config
      */
     public function __construct(
         private readonly ApiClientInterface $apiClient,
         private readonly MonitoringLogger $monitoringLogger,
         private readonly Logger $logger,
-        private readonly SerializerInterface $serializer
+        private readonly SerializerInterface $serializer,
+        private readonly Config $config
     ) {
     }
 
@@ -39,6 +43,11 @@ class EventConsumer
      */
     public function process(string $message): void
     {
+        if (!$this->config->isEnabledRaw()) {
+            $this->logger->info('Yespo CDP: tracking event discarded - the integration is disabled or paused.');
+            return;
+        }
+
         try {
             /** @var array<string, mixed> $data */
             $data = (array) $this->serializer->unserialize($message);
@@ -74,6 +83,14 @@ class EventConsumer
         $generalInfo = is_array($data['GeneralInfo'] ?? null) ? $data['GeneralInfo'] : [];
         $eventName   = (string) ($generalInfo['eventName'] ?? '');
 
+        if (!$this->hasScCookie($generalInfo)) {
+            $this->logger->info(sprintf(
+                'Yespo CDP: tracking event %s skipped - the request carried no sc cookie.',
+                $eventName !== '' ? $eventName : 'unknown'
+            ));
+            return;
+        }
+
         try {
             $response = $this->apiClient->sendTrackingEvent($data);
             $this->monitoringLogger->logInfo(
@@ -97,6 +114,17 @@ class EventConsumer
         } catch (\Throwable $e) {
             $this->logger->error('EventConsumer::process: ' . $e->getMessage());
         }
+    }
+
+    /**
+     * @param array<string, mixed> $generalInfo
+     * @return bool
+     */
+    private function hasScCookie(array $generalInfo): bool
+    {
+        $cookies = $generalInfo['cookies'] ?? null;
+
+        return is_array($cookies) && trim((string) ($cookies['sc'] ?? '')) !== '';
     }
 
     /**

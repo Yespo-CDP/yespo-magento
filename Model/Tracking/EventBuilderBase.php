@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -42,7 +43,7 @@ abstract class EventBuilderBase
             'datetime'  => (int) (microtime(true) * 1000),
         ];
 
-        foreach (['externalCustomerId', 'user_email', 'user_name', 'user_phone', 'user_es_contact_id'] as $key) {
+        foreach (['externalCustomerId', 'user_email', 'user_name', 'user_phone'] as $key) {
             if (isset($identity[$key]) && $identity[$key] !== '') {
                 $info[$key] = $identity[$key];
             }

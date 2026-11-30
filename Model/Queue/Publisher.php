@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -30,8 +31,6 @@ class Publisher
     }
 
     /**
-     * Publishes after the open transaction commits; a rollback drops the message.
-     *
      * @param string $topic
      * @param array<string, mixed> $data
      * @return void

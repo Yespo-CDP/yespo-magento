@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -8,6 +9,7 @@ declare(strict_types=1);
 namespace Yespo\Cdp\Controller\Adminhtml\Setup;
 
 use Yespo\Cdp\Logger\ThrowableFormatter;
+use Yespo\Cdp\Model\Config\StateWriter;
 use Yespo\Cdp\Model\Contact\DataSyncState;
 use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
@@ -34,19 +36,22 @@ class DisableDataSync extends Action implements HttpPostActionInterface
      * @param DataSyncState $dataSyncState
      * @param MonitoringLogger $monitoringLogger
      * @param LockManagerInterface $lockManager
+     * @param StateWriter $stateWriter
      */
     public function __construct(
         Context $context,
         private readonly JsonFactory $resultJsonFactory,
         private readonly DataSyncState $dataSyncState,
         private readonly MonitoringLogger $monitoringLogger,
-        private readonly LockManagerInterface $lockManager
+        private readonly LockManagerInterface $lockManager,
+        private readonly StateWriter $stateWriter
     ) {
         parent::__construct($context);
     }
 
     /**
      * @return Json
+     * @throws \Magento\Framework\Exception\SessionException
      */
     public function execute(): Json
     {
@@ -63,7 +68,6 @@ class DisableDataSync extends Action implements HttpPostActionInterface
 
         try {
             $this->dataSyncState->save(['data_sync_enabled' => false]);
-            $this->dataSyncState->startNewRun();
             $this->monitoringLogger->logInfo(
                 EventCode::DATA_SYNC_DISABLED,
                 $this->monitoringLogger->buildData()
@@ -71,7 +75,7 @@ class DisableDataSync extends Action implements HttpPostActionInterface
         } catch (\Throwable $e) {
             $this->monitoringLogger->logError(
                 EventCode::DATA_SYNC_FAILED,
-                ThrowableFormatter::describe($e),
+                ThrowableFormatter::describeForRemote($e),
                 $this->monitoringLogger->buildData()
             );
             return $result->setData([
@@ -82,10 +86,12 @@ class DisableDataSync extends Action implements HttpPostActionInterface
             $this->lockManager->unlock(self::LOCK_NAME);
         }
 
-        $this->_session->start();
-        $this->messageManager->addWarningMessage(
-            (string) __('Please flush the cache (System > Cache Management > Flush Magento Cache) so the storefront picks up the changed Data sync state.')
-        );
+        if (!$this->stateWriter->cleanConfigCache()) {
+            $this->_session->start();
+            $this->messageManager->addWarningMessage(
+                (string) __('Please flush the cache (System > Cache Management > Flush Magento Cache) so the storefront picks up the changed Data sync state.')
+            );
+        }
 
         return $result->setData(array_merge(['success' => true], $this->dataSyncState->getSnapshot()));
     }

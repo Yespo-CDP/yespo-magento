@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -9,6 +10,7 @@ namespace Yespo\Cdp\Test\Unit\Controller\Adminhtml\Setup;
 
 use Yespo\Cdp\Controller\Adminhtml\Setup\RetryDataSync;
 use Yespo\Cdp\Model\Config;
+use Yespo\Cdp\Model\Contact\DataSyncResumer;
 use Yespo\Cdp\Model\Contact\DataSyncState;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
 use Yespo\Cdp\Model\Queue\Publisher;
@@ -51,7 +53,7 @@ class RetryDataSyncTest extends TestCase
             $this->resultJsonFactory,
             $this->config,
             $this->dataSyncState,
-            $this->publisher,
+            new DataSyncResumer($this->config, $this->dataSyncState, $this->publisher, $this->lockManager),
             $this->lockManager,
             $this->createMock(MonitoringLogger::class)
         );
@@ -90,7 +92,7 @@ class RetryDataSyncTest extends TestCase
         $this->publisher->expects($this->never())->method('publish');
 
         $json->expects($this->once())->method('setData')
-            ->with(['success' => false, 'error' => 'Reconnect the integration with a valid API key first.']);
+            ->with(['success' => false, 'error' => 'Invalid API key. Disable integration and try again using a valid API key with Full access permissions. The configuration will restart, but any data already transferred will not be lost.']);
 
         $this->controller->execute();
     }
@@ -105,7 +107,7 @@ class RetryDataSyncTest extends TestCase
         $this->publisher->expects($this->never())->method('publish');
 
         $json->expects($this->once())->method('setData')
-            ->with(['success' => false, 'error' => 'Reconnect the integration with a valid API key first.']);
+            ->with(['success' => false, 'error' => 'Invalid API key. Disable integration and try again using a valid API key with Full access permissions. The configuration will restart, but any data already transferred will not be lost.']);
 
         $this->controller->execute();
     }
@@ -160,6 +162,27 @@ class RetryDataSyncTest extends TestCase
     /**
      * @return void
      */
+    public function testExecuteChangesNothingWhenNoRowIsInError(): void
+    {
+        $json = $this->makeJson();
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(true);
+        $this->config->method('getContactsErrorTypeRaw')->willReturn(Config::CONTACTS_ERROR_TYPE_NONE);
+        $this->config->method('getOrdersErrorTypeRaw')->willReturn(Config::CONTACTS_ERROR_TYPE_NONE);
+        $this->dataSyncState->method('getSnapshot')->willReturn(['sectionState' => 'loading']);
+
+        $this->dataSyncState->expects($this->never())->method('save');
+        $this->dataSyncState->expects($this->never())->method('startNewRun');
+        $this->publisher->expects($this->never())->method('publish');
+        $this->lockManager->expects($this->once())->method('unlock')->with('yespo_cdp_data_sync');
+        $json->expects($this->once())->method('setData')
+            ->with(['success' => true, 'sectionState' => 'loading']);
+
+        $this->controller->execute();
+    }
+
+    /**
+     * @return void
+     */
     public function testExecutePutsTheRowBackIntoARetryableErrorWhenTheBatchCannotBeQueued(): void
     {
         $json = $this->makeJson();
@@ -196,7 +219,7 @@ class RetryDataSyncTest extends TestCase
             $this->resultJsonFactory,
             $this->config,
             $this->dataSyncState,
-            $this->publisher,
+            new DataSyncResumer($this->config, $this->dataSyncState, $this->publisher, $this->lockManager),
             $this->lockManager,
             $this->createMock(MonitoringLogger::class)
         );

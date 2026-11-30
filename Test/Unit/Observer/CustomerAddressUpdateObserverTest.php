@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -9,8 +10,11 @@ namespace Yespo\Cdp\Test\Unit\Observer;
 
 use Yespo\Cdp\Logger\Logger;
 use Yespo\Cdp\Model\Config;
+use Yespo\Cdp\Model\Contact\PendingDeleteTracker;
 use Yespo\Cdp\Model\Contact\PendingResyncTracker;
+use Yespo\Cdp\Model\Order\PendingOrderResyncTracker;
 use Yespo\Cdp\Model\Queue\Publisher;
+use Yespo\Cdp\Model\Queue\RealtimeSyncDispatcher;
 use Yespo\Cdp\Model\Tracking\CustomerDataBuilder;
 use Yespo\Cdp\Model\Tracking\IdentityResolver;
 use Yespo\Cdp\Model\Tracking\ScCookieReader;
@@ -28,6 +32,9 @@ use PHPUnit\Framework\TestCase;
 
 class CustomerAddressUpdateObserverTest extends TestCase
 {
+    private const DEFAULT_ADDRESS_OFFSET = 1000;
+
+    private bool $currentStoreAllowed = true;
     private Config&MockObject $config;
     private Publisher&MockObject $publisher;
     private Logger&MockObject $logger;
@@ -45,9 +52,12 @@ class CustomerAddressUpdateObserverTest extends TestCase
     protected function setUp(): void
     {
         $this->config                = $this->createMock(Config::class);
+        $this->config->method('wasDataSyncEverStarted')->willReturn(true);
         $this->publisher              = $this->createMock(Publisher::class);
         $this->logger                 = $this->createMock(Logger::class);
         $this->websiteScopeValidator  = $this->createMock(WebsiteScopeValidator::class);
+        $this->websiteScopeValidator->method('isCurrentStoreAllowed')
+            ->willReturnCallback(fn (): bool => $this->currentStoreAllowed);
         $this->customerFactory        = $this->createMock(CustomerFactory::class);
         $this->pendingResyncTracker   = $this->createMock(PendingResyncTracker::class);
         $this->identityResolver       = $this->createMock(IdentityResolver::class);
@@ -59,12 +69,23 @@ class CustomerAddressUpdateObserverTest extends TestCase
 
     /**
      * @param bool $isStorefront
+     * @param bool $isApi
+     * @param string|null $scCookie
+     * @param bool $isSessionApi
      * @return CustomerAddressUpdateObserver
      */
-    private function makeAddressObserver(bool $isStorefront): CustomerAddressUpdateObserver
-    {
+    private function makeAddressObserver(
+        bool $isStorefront,
+        bool $isApi = false,
+        ?string $scCookie = null,
+        bool $isSessionApi = false
+    ): CustomerAddressUpdateObserver {
         $storefrontGuard = $this->createMock(StorefrontGuard::class);
-        $storefrontGuard->method('isCustomerSession')->willReturn($isStorefront);
+        $storefrontGuard->method('isOwnStorefrontSession')->willReturn($isStorefront);
+        $storefrontGuard->method('isOwnApiRequest')->willReturn($isApi);
+        $storefrontGuard->method('isOwnSessionApiRequest')->willReturn($isSessionApi);
+        $cookieManager = $this->createMock(CookieManagerInterface::class);
+        $cookieManager->method('getCookie')->willReturn($scCookie);
 
         return new CustomerAddressUpdateObserver(
             $this->config,
@@ -73,10 +94,16 @@ class CustomerAddressUpdateObserverTest extends TestCase
             $this->websiteScopeValidator,
             $this->customerFactory,
             $this->createMock(CustomerResource::class),
-            $this->pendingResyncTracker,
+            new RealtimeSyncDispatcher(
+                $this->config,
+                $this->publisher,
+                $this->pendingResyncTracker,
+                $this->createMock(PendingDeleteTracker::class),
+                $this->createMock(PendingOrderResyncTracker::class)
+            ),
             $this->identityResolver,
             $this->customerDataBuilder,
-            new ScCookieReader($this->createMock(CookieManagerInterface::class)),
+            new ScCookieReader($cookieManager),
             $storefrontGuard,
             $this->snapshots
         );
@@ -90,6 +117,7 @@ class CustomerAddressUpdateObserverTest extends TestCase
     {
         $address = $this->getMockBuilder(Address::class)->disableOriginalConstructor()->onlyMethods([])->getMock();
         $address->setData('customer_id', (string) $customerId);
+        $address->setId(self::DEFAULT_ADDRESS_OFFSET + $customerId);
         return $address;
     }
 
@@ -108,6 +136,7 @@ class CustomerAddressUpdateObserverTest extends TestCase
         $customer->setId($id);
         $customer->setData('website_id', $websiteId);
         $customer->setData('store_id', $storeId);
+        $customer->setData('default_billing', (string) (self::DEFAULT_ADDRESS_OFFSET + $id));
         return $customer;
     }
 
@@ -149,7 +178,7 @@ class CustomerAddressUpdateObserverTest extends TestCase
         $this->config->method('isSyncOnUpdateEnabled')->willReturn(true);
         $this->config->method('isSyncAddressEnabled')->willReturn(true);
         $this->config->method('isOrdersImportComplete')->willReturn(false);
-        $this->websiteScopeValidator->method('isWebsiteAllowed')->willReturn(true);
+        $this->websiteScopeValidator->method('isCustomerWebsiteAllowed')->willReturn(true);
         $this->customerFactory->method('create')->willReturn($this->makeCustomer(212));
         $this->publisher->expects($this->never())->method('publish');
         $this->pendingResyncTracker->expects($this->once())->method('record')->with(212);
@@ -170,7 +199,7 @@ class CustomerAddressUpdateObserverTest extends TestCase
         $this->config->method('isSyncOnUpdateEnabled')->willReturn(true);
         $this->config->method('isSyncAddressEnabled')->willReturn(true);
         $this->config->method('isOrdersImportComplete')->willReturn(true);
-        $this->websiteScopeValidator->method('isWebsiteAllowed')->willReturn(true);
+        $this->websiteScopeValidator->method('isCustomerWebsiteAllowed')->willReturn(true);
         $this->customerFactory->method('create')->willReturn($this->makeCustomer(213));
         $this->publisher->expects($this->never())->method('publish');
         $this->pendingResyncTracker->expects($this->never())->method('record');
@@ -236,7 +265,7 @@ class CustomerAddressUpdateObserverTest extends TestCase
         $this->config->method('isSyncOnUpdateEnabled')->willReturn(true);
         $this->config->method('isSyncAddressEnabled')->willReturn(true);
         $this->config->method('isSyncPhoneEnabled')->willReturn(false);
-        $this->websiteScopeValidator->method('isWebsiteAllowed')->willReturn(true);
+        $this->websiteScopeValidator->method('isCustomerWebsiteAllowed')->willReturn(true);
         $this->customerFactory->method('create')->willReturn($this->makeCustomer(206));
 
         $address = $this->makeUnchangedAddress(206);
@@ -244,6 +273,36 @@ class CustomerAddressUpdateObserverTest extends TestCase
 
         $this->publisher->expects($this->once())->method('publish')
             ->with('yespo.contact.sync', ['customer_id' => 206, 'storeId' => 1]);
+
+        $this->observer->execute($this->makeObserver($address));
+    }
+
+    public function testExecuteAsksToClearWhenAFieldOfTheDefaultAddressIsEmptied(): void
+    {
+        $this->configureDefaultSwitch();
+        $this->customerFactory->method('create')->willReturn($this->makeCustomer(208));
+
+        $address = $this->makeUnchangedAddress(208);
+        $address->setOrigData('region', 'Kyivska');
+        $address->setData('region', '');
+
+        $this->publisher->expects($this->once())->method('publish')
+            ->with('yespo.contact.sync', ['customer_id' => 208, 'storeId' => 1, 'reset_absent' => true]);
+
+        $this->observer->execute($this->makeObserver($address));
+    }
+
+    public function testExecuteSkipsAChangeOfAnAddressThatIsNotTheDefaultOne(): void
+    {
+        $this->configureDefaultSwitch();
+        $customer = $this->makeCustomer(207);
+        $customer->setData('default_billing', '1');
+        $this->customerFactory->method('create')->willReturn($customer);
+
+        $address = $this->makeUnchangedAddress(207);
+        $address->setData('city', 'Kyiv');
+
+        $this->publisher->expects($this->never())->method('publish');
 
         $this->observer->execute($this->makeObserver($address));
     }
@@ -259,7 +318,7 @@ class CustomerAddressUpdateObserverTest extends TestCase
         $this->config->method('isSyncOnUpdateEnabled')->willReturn(true);
         $this->config->method('isSyncAddressEnabled')->willReturn($syncAddress);
         $this->config->method('isSyncPhoneEnabled')->willReturn(false);
-        $this->websiteScopeValidator->method('isWebsiteAllowed')->willReturn(true);
+        $this->websiteScopeValidator->method('isCustomerWebsiteAllowed')->willReturn(true);
     }
 
     /**
@@ -283,7 +342,9 @@ class CustomerAddressUpdateObserverTest extends TestCase
     public function testExecuteComparesWithTheStoredValuesWhenASnapshotIsPresent(): void
     {
         $this->configureDefaultSwitch();
-        $this->customerFactory->method('create')->willReturn($this->makeCustomer(206));
+        $customer = $this->makeCustomer(206);
+        $customer->setData('default_billing', '12');
+        $this->customerFactory->method('create')->willReturn($customer);
         $stored = ['street' => "Khreshchatyk 1\napt. 5", 'city' => 'Kyiv', 'region' => null, 'postcode' => '01001',
             'country_id' => 'UA', 'telephone' => '+380501234567'];
         $saved = ['street' => "Khreshchatyk 1\napt. 5", 'city' => 'Kyiv', 'postcode' => '01001', 'country_id' => 'UA'];
@@ -312,11 +373,67 @@ class CustomerAddressUpdateObserverTest extends TestCase
         $this->customerFactory->method('create')->willReturn($customer);
 
         $this->publisher->expects($this->once())->method('publish')
-            ->with('yespo.contact.sync', ['customer_id' => 5272, 'storeId' => 1]);
+            ->with('yespo.contact.sync', ['customer_id' => 5272, 'storeId' => 1, 'reset_absent' => true]);
 
         $this->observer->execute($this->makeObserver(
             $this->makeAddressWithDefaultFlag(5272, 39, 'is_default_billing', '1')
         ));
+    }
+
+    /**
+     * @return void
+     */
+    public function testExecutePublishesWhenAnUnchangedAddressBecomesTheFirstDefault(): void
+    {
+        $this->configureDefaultSwitch();
+        $customer = $this->makeCustomer(5272);
+        $customer->setData('default_billing', null);
+        $this->customerFactory->method('create')->willReturn($customer);
+
+        $this->publisher->expects($this->once())->method('publish')
+            ->with('yespo.contact.sync', ['customer_id' => 5272, 'storeId' => 1]);
+
+        $this->observer->execute($this->makeObserver(
+            $this->makeAddressWithDefaultFlag(5272, 39, 'is_default_billing', true)
+        ));
+    }
+
+    /**
+     * @return void
+     */
+    public function testExecuteResetsAbsentFieldsWhenTheFirstBillingDefaultReplacesTheShippingAddress(): void
+    {
+        $this->configureDefaultSwitch();
+        $customer = $this->makeCustomer(5272);
+        $customer->setData('default_billing', null);
+        $customer->setData('default_shipping', 38);
+        $this->customerFactory->method('create')->willReturn($customer);
+
+        $this->publisher->expects($this->once())->method('publish')
+            ->with('yespo.contact.sync', ['customer_id' => 5272, 'storeId' => 1, 'reset_absent' => true]);
+
+        $this->observer->execute($this->makeObserver(
+            $this->makeAddressWithDefaultFlag(5272, 39, 'is_default_billing', true)
+        ));
+    }
+
+    /**
+     * @return void
+     */
+    public function testExecuteSendsTheFirstDefaultAddressAsARegularUpdate(): void
+    {
+        $this->configureDefaultSwitch();
+        $customer = $this->makeCustomer(5272);
+        $customer->setData('default_billing', null);
+        $this->customerFactory->method('create')->willReturn($customer);
+
+        $address = $this->makeAddressWithDefaultFlag(5272, 39, 'is_default_billing', '1');
+        $address->setData('city', 'Kyiv');
+
+        $this->publisher->expects($this->once())->method('publish')
+            ->with('yespo.contact.sync', ['customer_id' => 5272, 'storeId' => 1]);
+
+        $this->observer->execute($this->makeObserver($address));
     }
 
     public function testExecuteDoesNotPublishWhenTheCurrentDefaultIsSavedUnchanged(): void
@@ -355,7 +472,7 @@ class CustomerAddressUpdateObserverTest extends TestCase
         $this->customerFactory->method('create')->willReturn($customer);
 
         $this->publisher->expects($this->once())->method('publish')
-            ->with('yespo.contact.sync', ['customer_id' => 5272, 'storeId' => 1]);
+            ->with('yespo.contact.sync', ['customer_id' => 5272, 'storeId' => 1, 'reset_absent' => true]);
 
         $this->observer->execute($this->makeObserver(
             $this->makeAddressWithDefaultFlag(5272, 39, 'is_default_shipping', '1')
@@ -381,7 +498,7 @@ class CustomerAddressUpdateObserverTest extends TestCase
         $this->config->method('isSyncAddressEnabled')->willReturn(false);
         $this->config->method('isSyncPhoneEnabled')->willReturn(true);
         $this->config->method('getPhoneAttributeCode')->willReturn('');
-        $this->websiteScopeValidator->method('isWebsiteAllowed')->willReturn(true);
+        $this->websiteScopeValidator->method('isCustomerWebsiteAllowed')->willReturn(true);
         $this->customerFactory->method('create')->willReturn($this->makeCustomer(207));
 
         $address = $this->makeUnchangedAddress(207);
@@ -425,7 +542,8 @@ class CustomerAddressUpdateObserverTest extends TestCase
         $this->config->method('isDataSyncEnabled')->willReturn(true);
         $this->config->method('isSyncOnUpdateEnabled')->willReturn(true);
         $this->config->method('isSyncAddressEnabled')->willReturn(true);
-        $this->websiteScopeValidator->method('isWebsiteAllowed')->willReturn(false);
+        $this->websiteScopeValidator->method('isCustomerWebsiteAllowed')->willReturn(false);
+        $this->currentStoreAllowed = false;
         $this->customerFactory->method('create')->willReturn($this->makeCustomer(209));
         $this->publisher->expects($this->never())->method('publish');
 
@@ -493,6 +611,53 @@ class CustomerAddressUpdateObserverTest extends TestCase
     /**
      * @return void
      */
+    public function testExecuteTracksPhoneChangeOfTheCustomersOwnApiTokenWithoutTheCookie(): void
+    {
+        $this->enablePhoneTracking();
+        $this->config->method('isSyncOnUpdateEnabled')->willReturn(false);
+        $customer = $this->makeCustomer(304);
+        $customer->setData('default_billing', 57);
+        $this->customerFactory->method('create')->willReturn($customer);
+
+        $address = $this->makeUnchangedAddress(304);
+        $address->setId(57);
+        $address->setData('telephone', '0501234567');
+
+        $this->identityResolver->method('resolve')->willReturn(['externalCustomerId' => '304']);
+        $this->customerDataBuilder->expects($this->once())->method('build')
+            ->with(1, ['externalCustomerId' => '304'], null)
+            ->willReturn(['GeneralInfo' => ['eventName' => 'CustomerData']]);
+
+        $this->makeAddressObserver(false, true, 'SC-OF-WHOEVER-HOLDS-THE-TOKEN')->execute($this->makeObserver($address));
+    }
+
+    /**
+     * @return void
+     */
+    public function testExecuteSendsTheCookieOfTheCustomersOwnSessionBehindAnApiCall(): void
+    {
+        $this->enablePhoneTracking();
+        $this->config->method('isSyncOnUpdateEnabled')->willReturn(false);
+        $customer = $this->makeCustomer(305);
+        $customer->setData('default_billing', 58);
+        $this->customerFactory->method('create')->willReturn($customer);
+
+        $address = $this->makeUnchangedAddress(305);
+        $address->setId(58);
+        $address->setData('telephone', '0501234567');
+
+        $this->identityResolver->method('resolve')->willReturn(['externalCustomerId' => '305']);
+        $this->customerDataBuilder->expects($this->once())->method('build')
+            ->with(1, ['externalCustomerId' => '305'], 'SC-OF-THE-CHECKOUT-BROWSER')
+            ->willReturn(['GeneralInfo' => ['eventName' => 'CustomerData']]);
+
+        $this->makeAddressObserver(false, true, 'SC-OF-THE-CHECKOUT-BROWSER', true)
+            ->execute($this->makeObserver($address));
+    }
+
+    /**
+     * @return void
+     */
     public function testExecuteDoesNotTrackPhoneOfNonDefaultAddress(): void
     {
         $this->enablePhoneTracking();
@@ -539,6 +704,6 @@ class CustomerAddressUpdateObserverTest extends TestCase
         $this->config->method('isCustomerDataTrackingEnabled')->willReturn(true);
         $this->config->method('isSyncPhoneEnabled')->willReturn(true);
         $this->config->method('getPhoneAttributeCode')->willReturn('');
-        $this->websiteScopeValidator->method('isWebsiteAllowed')->willReturn(true);
+        $this->websiteScopeValidator->method('isCustomerWebsiteAllowed')->willReturn(true);
     }
 }

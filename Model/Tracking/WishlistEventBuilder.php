@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -34,6 +35,7 @@ class WishlistEventBuilder extends EventBuilderBase
      * @param array<string, string> $identity
      * @param string|null $scCookie
      * @return array<string, mixed>
+     * @throws \Magento\Framework\Exception\NoSuchEntityException
      */
     public function build(Product $product, int $storeId, array $identity = [], ?string $scCookie = null): array
     {

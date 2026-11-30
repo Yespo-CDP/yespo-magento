@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -71,5 +72,19 @@ class FailedOrdersExtractorTest extends TestCase
         ]);
 
         $this->assertSame('Invalid date; {"order":{"externalOrderId":"7"}}', $description);
+    }
+
+    /**
+     * @return void
+     */
+    public function testDescribeErrorsKeepsOnlyTheErrorTexts(): void
+    {
+        $result = $this->extractor->describeErrors([
+            ['order' => ['email' => 'a@b.c'], 'error' => 'Invalid name'],
+            ['order' => ['email' => 'd@e.f'], 'error' => 'Invalid name'],
+            ['order' => ['email' => 'g@h.i']],
+        ]);
+
+        $this->assertSame('Invalid name; no error text', $result);
     }
 }

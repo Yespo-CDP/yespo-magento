@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -101,8 +102,6 @@ class ConfigurableVariantResolver
     }
 
     /**
-     * The cheapest salable variant (matches the storefront's "As low as"), else the first one.
-     *
      * @param Product $product
      * @return Product|null
      */

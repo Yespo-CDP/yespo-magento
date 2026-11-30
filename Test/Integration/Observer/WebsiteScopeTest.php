@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -161,5 +162,55 @@ class WebsiteScopeTest extends AbstractYespoIntegrationTestCase
         );
         $this->assertNotContains((string) $other, $sent);
         $this->assertNotEmpty($sent, 'the customers of website 1 are sent');
+    }
+
+    /**
+     * @return void
+     */
+    public function testWithSharedAccountsACustomerOfTheOtherWebsiteIsSynced(): void
+    {
+        $this->setConfig('customer/account_share/scope', '0');
+
+        $other = $this->createCustomer(2, 4);
+
+        $this->assertTrue($this->isQueued('yespo.contact.sync', 'customer_id', $other));
+    }
+
+    /**
+     * @return void
+     */
+    public function testWithSharedAccountsAnOrderOfTheOtherWebsiteIsStillNotSynced(): void
+    {
+        $this->setConfig('customer/account_share/scope', '0');
+        $repository = $this->objectManager->get(OrderRepositoryInterface::class);
+        $order      = $repository->get($this->orderOfStore(4));
+        $order->setCustomerNote('Yespo shared scope test ' . uniqid());
+        $repository->save($order);
+
+        $this->assertFalse($this->isQueued('yespo.order.sync', 'order_id', $this->orderOfStore(4)));
+    }
+
+    /**
+     * @return void
+     */
+    public function testWithSharedAccountsTheContactImportTakesTheOtherWebsite(): void
+    {
+        $this->setConfig('customer/account_share/scope', '0');
+        $other = $this->createCustomer(2, 4);
+        $this->connection()->delete($this->table('queue_message'), ['topic_name LIKE ?' => 'yespo.%']);
+        $this->setRawConfig('yespo_cdp_contacts/sync/contacts_next_batch', '1');
+        $this->setRawConfig('yespo_cdp_contacts/sync/contacts_last_id', (string) ($other - 1));
+        $this->curl->respond(200, ['asyncSessionId' => 'session-1']);
+
+        $this->objectManager->get(ContactBulkBatchConsumer::class)
+            ->processBatch((string) json_encode(['batch' => 1, 'run_id' => 1]));
+
+        $imports = $this->curl->requestsTo('POST', '/api/v1/contacts');
+        $this->assertCount(1, $imports);
+        $sent = array_map(
+            static fn (array $contact): string => (string) $contact['externalCustomerId'],
+            (array) json_decode($imports[0]['body'], true)['contacts']
+        );
+        $this->assertSame([(string) $other], $sent);
     }
 }

@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -12,6 +13,8 @@ use Yespo\Cdp\Model\Order\DownloadablePurchasedLinksResolver;
 use Yespo\Cdp\Model\Order\OrderMapper;
 use Yespo\Cdp\Model\Order\OrderProductDataResolver;
 use Yespo\Cdp\Model\Order\OrderStatusMapper;
+use Yespo\Cdp\Model\Contact\ContactNameValidator;
+use Yespo\Cdp\Model\PhoneNormalizer;
 use Yespo\Cdp\Logger\Logger;
 use Yespo\Cdp\Model\Product\BundlePriceAllocator;
 use Yespo\Cdp\Model\Pricing\ShopperPrice;
@@ -36,6 +39,12 @@ class OrderMapperTest extends TestCase
     private OrderProductDataResolver&MockObject $productDataResolver;
     private DownloadablePurchasedLinksResolver&MockObject $downloadableLinksResolver;
     private OrderMapper $mapper;
+    private Config&MockObject $yespoConfig;
+    private Logger&MockObject $logger;
+    private string $billingTelephone = '+15551234567';
+    private string $billingFirstname = 'John';
+    private string $billingLastname = 'Doe';
+    private bool $phoneSync = true;
 
     /**
      * @return void
@@ -54,6 +63,10 @@ class OrderMapperTest extends TestCase
 
         $this->downloadableLinksResolver = $this->createMock(DownloadablePurchasedLinksResolver::class);
         $this->downloadableLinksResolver->method('forOrderItem')->willReturn([]);
+
+        $this->logger = $this->createMock(Logger::class);
+        $this->yespoConfig = $this->createMock(Config::class);
+        $this->yespoConfig->method('isSyncPhoneEnabled')->willReturnCallback(fn (): bool => $this->phoneSync);
 
         $this->mapper = $this->newMapper($this->productDataResolver, $this->downloadableLinksResolver);
     }
@@ -79,7 +92,10 @@ class OrderMapperTest extends TestCase
             ),
             $this->shopperPrice,
             $this->appState,
-            $this->createMock(Logger::class)
+            $this->logger,
+            $this->yespoConfig,
+            new PhoneNormalizer(),
+            new ContactNameValidator()
         );
     }
 
@@ -143,13 +159,15 @@ class OrderMapperTest extends TestCase
      * @param int|null $customerId
      * @param list<OrderItem&MockObject> $items
      * @param (Payment&MockObject)|null $payment
+     * @param string $customerEmail
      * @return Order&MockObject
      */
     private function makeOrder(
         bool $withBilling = true,
         ?int $customerId = null,
         array $items = [],
-        ?Payment $payment = null
+        ?Payment $payment = null,
+        string $customerEmail = 'john.doe@example.com'
     ): Order&MockObject {
         $order = $this->getMockBuilder(Order::class)->disableOriginalConstructor()->getMock();
         $order->method('getIncrementId')->willReturn('000000123');
@@ -160,7 +178,7 @@ class OrderMapperTest extends TestCase
         $order->method('getStoreId')->willReturn(1);
         $order->method('getCreatedAt')->willReturn('2026-08-29 13:10:49');
         $order->method('getOrderCurrencyCode')->willReturn('USD');
-        $order->method('getCustomerEmail')->willReturn('john.doe@example.com');
+        $order->method('getCustomerEmail')->willReturn($customerEmail);
         $order->method('getShippingDescription')->willReturn('Flat Rate - Fixed');
         $order->method('getShippingAmount')->willReturn(5.0);
         $order->method('getDiscountAmount')->willReturn(-10.0);
@@ -172,9 +190,9 @@ class OrderMapperTest extends TestCase
 
         if ($withBilling) {
             $billingAddress = $this->getMockBuilder(OrderAddress::class)->disableOriginalConstructor()->getMock();
-            $billingAddress->method('getTelephone')->willReturn('+15551234567');
-            $billingAddress->method('getFirstname')->willReturn('John');
-            $billingAddress->method('getLastname')->willReturn('Doe');
+            $billingAddress->method('getTelephone')->willReturn($this->billingTelephone);
+            $billingAddress->method('getFirstname')->willReturn($this->billingFirstname);
+            $billingAddress->method('getLastname')->willReturn($this->billingLastname);
             $billingAddress->method('getStreet')->willReturn(['1 Main St']);
             $billingAddress->method('getCity')->willReturn('Springfield');
             $billingAddress->method('getRegion')->willReturn('IL');
@@ -186,6 +204,17 @@ class OrderMapperTest extends TestCase
         }
 
         return $order;
+    }
+
+    /**
+     * @return void
+     */
+    public function testMapSendsTheCustomerEmailInLowerCase(): void
+    {
+        $order  = $this->makeOrder(true, null, [], null, ' John.Doe@Example.COM ');
+        $result = $this->mapper->map($order);
+
+        $this->assertSame('john.doe@example.com', $result['email']);
     }
 
     /**
@@ -211,6 +240,21 @@ class OrderMapperTest extends TestCase
     /**
      * @return void
      */
+    public function testMapLeavesOutANameYespoWouldRejectAndKeepsTheOrder(): void
+    {
+        $this->billingFirstname = 'Ivan (Vanya)';
+        $this->billingLastname  = 'Shevchenko';
+
+        $result = $this->mapper->map($this->makeOrder(true));
+
+        $this->assertArrayNotHasKey('firstName', $result);
+        $this->assertSame('Shevchenko', $result['lastName']);
+        $this->assertSame('000000123', $result['externalOrderId']);
+    }
+
+    /**
+     * @return void
+     */
     public function testMapUsesIncrementIdNotEntityIdForExternalOrderId(): void
     {
         $this->assertSame('000000123', $this->mapper->map($this->makeOrder())['externalOrderId']);
@@ -227,6 +271,36 @@ class OrderMapperTest extends TestCase
         $this->assertSame('+15551234567', $result['phone']);
         $this->assertSame('John', $result['firstName']);
         $this->assertSame('Doe', $result['lastName']);
+    }
+
+    /**
+     * @return void
+     */
+    public function testMapNormalizesTheOrderPhoneLikeTheContactPhone(): void
+    {
+        $this->billingTelephone = '+38 (067) 123-45-67';
+
+        $this->assertSame('+380671234567', $this->mapper->map($this->makeOrder(true))['phone']);
+    }
+
+    /**
+     * @return void
+     */
+    public function testMapLeavesOutAnEmptyBillingPhone(): void
+    {
+        $this->billingTelephone = ' ';
+
+        $this->assertArrayNotHasKey('phone', $this->mapper->map($this->makeOrder(true)));
+    }
+
+    /**
+     * @return void
+     */
+    public function testMapLeavesThePhoneOutWhenPhoneSyncIsOff(): void
+    {
+        $this->phoneSync = false;
+
+        $this->assertArrayNotHasKey('phone', $this->mapper->map($this->makeOrder(true)));
     }
 
     /**
@@ -797,5 +871,45 @@ class OrderMapperTest extends TestCase
             ->willReturnCallback(static fn (string $area, callable $callback): mixed => $callback());
 
         $this->assertSame('Processing', $this->mapper->map($order)['statusDescription']);
+    }
+
+    /**
+     * @return void
+     */
+    public function testLogSkippedListsIncrementIdsAndStatuses(): void
+    {
+        $order = $this->getMockBuilder(Order::class)->disableOriginalConstructor()->getMock();
+        $order->method('getIncrementId')->willReturn('000000032');
+        $order->method('getStatus')->willReturn('custom');
+
+        $this->logger->expects($this->once())->method('info')->with(
+            'Yespo CDP: skipped 1 order(s), status not in Order status mapping: #000000032 (custom)'
+        );
+
+        $this->mapper->logSkipped([$order]);
+    }
+
+    /**
+     * @return void
+     */
+    public function testLogSkippedTruncatesALongList(): void
+    {
+        $order = $this->getMockBuilder(Order::class)->disableOriginalConstructor()->getMock();
+        $order->method('getIncrementId')->willReturn('1');
+        $order->method('getStatus')->willReturn('custom');
+
+        $this->logger->expects($this->once())->method('info')->with($this->stringEndsWith('(custom) and 2 more'));
+
+        $this->mapper->logSkipped(array_fill(0, 52, $order));
+    }
+
+    /**
+     * @return void
+     */
+    public function testLogSkippedIsSilentWithoutOrders(): void
+    {
+        $this->logger->expects($this->never())->method('info');
+
+        $this->mapper->logSkipped([]);
     }
 }

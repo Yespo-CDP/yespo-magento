@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -8,6 +9,7 @@ declare(strict_types=1);
 namespace Yespo\Cdp\Test\Unit\Controller\Adminhtml\Setup;
 
 use Yespo\Cdp\Controller\Adminhtml\Setup\DisableDataSync;
+use Yespo\Cdp\Model\Config\StateWriter;
 use Yespo\Cdp\Model\Contact\DataSyncState;
 use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
@@ -26,6 +28,8 @@ class DisableDataSyncTest extends TestCase
     private DataSyncState&MockObject $dataSyncState;
     private MonitoringLogger&MockObject $monitoringLogger;
     private LockManagerInterface&MockObject $lockManager;
+    private StateWriter&MockObject $stateWriter;
+    private ManagerInterface&MockObject $messageManager;
     private DisableDataSync $controller;
 
     /**
@@ -35,12 +39,14 @@ class DisableDataSyncTest extends TestCase
     {
         $context = $this->getMockBuilder(Context::class)->disableOriginalConstructor()->getMock();
         $context->method('getSession')->willReturn($this->createMock(Session::class));
-        $context->method('getMessageManager')->willReturn($this->createMock(ManagerInterface::class));
+        $this->messageManager = $this->createMock(ManagerInterface::class);
+        $context->method('getMessageManager')->willReturn($this->messageManager);
 
         $this->resultJsonFactory = $this->createMock(JsonFactory::class);
         $this->dataSyncState     = $this->createMock(DataSyncState::class);
         $this->monitoringLogger  = $this->createMock(MonitoringLogger::class);
         $this->lockManager       = $this->createMock(LockManagerInterface::class);
+        $this->stateWriter       = $this->createMock(StateWriter::class);
 
         $this->monitoringLogger->method('buildData')->willReturnCallback(
             static fn (array $context = []): string => (string) json_encode($context)
@@ -52,20 +58,23 @@ class DisableDataSyncTest extends TestCase
             $this->resultJsonFactory,
             $this->dataSyncState,
             $this->monitoringLogger,
-            $this->lockManager
+            $this->lockManager,
+            $this->stateWriter
         );
     }
 
-    public function testExecuteDisablesSyncBumpsRunIdAndReturnsSnapshot(): void
+    public function testExecuteDisablesSyncKeepsRunIdAndReturnsSnapshot(): void
     {
         $json = $this->createMock(Json::class);
         $json->method('setData')->willReturnSelf();
         $this->resultJsonFactory->method('create')->willReturn($json);
 
         $this->dataSyncState->expects($this->once())->method('save')->with(['data_sync_enabled' => false]);
-        $this->dataSyncState->expects($this->once())->method('startNewRun')->willReturn(4);
+        $this->dataSyncState->expects($this->never())->method('startNewRun');
         $this->dataSyncState->method('getSnapshot')->willReturn(['dataSyncEnabled' => false, 'sectionState' => 'error']);
         $this->lockManager->expects($this->once())->method('unlock')->with('yespo_cdp_data_sync');
+
+        $this->stateWriter->expects($this->once())->method('cleanConfigCache');
 
         $this->monitoringLogger->expects($this->once())->method('logInfo')
             ->with(EventCode::DATA_SYNC_DISABLED, $this->anything());
@@ -73,6 +82,39 @@ class DisableDataSyncTest extends TestCase
 
         $json->expects($this->once())->method('setData')
             ->with(['success' => true, 'dataSyncEnabled' => false, 'sectionState' => 'error']);
+
+        $this->controller->execute();
+    }
+
+    /**
+     * @return void
+     */
+    public function testNoFlushNoticeWhenTheConfigCacheWasCleaned(): void
+    {
+        $json = $this->createMock(Json::class);
+        $json->method('setData')->willReturnSelf();
+        $this->resultJsonFactory->method('create')->willReturn($json);
+        $this->dataSyncState->method('getSnapshot')->willReturn([]);
+        $this->stateWriter->method('cleanConfigCache')->willReturn(true);
+
+        $this->messageManager->expects($this->never())->method('addWarningMessage');
+
+        $this->controller->execute();
+    }
+
+    /**
+     * @return void
+     */
+    public function testFlushNoticeWhenAutomaticCleaningIsOff(): void
+    {
+        $json = $this->createMock(Json::class);
+        $json->method('setData')->willReturnSelf();
+        $this->resultJsonFactory->method('create')->willReturn($json);
+        $this->dataSyncState->method('getSnapshot')->willReturn([]);
+        $this->stateWriter->method('cleanConfigCache')->willReturn(false);
+
+        $this->messageManager->expects($this->once())->method('addWarningMessage')
+            ->with($this->stringContains('Please flush the cache'));
 
         $this->controller->execute();
     }
@@ -93,7 +135,8 @@ class DisableDataSyncTest extends TestCase
             $this->resultJsonFactory,
             $this->dataSyncState,
             $this->monitoringLogger,
-            $this->lockManager
+            $this->lockManager,
+            $this->stateWriter
         );
 
         $this->dataSyncState->expects($this->never())->method('save');

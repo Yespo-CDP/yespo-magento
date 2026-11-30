@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -100,9 +101,9 @@ class BulkSessionStatusCheckerTest extends TestCase
         $this->config->method('getContactsSuccess')->willReturn(400);
         $this->config->method('getContactsFailed')->willReturn(20);
 
-        $this->dataSyncState->expects($this->once())->method('saveProgress')->with([
-            'contacts_success' => '490',
-            'contacts_failed'  => '30',
+        $this->dataSyncState->expects($this->once())->method('increment')->with([
+            'contacts_success' => 90,
+            'contacts_failed'  => 10,
         ]);
         $this->bulkSessionTracker->expects($this->once())->method('delete')->with(1);
         $this->logger->expects($this->once())->method('info')
@@ -127,9 +128,9 @@ class BulkSessionStatusCheckerTest extends TestCase
         $this->config->method('getContactsSuccess')->willReturn(10);
         $this->config->method('getContactsFailed')->willReturn(0);
 
-        $this->dataSyncState->expects($this->once())->method('saveProgress')->with([
-            'contacts_success' => '11',
-            'contacts_failed'  => '0',
+        $this->dataSyncState->expects($this->once())->method('increment')->with([
+            'contacts_success' => 1,
+            'contacts_failed'  => 0,
         ]);
 
         $this->checker->run();
@@ -147,9 +148,9 @@ class BulkSessionStatusCheckerTest extends TestCase
         $this->config->method('getContactsSuccess')->willReturn(0);
         $this->config->method('getContactsFailed')->willReturn(0);
 
-        $this->dataSyncState->expects($this->once())->method('saveProgress')->with([
-            'contacts_success' => '0',
-            'contacts_failed'  => '3',
+        $this->dataSyncState->expects($this->once())->method('increment')->with([
+            'contacts_success' => 0,
+            'contacts_failed'  => 3,
         ]);
 
         $this->checker->run();
@@ -164,9 +165,9 @@ class BulkSessionStatusCheckerTest extends TestCase
         $this->config->method('getContactsSuccess')->willReturn(0);
         $this->config->method('getContactsFailed')->willReturn(0);
 
-        $this->dataSyncState->expects($this->once())->method('saveProgress')->with([
-            'contacts_success' => '10',
-            'contacts_failed'  => '40',
+        $this->dataSyncState->expects($this->once())->method('increment')->with([
+            'contacts_success' => 10,
+            'contacts_failed'  => 40,
         ]);
         $this->bulkSessionTracker->expects($this->once())->method('delete')->with(5);
 
@@ -219,8 +220,8 @@ class BulkSessionStatusCheckerTest extends TestCase
         $this->config->method('getContactsFailed')->willReturn(0);
 
         $this->bulkSessionTracker->expects($this->once())->method('delete')->with(2);
-        $this->dataSyncState->expects($this->once())->method('saveProgress')
-            ->with(['contacts_success' => '50', 'contacts_failed' => '0']);
+        $this->dataSyncState->expects($this->once())->method('increment')
+            ->with(['contacts_success' => 50, 'contacts_failed' => 0]);
         $this->dataSyncState->expects($this->never())->method('save');
         $this->logger->expects($this->once())->method('error')->with($this->stringContains('batch #2'));
 
@@ -236,8 +237,8 @@ class BulkSessionStatusCheckerTest extends TestCase
             ->willThrowException(new ApiException('Cannot find import session status', false, 404));
         $this->config->method('getContactsFailed')->willReturn(0);
 
-        $this->dataSyncState->expects($this->once())->method('saveProgress')->with([
-            'contacts_failed' => '100',
+        $this->dataSyncState->expects($this->once())->method('increment')->with([
+            'contacts_failed' => 100,
         ]);
         $this->bulkSessionTracker->expects($this->once())->method('delete')->with(1);
         $this->logger->expects($this->once())->method('warning')
@@ -259,7 +260,7 @@ class BulkSessionStatusCheckerTest extends TestCase
             ->willThrowException(new ApiException("Yespo API error: HTTP 400 - Wrong sessionId 'sess-1'", false, 400));
         $this->config->method('getContactsFailed')->willReturn(0);
 
-        $this->dataSyncState->expects($this->once())->method('saveProgress')->with(['contacts_failed' => '100']);
+        $this->dataSyncState->expects($this->once())->method('increment')->with(['contacts_failed' => 100]);
         $this->bulkSessionTracker->expects($this->once())->method('delete')->with(1);
         $this->logger->expects($this->once())->method('warning')->with($this->stringContains('HTTP 400'));
         $this->logger->expects($this->never())->method('error');
@@ -277,7 +278,7 @@ class BulkSessionStatusCheckerTest extends TestCase
         ]);
         $this->apiClient->method('getImportSessionStatus')->willThrowException(new ApiException('Bad gateway', true, 502));
 
-        $this->dataSyncState->expects($this->never())->method('saveProgress');
+        $this->dataSyncState->expects($this->never())->method('increment');
         $this->bulkSessionTracker->expects($this->never())->method('delete');
 
         $this->checker->run();
@@ -292,8 +293,8 @@ class BulkSessionStatusCheckerTest extends TestCase
             ['sessionRowId' => 9, 'asyncSessionId' => 'sess-9', 'batch' => 9, 'count' => 500],
         ]);
 
-        $this->dataSyncState->expects($this->once())->method('saveProgress')->with([
-            'contacts_failed' => '510',
+        $this->dataSyncState->expects($this->once())->method('increment')->with([
+            'contacts_failed' => 500,
         ]);
         $this->bulkSessionTracker->expects($this->once())->method('delete')->with(9);
         $this->logger->expects($this->once())->method('warning')
@@ -344,6 +345,7 @@ class BulkSessionStatusCheckerTest extends TestCase
         $this->bulkSessionTracker->method('getPending')->willReturn([]);
         $this->config = $this->createMock(Config::class);
         $this->config->method('isContactsAllBatchesDispatched')->willReturn(true);
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(true);
         $this->config->method('getContactsRowStateRaw')->willReturn(Config::DATA_SYNC_STATE_LOADING);
         $this->config->method('isOrdersImportCompleteRaw')->willReturn(false);
         $this->config->method('getConnectedWebsiteIdRaw')->willReturn(null);
@@ -381,6 +383,7 @@ class BulkSessionStatusCheckerTest extends TestCase
         $this->bulkSessionTracker->method('getPending')->willReturn([]);
         $this->config = $this->createMock(Config::class);
         $this->config->method('isContactsAllBatchesDispatched')->willReturn(true);
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(true);
         $this->config->method('getContactsRowStateRaw')->willReturn(Config::DATA_SYNC_STATE_LOADING);
         $this->config->method('getContactsTotalRaw')->willReturn(1000);
         $this->config->method('isOrdersImportCompleteRaw')->willReturn(false);
@@ -437,6 +440,39 @@ class BulkSessionStatusCheckerTest extends TestCase
 
         $this->dataSyncState->expects($this->never())->method('save');
         $this->monitoringLogger->expects($this->never())->method('logInfo');
+
+        $this->checker->run();
+    }
+
+    /**
+     * @return void
+     */
+    public function testRunDoesNotMarkCompleteOrStartOrdersWhileDataSyncIsDisabled(): void
+    {
+        $this->bulkSessionTracker->method('getPending')->willReturn([]);
+        $this->config->method('isContactsAllBatchesDispatched')->willReturn(true);
+        $this->bulkSessionTracker->method('countPending')->willReturn(0);
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(false);
+
+        $this->dataSyncState->expects($this->never())->method('save');
+        $this->publisher->expects($this->never())->method('publish');
+
+        $this->checker->run();
+    }
+
+    /**
+     * @return void
+     */
+    public function testRunDoesNotMarkCompleteOrStartOrdersWhileTheIntegrationIsPaused(): void
+    {
+        $this->bulkSessionTracker->method('getPending')->willReturn([]);
+        $this->config->method('isContactsAllBatchesDispatched')->willReturn(true);
+        $this->bulkSessionTracker->method('countPending')->willReturn(0);
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(true);
+        $this->config->method('isPausedRaw')->willReturn(true);
+
+        $this->dataSyncState->expects($this->never())->method('save');
+        $this->publisher->expects($this->never())->method('publish');
 
         $this->checker->run();
     }
@@ -587,6 +623,51 @@ class BulkSessionStatusCheckerTest extends TestCase
         $this->logger->expects($this->once())->method('error')
             ->with($this->stringContains('cli-sess-5'));
         $this->dataSyncState->expects($this->never())->method('save');
+
+        $this->checker->run();
+    }
+
+    /**
+     * @return void
+     */
+    public function testNothingIsPolledWhilePausedByConnectionFailures(): void
+    {
+        $this->config->method('isPausedRaw')->willReturn(true);
+
+        $this->bulkSessionTracker->expects($this->never())->method('getPending');
+        $this->apiClient->expects($this->never())->method('getImportSessionStatus');
+
+        $this->checker->run();
+    }
+
+    /**
+     * @return void
+     */
+    public function testNothingIsPolledWithAnInvalidKey(): void
+    {
+        $this->config->method('isEnabledRaw')->willReturn(false);
+        $this->config->method('getDisabledReasonRaw')->willReturn(Config::DISABLED_REASON_INVALID_KEY);
+        $this->config->method('isPausedRaw')->willReturn(true);
+        $this->config->method('getLastBulkStatusRaw')->willReturn(Config::BULK_SYNC_STATUS_RUNNING);
+
+        $this->bulkSessionTracker->expects($this->never())->method('getPending');
+        $this->apiClient->expects($this->never())->method('getImportSessionStatus');
+
+        $this->checker->run();
+    }
+
+    /**
+     * @return void
+     */
+    public function testStopsPollingTheRestOnceASessionCheckDisablesTheIntegration(): void
+    {
+        $this->bulkSessionTracker->method('getPending')->willReturn([
+            ['sessionRowId' => 1, 'asyncSessionId' => 'sess-1', 'batch' => 2, 'count' => 100],
+            ['sessionRowId' => 2, 'asyncSessionId' => 'sess-2', 'batch' => 3, 'count' => 50],
+        ]);
+        $this->config->method('isPausedRaw')->willReturnOnConsecutiveCalls(false, true);
+        $this->apiClient->expects($this->once())->method('getImportSessionStatus')
+            ->willThrowException(new ApiException('Unauthorized', false, 401));
 
         $this->checker->run();
     }

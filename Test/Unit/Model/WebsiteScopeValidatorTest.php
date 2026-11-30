@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -87,5 +88,31 @@ class WebsiteScopeValidatorTest extends TestCase
         $this->storeManager->method('getStore')->willThrowException(new \RuntimeException('no active store'));
 
         $this->assertTrue($this->validator->isCurrentStoreAllowed());
+    }
+
+    /**
+     * @return void
+     */
+    public function testACustomerOfAnyWebsiteIsAllowedWhenAccountsAreShared(): void
+    {
+        $this->storeManager->method('getWebsites')->willReturn($this->makeWebsites(2));
+        $this->config->method('getConnectedWebsiteId')->willReturn(1);
+        $this->config->method('areCustomersSharedAcrossWebsites')->willReturn(true);
+
+        $this->assertTrue($this->validator->isCustomerWebsiteAllowed(2));
+        $this->assertFalse($this->validator->isWebsiteAllowed(2), 'orders and tracking stay on the connected website');
+    }
+
+    /**
+     * @return void
+     */
+    public function testOnlyCustomersOfTheConnectedWebsiteAreAllowedWithPerWebsiteAccounts(): void
+    {
+        $this->storeManager->method('getWebsites')->willReturn($this->makeWebsites(2));
+        $this->config->method('getConnectedWebsiteId')->willReturn(1);
+        $this->config->method('areCustomersSharedAcrossWebsites')->willReturn(false);
+
+        $this->assertTrue($this->validator->isCustomerWebsiteAllowed(1));
+        $this->assertFalse($this->validator->isCustomerWebsiteAllowed(2));
     }
 }

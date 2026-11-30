@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -16,6 +17,7 @@ use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
 use Yespo\Cdp\Model\Order\OrderMapper;
 use Yespo\Cdp\Model\Queue\Consumer\OrderConsumer;
+use Yespo\Cdp\Model\Queue\InactiveMessageHolder;
 use Yespo\Cdp\Model\Queue\RetryQueue;
 use Magento\Framework\Serialize\SerializerInterface;
 use Magento\Sales\Model\Order;
@@ -54,6 +56,7 @@ class OrderConsumerTest extends TestCase
         $this->config->method('isEnabledRaw')->willReturn(true);
         $this->config->method('isDataSyncEnabledRaw')->willReturn(true);
         $this->config->method('getOrdersErrorTypeRaw')->willReturn(Config::CONTACTS_ERROR_TYPE_NONE);
+        $this->orderMapper->method('isSyncable')->willReturn(true);
         $this->orderMapper->method('map')->willReturn(['externalOrderId' => '000000401']);
         $this->monitoringLogger->method('buildData')->willReturnCallback(
             static fn (array $context = []): string => (string) json_encode($context)
@@ -70,7 +73,8 @@ class OrderConsumerTest extends TestCase
             $this->createMock(Logger::class),
             $this->monitoringLogger,
             $this->dataSyncState,
-            new FailedOrdersExtractor()
+            new FailedOrdersExtractor(),
+            $this->makeHolder(true)
         );
     }
 
@@ -87,6 +91,17 @@ class OrderConsumerTest extends TestCase
     }
 
     /**
+     * @param bool $active
+     * @return InactiveMessageHolder&MockObject
+     */
+    private function makeHolder(bool $active): InactiveMessageHolder&MockObject
+    {
+        $holder = $this->createMock(InactiveMessageHolder::class);
+        $holder->method('isActive')->willReturn($active);
+        return $holder;
+    }
+
+    /**
      * @return void
      */
     public function testDoesNothingWhenOrderIdMissing(): void
@@ -100,11 +115,9 @@ class OrderConsumerTest extends TestCase
     /**
      * @return void
      */
-    public function testDoesNothingWhenDataSyncDisabled(): void
+    public function testMessageIsHeldForReplayWhileInactive(): void
     {
-        $config = $this->createMock(Config::class);
-        $config->method('isEnabledRaw')->willReturn(true);
-        $config->method('isDataSyncEnabledRaw')->willReturn(false);
+        $holder   = $this->makeHolder(false);
         $consumer = new OrderConsumer(
             $this->serializer,
             $this->orderFactory,
@@ -112,17 +125,20 @@ class OrderConsumerTest extends TestCase
             $this->orderMapper,
             $this->apiClient,
             $this->retryQueue,
-            $config,
+            $this->config,
             $this->createMock(Logger::class),
             $this->monitoringLogger,
             $this->dataSyncState,
-            new FailedOrdersExtractor()
+            new FailedOrdersExtractor(),
+            $holder
         );
 
-        $this->serializer->method('unserialize')->willReturn(['order_id' => 401]);
+        $this->serializer->method('unserialize')->willReturn(['order_id' => 401, '_retry_id' => 6]);
+        $holder->expects($this->once())->method('holdOrder')->with(401);
         $this->apiClient->expects($this->never())->method('ordersBulkUpdate');
+        $this->retryQueue->expects($this->once())->method('delete')->with(6);
 
-        $consumer->processSyncMessage('{"order_id":401}');
+        $consumer->processSyncMessage('{"order_id":401,"_retry_id":6}');
     }
 
     /**
@@ -154,10 +170,7 @@ class OrderConsumerTest extends TestCase
         $this->config->method('isContactsImportCompleteRaw')->willReturn(false);
         $this->config->method('isOrdersImportCompleteRaw')->willReturn(false);
 
-        $this->dataSyncState->expects($this->once())->method('save')->with($this->callback(
-            static fn (array $state): bool => $state['data_sync_state'] === Config::DATA_SYNC_STATE_ERROR
-                && $state['orders_error_type'] === Config::CONTACTS_ERROR_TYPE_INVALID_KEY
-        ));
+        $this->dataSyncState->expects($this->once())->method('markActiveRowInvalidKey');
 
         $this->consumer->processSyncMessage('{"order_id":401}');
     }
@@ -235,7 +248,8 @@ class OrderConsumerTest extends TestCase
             $logger,
             $this->monitoringLogger,
             $this->dataSyncState,
-            new FailedOrdersExtractor()
+            new FailedOrdersExtractor(),
+            $this->makeHolder(true)
         );
         $consumer->processSyncMessage('{"order_id":401,"_retry_id":7}');
     }
@@ -267,11 +281,7 @@ class OrderConsumerTest extends TestCase
         $this->retryQueue->expects($this->never())->method('recordAttemptFailure');
         $this->monitoringLogger->expects($this->once())->method('logError')
             ->with(EventCode::SEND_ORDER_FAILED, $this->anything(), $this->anything());
-        $this->dataSyncState->expects($this->once())->method('save')->with([
-            'orders_row_state'  => Config::DATA_SYNC_STATE_ERROR,
-            'data_sync_state'   => Config::DATA_SYNC_STATE_ERROR,
-            'orders_error_type' => Config::CONTACTS_ERROR_TYPE_INVALID_KEY,
-        ]);
+        $this->dataSyncState->expects($this->once())->method('markActiveRowInvalidKey');
 
         $this->consumer->processSyncMessage('{"order_id":401,"_retry_id":9}');
     }
@@ -296,7 +306,8 @@ class OrderConsumerTest extends TestCase
             $this->createMock(Logger::class),
             $this->monitoringLogger,
             $this->dataSyncState,
-            new FailedOrdersExtractor()
+            new FailedOrdersExtractor(),
+            $this->makeHolder(true)
         );
 
         $this->serializer->method('unserialize')->willReturn(['order_id' => 401, '_retry_id' => 9]);
@@ -304,6 +315,7 @@ class OrderConsumerTest extends TestCase
         $this->apiClient->method('ordersBulkUpdate')->willThrowException(new ApiException('Unauthorized', false, 401));
 
         $this->dataSyncState->expects($this->never())->method('save');
+        $this->dataSyncState->expects($this->never())->method('markActiveRowInvalidKey');
 
         $consumer->processSyncMessage('{"order_id":401,"_retry_id":9}');
     }
@@ -365,5 +377,74 @@ class OrderConsumerTest extends TestCase
 
         $this->consumer->processSyncMessage('not json');
         $this->addToAssertionCount(1);
+    }
+
+    /**
+     * @param InactiveMessageHolder&MockObject $holder
+     * @return OrderConsumer
+     */
+    private function makeConsumerWith(InactiveMessageHolder&MockObject $holder): OrderConsumer
+    {
+        return new OrderConsumer(
+            $this->serializer,
+            $this->orderFactory,
+            $this->createMock(OrderResource::class),
+            $this->orderMapper,
+            $this->apiClient,
+            $this->retryQueue,
+            $this->config,
+            $this->createMock(Logger::class),
+            $this->monitoringLogger,
+            $this->dataSyncState,
+            new FailedOrdersExtractor(),
+            $holder
+        );
+    }
+
+    /**
+     * @return void
+     */
+    public function testHttp401KeepsTheOrderForReplay(): void
+    {
+        $holder = $this->makeHolder(true);
+        $this->serializer->method('unserialize')->willReturn(['order_id' => 401]);
+        $this->makeLoadedOrder(401);
+        $this->apiClient->method('ordersBulkUpdate')->willThrowException(new ApiException('Unauthorized', false, 401));
+
+        $holder->expects($this->once())->method('parkOrder')->with(401);
+
+        $this->makeConsumerWith($holder)->processSyncMessage('{}');
+    }
+
+    /**
+     * @return void
+     */
+    public function testTheOrderIsKeptWhenRetriesAreExhausted(): void
+    {
+        $holder = $this->makeHolder(true);
+        $this->serializer->method('unserialize')->willReturn(['order_id' => 401, '_retry_id' => 5]);
+        $this->makeLoadedOrder(401);
+        $this->apiClient->method('ordersBulkUpdate')->willThrowException(new ApiException('Server error', true, 503));
+        $this->retryQueue->method('recordAttemptFailure')->willReturn(true);
+
+        $holder->expects($this->once())->method('parkOrder')->with(401);
+
+        $this->makeConsumerWith($holder)->processSyncMessage('{}');
+    }
+
+    /**
+     * @return void
+     */
+    public function testTheOrderIsNotKeptWhileRetriesRemain(): void
+    {
+        $holder = $this->makeHolder(true);
+        $this->serializer->method('unserialize')->willReturn(['order_id' => 401, '_retry_id' => 5]);
+        $this->makeLoadedOrder(401);
+        $this->apiClient->method('ordersBulkUpdate')->willThrowException(new ApiException('Server error', true, 503));
+        $this->retryQueue->method('recordAttemptFailure')->willReturn(false);
+
+        $holder->expects($this->never())->method('parkOrder');
+
+        $this->makeConsumerWith($holder)->processSyncMessage('{}');
     }
 }

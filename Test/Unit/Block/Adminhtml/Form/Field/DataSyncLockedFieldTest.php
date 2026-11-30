@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -83,7 +84,7 @@ class DataSyncLockedFieldTest extends TestCase
 
         $this->field->renderElement($this->makeElement());
 
-        $this->assertSame(['disabled' => true, 'readonly' => true], $this->elementData);
+        $this->assertSame(['disabled' => true, 'readonly' => true, 'is_disable_inheritance' => true], $this->elementData);
     }
 
     /**
@@ -96,6 +97,6 @@ class DataSyncLockedFieldTest extends TestCase
 
         $this->field->renderElement($this->makeElement());
 
-        $this->assertSame(['disabled' => true, 'readonly' => true], $this->elementData);
+        $this->assertSame(['disabled' => true, 'readonly' => true, 'is_disable_inheritance' => true], $this->elementData);
     }
 }

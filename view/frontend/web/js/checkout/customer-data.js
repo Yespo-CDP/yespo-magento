@@ -1,5 +1,6 @@
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 define([
     'uiRegistry',
@@ -18,9 +19,6 @@ define([
     var provider    = null;
 
     /**
-     * Where a guest's name and phone may be, most current first. quote.shippingAddress() is
-     * filled before the guest types, without a name.
-     *
      * @return {Array<Object>}
      */
     function addressSources() {
@@ -34,8 +32,6 @@ define([
     }
 
     /**
-     * The first non-empty value the extractor yields, walking the sources most current first.
-     *
      * @param {Array<Object>} sources
      * @param {function(Object): string} extract
      * @return {string}
@@ -51,9 +47,6 @@ define([
     }
 
     /**
-     * Every CustomerData field Yespo's eS.JS docs show that checkout knows for a guest: email, name,
-     * phone, city (user_card_id and custom user_tags_* have no Magento source).
-     *
      * @return {Object<string, string>}
      */
     function collect() {
@@ -68,7 +61,7 @@ define([
                 return source.city ? String(source.city) : '';
             }),
             user_phone: settings.syncPhone ? firstValue(sources, function (source) {
-                return source.telephone ? phoneNormalizer(source.telephone, settings.callingCode) : '';
+                return source.telephone ? phoneNormalizer(source.telephone) : '';
             }) : ''
         };
 
@@ -85,9 +78,6 @@ define([
     }
 
     /**
-     * Sends CustomerData once the guest has a valid email, and again whenever their details change
-     * (debounced, so typing a phone doesn't fire an event per keystroke).
-     *
      * @return {void}
      */
     function push() {
@@ -108,7 +98,7 @@ define([
     }
 
     /**
-     * @param {{siteId: string, syncPhone: boolean, callingCode: string}} config
+     * @param {{siteId: string, syncPhone: boolean}} config
      * @return {void}
      */
     function init(config) {

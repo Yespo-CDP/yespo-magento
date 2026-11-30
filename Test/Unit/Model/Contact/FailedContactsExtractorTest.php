@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -76,5 +77,19 @@ class FailedContactsExtractorTest extends TestCase
     public function testDescribeIsCappedAt1000Characters(): void
     {
         $this->assertSame(1000, mb_strlen($this->extractor->describe([['error' => str_repeat('x', 5000)]])));
+    }
+
+    /**
+     * @return void
+     */
+    public function testDescribeErrorsKeepsOnlyTheErrorTexts(): void
+    {
+        $result = $this->extractor->describeErrors([
+            ['channels' => [['type' => 'email', 'value' => 'a@b.c']], 'error' => 'Invalid name'],
+            ['channels' => [['type' => 'email', 'value' => 'd@e.f']], 'error' => 'Invalid name'],
+            ['channels' => [['type' => 'email', 'value' => 'g@h.i']]],
+        ]);
+
+        $this->assertSame('Invalid name; no error text', $result);
     }
 }

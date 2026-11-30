@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -276,7 +277,7 @@ class CartChangeObserverTest extends TestCase
         $this->publisher->expects($this->once())->method('publish');
 
         $this->observer->execute($this->makeEvent($this->makeQuote(56, null, [$this->makeItem()])));
-        // Next request
+
         $this->observer = $this->makeObserverUnderTest();
         $this->observer->execute($this->makeEvent($this->makeQuote(56, null, [$this->makeItem()])));
     }
@@ -364,7 +365,7 @@ class CartChangeObserverTest extends TestCase
         $this->publisher->expects($this->exactly(2))->method('publish');
 
         $this->observer->execute($this->makeEvent($this->makeQuote(63, null, [$this->makeItem()])));
-        // Order placed: the quote is closed
+
         $this->observer->execute($this->makeEvent($this->makeQuote(63, null, [$this->makeItem()], 'USD', false)));
 
         $this->assertSame([false, true], $calls);

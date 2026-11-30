@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -12,6 +13,7 @@ use Yespo\Cdp\Exception\ApiException;
 use Yespo\Cdp\Api\ApiClientInterface;
 use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
+use Yespo\Cdp\Model\WebsiteResolver;
 use Magento\Backend\App\Action\Context;
 use Magento\Framework\App\Cache\TypeListInterface;
 use Magento\Framework\App\Config\ReinitableConfigInterface;
@@ -20,6 +22,7 @@ use Magento\Framework\App\RequestInterface;
 use Magento\Framework\Controller\Result\Json;
 use Magento\Framework\Controller\Result\JsonFactory;
 use Magento\Framework\Encryption\EncryptorInterface;
+use Magento\Framework\Lock\LockManagerInterface;
 use Magento\Store\Api\Data\WebsiteInterface;
 use Magento\Store\Model\StoreManagerInterface;
 use PHPUnit\Framework\MockObject\MockObject;
@@ -37,6 +40,8 @@ class SaveApiKeyTest extends TestCase
     private MonitoringLogger&MockObject $monitoringLogger;
     private StoreManagerInterface&MockObject $storeManager;
     private RequestInterface&MockObject $request;
+    private LockManagerInterface&MockObject $lockManager;
+    private WebsiteResolver&MockObject $websiteResolver;
     private SaveApiKey $controller;
 
     protected function setUp(): void
@@ -54,6 +59,12 @@ class SaveApiKeyTest extends TestCase
         $this->encryptor         = $this->createMock(EncryptorInterface::class);
         $this->monitoringLogger  = $this->createMock(MonitoringLogger::class);
         $this->storeManager      = $this->createMock(StoreManagerInterface::class);
+        $this->lockManager       = $this->createMock(LockManagerInterface::class);
+        $this->lockManager->method('lock')->willReturn(true);
+        $this->websiteResolver   = $this->createMock(WebsiteResolver::class);
+        $this->websiteResolver->method('getDomain')->willReturnCallback(
+            static fn (int $websiteId): string => $websiteId === 3 ? '' : 'shop.test'
+        );
 
         $this->encryptor->method('encrypt')->willReturnCallback(static fn (string $v): string => 'enc:' . $v);
         $this->config->method('getConnectedWebsiteIdRaw')->willReturn(null);
@@ -69,7 +80,9 @@ class SaveApiKeyTest extends TestCase
             $this->reinitableConfig,
             $this->encryptor,
             $this->monitoringLogger,
-            $this->storeManager
+            $this->storeManager,
+            $this->lockManager,
+            $this->websiteResolver
         );
     }
 
@@ -94,7 +107,7 @@ class SaveApiKeyTest extends TestCase
         $this->request->method('getParam')->with('api_key')->willReturn('');
 
         $json->expects($this->once())->method('setData')
-            ->with(['success' => false, 'error' => 'API key is required.']);
+            ->with(['success' => false, 'error' => 'API key is required', 'retryable' => false]);
 
         $this->controller->execute();
     }
@@ -108,10 +121,11 @@ class SaveApiKeyTest extends TestCase
 
         $controller = $this->rebuildControllerWithConfig($this->config);
 
-        $this->apiClient->expects($this->never())->method('getAccountInfo');
+        $this->apiClient->expects($this->never())->method('validateApiKey');
         $json->expects($this->once())->method('setData')->with([
-            'success' => false,
-            'error'   => 'Already connected. Select "Disable integration" first to connect a different key or Website.',
+            'success'   => false,
+            'error'     => 'Already connected. Select "Disable integration" first to connect a different key or Website.',
+            'retryable' => false,
         ]);
 
         $controller->execute();
@@ -128,9 +142,9 @@ class SaveApiKeyTest extends TestCase
 
         $controller = $this->rebuildControllerWithStoreManager($this->storeManager);
 
-        $this->apiClient->expects($this->never())->method('getAccountInfo');
+        $this->apiClient->expects($this->never())->method('validateApiKey');
         $json->expects($this->once())->method('setData')
-            ->with(['success' => false, 'error' => 'Store is required.']);
+            ->with(['success' => false, 'error' => 'Store is required', 'retryable' => false]);
 
         $controller->execute();
     }
@@ -139,7 +153,7 @@ class SaveApiKeyTest extends TestCase
     {
         $this->makeJson();
         $this->request->method('getParam')->with('api_key')->willReturn('new-key');
-        $this->apiClient->method('getAccountInfo')->willReturn(['orgId' => '1', 'organisationName' => 'Acme']);
+        $this->apiClient->method('validateApiKey')->willReturn(['orgId' => '1', 'organisationName' => 'Acme']);
 
         $savedPaths = [];
         $this->configWriter->method('save')->willReturnCallback(
@@ -154,6 +168,24 @@ class SaveApiKeyTest extends TestCase
         $this->assertSame('1', $savedPaths['yespo_cdp/integration/connected_website_id']);
     }
 
+    public function testEveryConnectStoresANewConnectionId(): void
+    {
+        $this->makeJson();
+        $this->request->method('getParam')->with('api_key')->willReturn('new-key');
+        $this->apiClient->method('validateApiKey')->willReturn(['orgId' => '1', 'organisationName' => 'Acme']);
+
+        $savedPaths = [];
+        $this->configWriter->method('save')->willReturnCallback(
+            function (string $path, string $value) use (&$savedPaths): void {
+                $savedPaths[$path] = $value;
+            }
+        );
+
+        $this->controller->execute();
+
+        $this->assertMatchesRegularExpression('/^[0-9a-f]{16}$/', $savedPaths['yespo_cdp/integration/connection_id'] ?? '');
+    }
+
     public function testExecuteSavesSelectedWebsiteWhenMultipleWebsites(): void
     {
         $this->makeJson();
@@ -164,7 +196,7 @@ class SaveApiKeyTest extends TestCase
         $this->storeManager->method('getWebsites')->willReturn([1 => $this->makeWebsite(1), 2 => $this->makeWebsite(2)]);
         $controller = $this->rebuildControllerWithStoreManager($this->storeManager);
 
-        $this->apiClient->method('getAccountInfo')->willReturn(['orgId' => '1', 'organisationName' => 'Acme']);
+        $this->apiClient->method('validateApiKey')->willReturn(['orgId' => '1', 'organisationName' => 'Acme']);
 
         $savedPaths = [];
         $this->configWriter->method('save')->willReturnCallback(
@@ -178,18 +210,32 @@ class SaveApiKeyTest extends TestCase
         $this->assertSame('2', $savedPaths['yespo_cdp/integration/connected_website_id']);
     }
 
+    public function testExecuteRejectsWebsiteWithoutStoreView(): void
+    {
+        $json = $this->makeJson();
+        $this->request->method('getParam')->willReturnCallback(
+            static fn (string $key): string => $key === 'api_key' ? 'new-key' : '3'
+        );
+        $this->storeManager = $this->createMock(StoreManagerInterface::class);
+        $this->storeManager->method('getWebsites')->willReturn([1 => $this->makeWebsite(1), 3 => $this->makeWebsite(3)]);
+        $controller = $this->rebuildControllerWithStoreManager($this->storeManager);
+
+        $this->apiClient->expects($this->never())->method('validateApiKey');
+        $this->configWriter->expects($this->never())->method('save');
+        $json->expects($this->once())->method('setData')
+            ->with(['success' => false, 'error' => 'Store is required', 'retryable' => false]);
+
+        $controller->execute();
+    }
+
     public function testExecuteReturns401SpecificErrorAndDoesNotMarkRetryable(): void
     {
         $json = $this->makeJson();
         $this->request->method('getParam')->with('api_key')->willReturn('bad-key');
-        $this->apiClient->method('getAccountInfo')->willThrowException(new ApiException('Unauthorized', false, 401));
+        $this->apiClient->method('validateApiKey')->willThrowException(new ApiException('Unauthorized', false, 401));
 
-        $deletedPaths = [];
-        $this->configWriter->expects($this->exactly(8))->method('delete')->willReturnCallback(
-            function (string $path) use (&$deletedPaths): void {
-                $deletedPaths[] = $path;
-            }
-        );
+        $this->configWriter->expects($this->never())->method('save');
+        $this->configWriter->expects($this->never())->method('delete');
         $json->expects($this->once())->method('setData')->with([
             'success'   => false,
             'error'     => 'Invalid API key. Try again using a valid API key with Full access permissions.',
@@ -197,21 +243,16 @@ class SaveApiKeyTest extends TestCase
         ]);
 
         $this->controller->execute();
-
-        $this->assertContains('yespo_cdp/integration/api_key', $deletedPaths);
-        $this->assertContains('yespo_cdp/integration/connected_website_id', $deletedPaths);
-        $this->assertContains('yespo_cdp/integration/disabled_reason', $deletedPaths);
-        $this->assertContains('yespo_cdp_options/advanced/connection_failure_count', $deletedPaths);
-        $this->assertContains('yespo_cdp_options/advanced/connection_failure_since', $deletedPaths);
     }
 
     public function testExecuteReturnsGenericErrorAndForwardsRetryableOnOtherApiException(): void
     {
         $json = $this->makeJson();
         $this->request->method('getParam')->with('api_key')->willReturn('bad-key');
-        $this->apiClient->method('getAccountInfo')->willThrowException(new ApiException('Server error', true, 500));
+        $this->apiClient->method('validateApiKey')->willThrowException(new ApiException('Server error', true, 500));
 
-        $this->configWriter->expects($this->exactly(8))->method('delete');
+        $this->configWriter->expects($this->never())->method('save');
+        $this->configWriter->expects($this->never())->method('delete');
         $json->expects($this->once())->method('setData')->with([
             'success'   => false,
             'error'     => 'API key validation failed. Please check the key and try again.',
@@ -219,6 +260,27 @@ class SaveApiKeyTest extends TestCase
         ]);
 
         $this->controller->execute();
+    }
+
+    /**
+     * @return void
+     */
+    public function testExecuteRefusesWhenAnotherConnectHoldsTheLock(): void
+    {
+        $this->lockManager = $this->createMock(LockManagerInterface::class);
+        $this->lockManager->method('lock')->willReturn(false);
+        $this->lockManager->expects($this->never())->method('unlock');
+        $controller = $this->rebuildControllerWithConfig($this->config);
+
+        $json = $this->createMock(Json::class);
+        $this->resultJsonFactory->method('create')->willReturn($json);
+        $json->expects($this->once())->method('setData')
+            ->with($this->callback(static fn (array $data): bool => $data['success'] === false))
+            ->willReturnSelf();
+        $this->apiClient->expects($this->never())->method('validateApiKey');
+        $this->configWriter->expects($this->never())->method('save');
+
+        $controller->execute();
     }
 
     /**
@@ -240,7 +302,9 @@ class SaveApiKeyTest extends TestCase
             $this->reinitableConfig,
             $this->encryptor,
             $this->monitoringLogger,
-            $this->storeManager
+            $this->storeManager,
+            $this->lockManager,
+            $this->websiteResolver
         );
     }
 
@@ -263,7 +327,70 @@ class SaveApiKeyTest extends TestCase
             $this->reinitableConfig,
             $this->encryptor,
             $this->monitoringLogger,
-            $storeManager
+            $storeManager,
+            $this->lockManager,
+            $this->websiteResolver
         );
+    }
+
+    /**
+     * @return void
+     */
+    public function testExecuteValidatesTheTypedKeyBeforeStoringIt(): void
+    {
+        $this->makeJson();
+        $this->request->method('getParam')->with('api_key')->willReturn('  new-key ');
+
+        $calls = [];
+        $this->apiClient->expects($this->once())->method('validateApiKey')->with('new-key')
+            ->willReturnCallback(static function () use (&$calls): array {
+                $calls[] = 'validate';
+                return ['orgId' => '7', 'organisationName' => 'Acme'];
+            });
+        $this->apiClient->expects($this->never())->method('getAccountInfo');
+        $this->configWriter->method('save')->willReturnCallback(
+            static function (string $path, string $value) use (&$calls): void {
+                $calls[] = $path . '=' . $value;
+            }
+        );
+
+        $this->controller->execute();
+
+        $this->assertSame('validate', $calls[0]);
+        $this->assertContains('yespo_cdp/integration/api_key=enc:new-key', $calls);
+        $this->assertContains('yespo_cdp/integration/org_id=7', $calls);
+    }
+
+    /**
+     * @return void
+     */
+    public function testExecuteRollsBackWhenSavingFailsHalfWay(): void
+    {
+        $json = $this->makeJson();
+        $this->request->method('getParam')->with('api_key')->willReturn('new-key');
+        $this->apiClient->method('validateApiKey')->willReturn(['orgId' => '7', 'organisationName' => 'Acme']);
+        $this->configWriter->method('save')->willReturnCallback(static function (string $path): void {
+            if ($path === 'yespo_cdp/integration/enabled') {
+                throw new \RuntimeException('db gone');
+            }
+        });
+
+        $deletedPaths = [];
+        $this->configWriter->method('delete')->willReturnCallback(
+            static function (string $path) use (&$deletedPaths): void {
+                $deletedPaths[] = $path;
+            }
+        );
+        $json->expects($this->once())->method('setData')->with([
+            'success'   => false,
+            'error'     => 'Unexpected error while saving the API key. Please try again later.',
+            'retryable' => false,
+        ]);
+
+        $this->controller->execute();
+
+        $this->assertContains('yespo_cdp/integration/api_key', $deletedPaths);
+        $this->assertContains('yespo_cdp/integration/org_id', $deletedPaths);
+        $this->assertContains('yespo_cdp/integration/connection_id', $deletedPaths);
     }
 }

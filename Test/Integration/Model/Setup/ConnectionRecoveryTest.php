@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -88,6 +89,7 @@ class ConnectionRecoveryTest extends AbstractYespoIntegrationTestCase
         }
         $this->connection()->update($this->table('customer_entity'), ['updated_at' => self::CHANGED], ['entity_id = ?' => $changedCustomer]);
         $this->connection()->update($this->table('customer_entity'), ['updated_at' => self::BEFORE], ['entity_id = ?' => $oldCustomer]);
+        $this->connection()->update($this->table('customer_address_entity'), ['updated_at' => self::BEFORE], ['parent_id = ?' => $oldCustomer]);
         $this->connection()->update($this->table('sales_order'), ['updated_at' => self::CHANGED], ['entity_id = ?' => $changedOrder]);
         $this->connection()->update($this->table('sales_order'), ['updated_at' => self::BEFORE], ['entity_id = ?' => $oldOrder]);
         $this->curl->respond(200, ['orgId' => 1, 'organisationName' => 'Test']);
@@ -102,6 +104,28 @@ class ConnectionRecoveryTest extends AbstractYespoIntegrationTestCase
         $this->assertContains($changedOrder, $this->pending('yespo_cdp_pending_order_resync', 'order_id'));
         $this->assertNotContains($oldOrder, $this->pending('yespo_cdp_pending_order_resync', 'order_id'));
         $this->assertCount(1, $this->queuedPayloads('yespo.pending.resync'), 'one message drains the recorded changes');
+    }
+
+    /**
+     * @return void
+     */
+    public function testACustomerWhoseOnlyChangeWasAnAddressIsQueued(): void
+    {
+        $customerId = (int) $this->connection()->fetchOne(
+            $this->connection()->select()->from(['a' => $this->table('customer_address_entity')], ['parent_id'])
+                ->join(['c' => $this->table('customer_entity')], 'c.entity_id = a.parent_id', [])
+                ->where('c.website_id = ?', 1)->order('a.parent_id ASC')->limit(1)
+        );
+        if ($customerId === 0) {
+            $this->markTestSkipped('the test database needs a customer of website 1 with an address');
+        }
+        $this->connection()->update($this->table('customer_entity'), ['updated_at' => self::BEFORE], ['entity_id = ?' => $customerId]);
+        $this->connection()->update($this->table('customer_address_entity'), ['updated_at' => self::CHANGED], ['parent_id = ?' => $customerId]);
+        $this->curl->respond(200, ['orgId' => 1, 'organisationName' => 'Test']);
+
+        $this->objectManager->get(ConnectionRecoveryService::class)->recover();
+
+        $this->assertContains($customerId, $this->pending('yespo_cdp_pending_resync', 'customer_id'));
     }
 
     /**

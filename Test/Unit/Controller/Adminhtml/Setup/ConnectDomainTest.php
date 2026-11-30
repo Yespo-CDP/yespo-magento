@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -33,6 +34,13 @@ class ConnectDomainTest extends TestCase
     private WebsiteResolver&MockObject $websiteResolver;
     private MonitoringLogger&MockObject $monitoringLogger;
     private ManagerInterface&MockObject $messageManager;
+
+    /**
+     * @var list<string>
+     */
+    private array $connectionIds = ['conn-1'];
+
+    private bool $disconnectFailed = false;
 
     /**
      * @var array<string, mixed>
@@ -75,12 +83,21 @@ class ConnectDomainTest extends TestCase
     /**
      * @param bool $domainRegistered
      * @param string $domain
+     * @param string|null $siteId
      * @return ConnectDomain
      */
-    private function makeController(bool $domainRegistered = false, string $domain = 'shop.example.com'): ConnectDomain
-    {
+    private function makeController(
+        bool $domainRegistered = false,
+        string $domain = 'shop.example.com',
+        ?string $siteId = null
+    ): ConnectDomain {
         $this->config->method('getConnectedWebsiteIdRaw')->willReturn(1);
         $this->config->method('isDomainRegisteredRaw')->willReturn($domainRegistered);
+        $this->config->method('getSiteIdRaw')->willReturn($siteId ?? ($domainRegistered ? 'site-1' : ''));
+        $this->config->method('getConnectionIdRaw')->willReturnCallback(
+            fn (): string => count($this->connectionIds) > 1 ? array_shift($this->connectionIds) : $this->connectionIds[0]
+        );
+        $this->config->method('isDisconnectFailedRaw')->willReturnCallback(fn (): bool => $this->disconnectFailed);
         $this->websiteResolver->method('getDomain')->willReturn($domain);
 
         $context = $this->getMockBuilder(Context::class)->disableOriginalConstructor()->getMock();
@@ -160,16 +177,38 @@ class ConnectDomainTest extends TestCase
     /**
      * @return void
      */
-    public function testRegistrationWithoutSiteIdStillFlagsTheDomainRegistered(): void
+    public function testRegistrationWithoutSiteIdTakesItFromTheDomainList(): void
     {
         $this->apiClient->method('registerSiteDomain')->willReturn([]);
+        $this->apiClient->method('getDomains')->willReturn([
+            ['domain' => 'other.example.com', 'siteId' => 'X'],
+            ['domain' => 'shop.example.com', 'siteId' => 'ABC123'],
+        ]);
         $this->apiClient->method('getSiteScript')->willReturn(self::SCRIPT);
         $this->recordSaves();
 
         $this->makeController()->execute();
 
-        $this->assertArrayNotHasKey('yespo_cdp/integration/site_id', $this->saved);
+        $this->assertSame('ABC123', $this->saved['yespo_cdp/integration/site_id'] ?? null);
         $this->assertSame('1', $this->saved['yespo_cdp/integration/domain_registered'] ?? null);
+    }
+
+    /**
+     * @return void
+     */
+    public function testRegistrationWithoutAnySiteIdFailsAndLeavesTheDomainUnregistered(): void
+    {
+        $this->apiClient->method('registerSiteDomain')->willReturn([]);
+        $this->apiClient->method('getDomains')->willReturn([]);
+        $this->apiClient->expects($this->never())->method('getSiteScript');
+        $this->recordSaves();
+
+        $this->makeController()->execute();
+
+        $this->assertFalse($this->response['success']);
+        $this->assertTrue($this->response['retryable']);
+        $this->assertArrayNotHasKey('yespo_cdp/integration/domain_registered', $this->saved);
+        $this->assertSame('error:' . EventCode::ADD_DOMAIN_FAILED, $this->eventCodes()[0]);
     }
 
     /**
@@ -182,6 +221,21 @@ class ConnectDomainTest extends TestCase
             ->willThrowException(new ApiException('boom', true, 500));
 
         $this->makeController(true)->execute();
+    }
+
+    /**
+     * @return void
+     */
+    public function testRegistersTheDomainAgainWhenItIsFlaggedButHasNoSiteId(): void
+    {
+        $this->apiClient->expects($this->once())->method('registerSiteDomain')
+            ->with('shop.example.com')->willReturn(['siteId' => 'site-9']);
+        $this->apiClient->method('getSiteScript')->willThrowException(new ApiException('boom', true, 500));
+        $this->recordSaves();
+
+        $this->makeController(true, 'shop.example.com', '')->execute();
+
+        $this->assertSame('site-9', $this->saved['yespo_cdp/integration/site_id'] ?? null);
     }
 
     /**
@@ -280,5 +334,57 @@ class ConnectDomainTest extends TestCase
         $this->assertFalse($this->response['success']);
         $this->assertSame(EventCode::INSERT_SITE_SCRIPT_FAILED, $this->lastEvent()[1]);
         $this->assertStringContainsString('DB is gone', $this->lastEvent()[2]);
+    }
+
+    /**
+     * @return void
+     */
+    public function testDisconnectDuringTheDomainRegistrationSavesNothing(): void
+    {
+        $this->connectionIds = ['conn-1', 'conn-2'];
+        $this->apiClient->method('registerSiteDomain')->willReturn(['siteId' => 'S1']);
+        $this->apiClient->expects($this->never())->method('getSiteScript');
+        $this->recordSaves();
+
+        $this->makeController()->execute();
+
+        $this->assertFalse($this->response['success']);
+        $this->assertFalse($this->response['retryable']);
+        $this->assertSame([], $this->saved);
+        $this->assertSame(EventCode::INSERT_SITE_SCRIPT_FAILED, $this->lastEvent()[1]);
+    }
+
+    /**
+     * @return void
+     */
+    public function testDisconnectWhileTheScriptWasDownloadedSavesNoScript(): void
+    {
+        $this->apiClient->method('getSiteScript')->willReturnCallback(function (): string {
+            $this->disconnectFailed = true;
+            return '<script>eS("init")</script>';
+        });
+        $this->recordSaves();
+        $this->messageManager->expects($this->never())->method('addWarningMessage');
+
+        $this->makeController(true)->execute();
+
+        $this->assertFalse($this->response['success']);
+        $this->assertArrayNotHasKey('yespo_cdp/integration/site_script', $this->saved);
+    }
+
+    /**
+     * @return void
+     */
+    public function testAnUnfinishedDisconnectRefusesTheSetup(): void
+    {
+        $this->disconnectFailed = true;
+        $this->apiClient->expects($this->never())->method('registerSiteDomain');
+        $this->apiClient->expects($this->never())->method('getSiteScript');
+
+        $this->makeController()->execute();
+
+        $this->assertFalse($this->response['success']);
+        $this->assertFalse($this->response['retryable']);
+        $this->assertStringContainsString('Disconnect did not fully complete', $this->response['error']);
     }
 }

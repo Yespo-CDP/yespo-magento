@@ -2,6 +2,15 @@
 
 Notable additions to `Yespo_Cdp`, by version.
 
+## 1.3.1 - 2026-11-30
+
+Refactoring, licensing, documentation and preparation for the public release.
+
+* Refactoring and code cleanup: shorter comments, precise docblock types.
+* Licensing: license notice in the file headers, `COPYING.txt` (OSL-3.0 or AFL-3.0).
+* Package metadata in `composer.json`, `.gitignore`, `.gitattributes` (tests are not included in the package archive).
+* README: installation from Packagist, data transfer to Yespo and remote monitoring, Yespo terms, cookie consent.
+
 ## 1.3.0 - 2026-11-01
 
 Web Tracking.
@@ -31,7 +40,7 @@ Contact Sync.
 * Real-time contact sync on customer register/update.
 * Contact delete handling (manual or GDPR erase).
 * Button-triggered and CLI bulk import of the existing customer base.
-* Contact Sync config tab - phone attribute, default calling code, delete mode.
+* Contact Sync config tab - phone attribute, delete mode.
 * Disconnect extended to cover Contact Sync data.
 
 ## 1.0.0 - 2026-08-14

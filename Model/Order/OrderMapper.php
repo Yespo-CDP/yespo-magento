@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -8,6 +9,9 @@ declare(strict_types=1);
 namespace Yespo\Cdp\Model\Order;
 
 use Yespo\Cdp\Logger\Logger;
+use Yespo\Cdp\Model\Config;
+use Yespo\Cdp\Model\Contact\ContactNameValidator;
+use Yespo\Cdp\Model\PhoneNormalizer;
 use Yespo\Cdp\Model\Pricing\ShopperPrice;
 use Yespo\Cdp\Model\Product\BundleSplitter;
 use Yespo\Cdp\Model\Product\ProductKeyResolver;
@@ -27,6 +31,7 @@ class OrderMapper
     private const TYPE_CONFIGURABLE = 'configurable';
     private const TYPE_BUNDLE       = 'bundle';
     private const TYPE_GROUPED      = 'grouped';
+    private const SKIPPED_LOG_LIMIT = 50;
 
     /**
      * @var array<int, array<string, string>>
@@ -42,6 +47,9 @@ class OrderMapper
      * @param ShopperPrice $shopperPrice
      * @param State $appState
      * @param Logger $logger
+     * @param Config $config
+     * @param PhoneNormalizer $phoneNormalizer
+     * @param ContactNameValidator $nameValidator
      */
     public function __construct(
         private readonly OrderStatusMapper $orderStatusMapper,
@@ -51,8 +59,43 @@ class OrderMapper
         private readonly BundleSplitter $bundleSplitter,
         private readonly ShopperPrice $shopperPrice,
         private readonly State $appState,
-        private readonly Logger $logger
+        private readonly Logger $logger,
+        private readonly Config $config,
+        private readonly PhoneNormalizer $phoneNormalizer,
+        private readonly ContactNameValidator $nameValidator
     ) {
+    }
+
+    /**
+     * @param Order $order
+     * @return bool
+     */
+    public function isSyncable(Order $order): bool
+    {
+        return $this->orderStatusMapper->isMapped((string) $order->getStatus());
+    }
+
+    /**
+     * @param list<Order> $orders
+     * @return void
+     */
+    public function logSkipped(array $orders): void
+    {
+        if ($orders === []) {
+            return;
+        }
+
+        $listed = array_map(
+            static fn (Order $order): string => sprintf('#%s (%s)', $order->getIncrementId(), $order->getStatus()),
+            array_slice($orders, 0, self::SKIPPED_LOG_LIMIT)
+        );
+        $rest = count($orders) - count($listed);
+        $this->logger->info(sprintf(
+            'Yespo CDP: skipped %d order(s), status not in Order status mapping: %s%s',
+            count($orders),
+            implode(', ', $listed),
+            $rest > 0 ? sprintf(' and %d more', $rest) : ''
+        ));
     }
 
     /**
@@ -70,11 +113,11 @@ class OrderMapper
         $data = [
             'externalOrderId'   => (string) $order->getIncrementId(),
             'totalCost'         => (float) $order->getGrandTotal(),
-            'status'            => $this->orderStatusMapper->resolve((string) $order->getStatus(), $storeId),
+            'status'            => $this->orderStatusMapper->resolve((string) $order->getStatus()),
             'statusDescription' => $this->resolveStatusDescription($order),
             'date'              => $this->formatDate((string) $order->getCreatedAt()),
             'currency'          => (string) $order->getOrderCurrencyCode(),
-            'email'             => (string) $order->getCustomerEmail(),
+            'email'             => mb_strtolower(trim((string) $order->getCustomerEmail())),
             'shipping'          => $withTax ? (float) $order->getShippingInclTax() : (float) $order->getShippingAmount(),
             'discount'          => abs((float) $order->getDiscountAmount()),
             'taxes'             => (float) $order->getTaxAmount(),
@@ -82,9 +125,20 @@ class OrderMapper
 
         $billingAddress = $order->getBillingAddress();
         if ($billingAddress !== null) {
-            $data['phone']     = (string) $billingAddress->getTelephone();
-            $data['firstName'] = (string) $billingAddress->getFirstname();
-            $data['lastName']  = (string) $billingAddress->getLastname();
+            $phone = $this->config->isSyncPhoneEnabled($storeId)
+                ? $this->phoneNormalizer->normalize((string) $billingAddress->getTelephone())
+                : '';
+            if ($phone !== '') {
+                $data['phone'] = $phone;
+            }
+            $firstName = $this->nameValidator->sanitize((string) $billingAddress->getFirstname(), true);
+            if ($firstName !== null) {
+                $data['firstName'] = $firstName;
+            }
+            $lastName = $this->nameValidator->sanitize((string) $billingAddress->getLastname(), false);
+            if ($lastName !== null) {
+                $data['lastName'] = $lastName;
+            }
         }
 
         $deliveryAddress = $this->resolveDeliveryAddress($order);
@@ -478,6 +532,7 @@ class OrderMapper
     /**
      * @param Order $order
      * @return string
+     * @throws \Exception
      */
     private function statusLabel(Order $order): string
     {

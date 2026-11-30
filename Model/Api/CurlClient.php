@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -49,7 +50,7 @@ class CurlClient implements CurlClientInterface
             RequestOptions::HEADERS         => $headers,
             RequestOptions::HTTP_ERRORS     => false,
             RequestOptions::VERIFY          => true,
-            RequestOptions::ALLOW_REDIRECTS => true,
+            RequestOptions::ALLOW_REDIRECTS => false,
             RequestOptions::TIMEOUT         => (int) ($options['timeout'] ?? 0),
             RequestOptions::CONNECT_TIMEOUT => (int) ($options['connect_timeout'] ?? 0),
         ];

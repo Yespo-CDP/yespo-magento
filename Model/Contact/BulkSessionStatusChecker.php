@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -54,8 +55,15 @@ class BulkSessionStatusChecker
      */
     public function run(): void
     {
+        if ($this->config->isPausedRaw()) {
+            return;
+        }
+
         foreach ($this->bulkSessionTracker->getPending(self::BATCH_LIMIT) as $session) {
             $this->checkSession($session);
+            if ($this->config->isPausedRaw()) {
+                return;
+            }
         }
 
         $this->pruneStaleSessions();
@@ -158,9 +166,9 @@ class BulkSessionStatusChecker
         $synced = $this->mappedCount($status['mapping'] ?? null);
         $failed = max(0, $total - $synced);
 
-        $this->dataSyncState->saveProgress([
-            'contacts_success' => (string) ($this->config->getContactsSuccess() + $synced),
-            'contacts_failed'  => (string) ($this->config->getContactsFailed() + $failed),
+        $this->dataSyncState->increment([
+            'contacts_success' => $synced,
+            'contacts_failed'  => $failed,
         ]);
         $this->bulkSessionTracker->delete($session['sessionRowId']);
         $this->logger->info(sprintf(
@@ -218,9 +226,7 @@ class BulkSessionStatusChecker
      */
     private function failBatch(array $session, string $reason): void
     {
-        $this->dataSyncState->saveProgress([
-            'contacts_failed' => (string) ($this->config->getContactsFailed() + $session['count']),
-        ]);
+        $this->dataSyncState->increment(['contacts_failed' => $session['count']]);
         $this->bulkSessionTracker->delete($session['sessionRowId']);
         $this->logger->warning($reason);
     }
@@ -263,6 +269,9 @@ class BulkSessionStatusChecker
             return;
         }
         if ($this->config->getContactsRowStateRaw() === Config::DATA_SYNC_STATE_ERROR) {
+            return;
+        }
+        if (!$this->config->isDataSyncEnabledRaw() || $this->config->isPausedRaw()) {
             return;
         }
 
@@ -324,7 +333,7 @@ class BulkSessionStatusChecker
             $this->logger->error('Yespo CDP: ' . $message);
             $this->monitoringLogger->logError(
                 EventCode::SEND_ORDERS_BULK_FAILED,
-                $message,
+                'Could not queue the first order bulk batch: ' . ThrowableFormatter::describeForRemote($e),
                 $this->monitoringLogger->buildData(['total' => $total])
             );
             return;

@@ -1,9 +1,14 @@
+/**
+ * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
+ */
 define([
     'jquery',
     'mage/translate',
     'Yespo_Cdp/js/runner',
-    'Magento_Ui/js/modal/confirm'
-], function ($, $t, createRunner, confirmModal) {
+    'Magento_Ui/js/modal/confirm',
+    'Magento_Ui/js/modal/alert'
+], function ($, $t, createRunner, confirmModal, alertModal) {
     'use strict';
 
     return function (config, element) {
@@ -26,6 +31,7 @@ define([
         var webpushDone  = false;
         var sentApiKey   = null;
         var invalidKeyMessage = null;
+        var disconnecting     = false;
 
         /**
          * @return {string}
@@ -173,6 +179,10 @@ define([
 
         function attempt(url, body, useServerError, fallback, successMessage) {
             return function () {
+                // Disable integration in progress
+                if (disconnecting) {
+                    return Promise.resolve({ ok: false, message: '', retryable: false });
+                }
                 if (invalidKeyMessage !== null) {
                     return Promise.resolve({ ok: false, message: invalidKeyMessage, retryable: false, state: 'invalid-key' });
                 }
@@ -264,6 +274,7 @@ define([
                 }
 
                 clearFormError();
+                $('#yespo-hidden-tabs').remove();
                 $el.attr('data-connected', '1');
                 $el.find('#esputnik-disconnect-btn').removeClass('yespo-hidden');
                 $el.find('.esputnik-setup-form__row').hide();
@@ -289,7 +300,7 @@ define([
                         showCacheFlushNotice();
                     }
                     if (!domainDone) {
-                        $connectBtn.prop('disabled', false).text($t('Try Again'));
+                        $connectBtn.prop('disabled', false).text($t('Try again'));
                     }
                 });
             });
@@ -387,11 +398,11 @@ define([
             clearFormError();
 
             if (isWebsiteRequired() && !websiteId()) {
-                showFormError($t('Store is required.'));
+                showFormError($t('Store is required'));
                 return;
             }
             if (!key) {
-                showFormError($t('API key is required.'));
+                showFormError($t('API key is required'));
                 return;
             }
             if (key !== sentApiKey) {
@@ -405,8 +416,8 @@ define([
 
         $el.find('#esputnik-disconnect-btn').on('click', function () {
             confirmModal({
-                title: $t('Disconnect Yespo CDP'),
-                content: $t('This permanently deletes all Yespo CDP data this module has written: the API key and every other config value, the domain/Web Push registration, the self-healing status cron schedule, the service worker file and the local log file. Business data already sent to Yespo is not affected. This cannot be undone. Continue?'),
+                title: $t('Disable integration'),
+                content: $t('Disable integration? The connection, the stored API key, the plugin configuration, the installed scripts and the service worker will be removed from this store. Data already transferred to Yespo will not be deleted.'),
                 buttons: [
                     {
                         text: $t('Cancel'),
@@ -416,7 +427,7 @@ define([
                         }
                     },
                     {
-                        text: $t('Disconnect'),
+                        text: $t('Disable integration'),
                         class: 'action-primary action-accept',
                         click: function (event) {
                             this.closeModal(event, true);
@@ -425,8 +436,25 @@ define([
                 ],
                 actions: {
                     confirm: function () {
-                        post(urls.disconnect, {}).then(function () {
-                            window.location.reload();
+                        disconnecting = true;
+                        post(urls.disconnect, {}).then(function (r) {
+                            if (r.ok) {
+                                window.location.reload();
+                                return;
+                            }
+                            alertModal({
+                                title: $t('Disable integration'),
+                                content: $('<span></span>').text(
+                                    (r.message && r.message !== 'network' && r.message !== 'api')
+                                        ? r.message
+                                        : $t('Disconnect failed. Please try again later.')
+                                ),
+                                actions: {
+                                    always: function () {
+                                        window.location.reload();
+                                    }
+                                }
+                            });
                         });
                     }
                 }

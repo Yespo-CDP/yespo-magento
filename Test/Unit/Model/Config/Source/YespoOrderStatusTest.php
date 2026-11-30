@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -16,7 +17,7 @@ class YespoOrderStatusTest extends TestCase
     /**
      * @return void
      */
-    public function testToOptionArrayListsTheFiveYespoOrderStatuses(): void
+    public function testToOptionArrayListsTheFourOfferedStatuses(): void
     {
         $options = (new YespoOrderStatus())->toOptionArray();
 
@@ -29,12 +30,11 @@ class YespoOrderStatusTest extends TestCase
                 Config::ORDER_STATUS_IN_PROGRESS,
                 Config::ORDER_STATUS_DELIVERED,
                 Config::ORDER_STATUS_CANCELLED,
-                Config::ORDER_STATUS_ABANDONED_SHOPPING_CART,
             ],
             $values
         );
         $this->assertSame(
-            ['Initialized', 'In Progress', 'Delivered', 'Cancelled', 'Abandoned Shopping Cart'],
+            ['Initialized', 'In progress', 'Delivered', 'Cancelled'],
             $labels
         );
     }

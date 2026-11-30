@@ -1,12 +1,14 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
 
 namespace Yespo\Cdp\Test\Integration\Model\Api;
 
+use Yespo\Cdp\Api\ApiClientInterface;
 use Yespo\Cdp\Exception\ApiException;
 use Yespo\Cdp\Model\Api\HttpClient;
 use Yespo\Cdp\Test\Integration\AbstractYespoIntegrationTestCase;
@@ -121,6 +123,21 @@ class HttpClientStateTest extends AbstractYespoIntegrationTestCase
     /**
      * @return void
      */
+    public function testValidatingANewKeyWith401ChangesNoState(): void
+    {
+        $this->curl->respond(401, ['error' => 'Unauthorized']);
+
+        $this->expectApiFailure(
+            fn () => $this->objectManager->get(ApiClientInterface::class)->validateApiKey('typed-key')
+        );
+
+        $this->assertSame('1', $this->rawConfig('yespo_cdp/integration/enabled'));
+        $this->assertSame('', $this->rawConfig('yespo_cdp/integration/disabled_reason'));
+    }
+
+    /**
+     * @return void
+     */
     public function testLogDeliveryFailuresChangeNoState(): void
     {
         $httpClient = $this->objectManager->get(HttpClient::class);
@@ -155,15 +172,15 @@ class HttpClientStateTest extends AbstractYespoIntegrationTestCase
     /**
      * @return void
      */
-    public function testTracker401DisablesTheIntegrationAsAnInvalidKey(): void
+    public function testTracker401KeepsTheIntegrationOn(): void
     {
         $api = $this->objectManager->get(\Yespo\Cdp\Api\ApiClientInterface::class);
         $this->curl->respond(401);
 
         $this->expectApiFailure(static fn () => $api->sendTrackingEvent(['GeneralInfo' => ['eventName' => 'PageView']]));
 
-        $this->assertSame('0', $this->rawConfig('yespo_cdp/integration/enabled'));
-        $this->assertSame('invalid_key', $this->rawConfig('yespo_cdp/integration/disabled_reason'));
+        $this->assertSame('1', $this->rawConfig('yespo_cdp/integration/enabled'));
+        $this->assertSame('', $this->rawConfig('yespo_cdp/integration/disabled_reason'));
         $this->assertSame('', $this->rawConfig('yespo_cdp_options/advanced/connection_failure_count'));
     }
 }

@@ -1,3 +1,8 @@
+/**
+ * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
+ */
+
 .yespo-hidden {
     display: none;
 }
@@ -237,4 +242,111 @@
 
 tr:has(.esputnik-setup[data-connected="1"]) > td.label > label {
     visibility: hidden;
+}
+
+body:has(#yespo-hidden-tabs) {
+    .admin__page-nav-item:has(> a[href*="/section/yespo_cdp_contacts/"]),
+    .admin__page-nav-item:has(> a[href*="/section/yespo_cdp_orders/"]),
+    .admin__page-nav-item:has(> a[href*="/section/yespo_cdp_web/"]),
+    .admin__page-nav-item:has(> a[href*="/section/yespo_cdp_options/"]) {
+        display: none;
+    }
+}
+
+.yespo-status-mapping {
+    tfoot,
+    .col-actions,
+    .action-delete {
+        display: none;
+    }
+
+    td {
+        vertical-align: middle;
+    }
+
+    .admin__control-table {
+        width: 100%;
+        table-layout: fixed;
+    }
+
+    .admin__control-table td select {
+        box-sizing: border-box;
+        width: 100%;
+    }
+}
+
+.yespo-status-mapping-message {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 15px;
+
+    p {
+        margin: 5px 0 10px;
+    }
+
+    &__close {
+        border: 0;
+        background: transparent;
+        box-shadow: none;
+        padding: 0 5px;
+        font-size: 2rem;
+        line-height: 1;
+    }
+}
+
+.yespo-status-mapping__description {
+    margin-bottom: 8px;
+}
+
+.yespo-status-cell {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+
+    select {
+        flex: 1 1 auto;
+        min-width: 0;
+    }
+}
+
+.yespo-status-arrow {
+    flex: 0 0 20px;
+    color: #157F5A;
+    font-size: 3.6rem;
+    line-height: 1;
+    text-align: center;
+    margin-left: -17px;
+    margin-top: -11px;
+
+    &--hidden {
+        visibility: hidden;
+    }
+}
+
+#yespo_cdp_orders_sync {
+    padding-left: 30px;
+
+    .value {
+        width: 97%;
+    }
+}
+
+#row_yespo_cdp_orders_sync_order_status_mapping {
+    .label {
+        display: none;
+    }
+
+    .note {
+        font-size: 14px;
+        color: #757575;
+    }
+}
+
+#yespo_cdp_orders_sync_order_status_mapping {
+    th,
+    td {
+        border-bottom: 1px solid #9B9B9B;
+        background-color: transparent;
+    }
 }

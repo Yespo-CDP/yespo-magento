@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -400,5 +401,72 @@ class RetryQueueTest extends TestCase
         $retryQueue->recordAttemptFailure(7, 'SEND_CONTACT_FAILED', 'HTTP 429', [], RetryQueue::PROFILE_REALTIME, 181);
 
         $this->assertSame([10, 1, 4], $capturedMinutes);
+    }
+
+    /**
+     * @return void
+     */
+    public function testDeferredRowsWaitAtLeastFiveMinutesOrUntilTheGivenDelay(): void
+    {
+        $capturedMinutes = [];
+        $dateTime        = $this->createMock(DateTime::class);
+        $dateTime->method('gmtDate')->willReturnCallback(
+            function (string $format, $timestamp) use (&$capturedMinutes): string {
+                $capturedMinutes[] = (int) round(((int) $timestamp - time()) / 60);
+                return '2026-08-14 10:05:00';
+            }
+        );
+        $connection = $this->createMock(AdapterInterface::class);
+        $updates    = [];
+        $connection->method('update')->willReturnCallback(
+            function (string $table, array $data, array $where) use (&$updates): int {
+                $updates[] = $where;
+                return 1;
+            }
+        );
+        $resource = $this->createMock(ResourceConnection::class);
+        $resource->method('getConnection')->willReturn($connection);
+        $resource->method('getTableName')->willReturnArgument(0);
+        $retryQueue = new RetryQueue($resource, $this->encryptor, $this->serializer, $dateTime, $this->config, $this->monitoringLogger, $this->logger);
+
+        $retryQueue->createDeferred('yespo.contact.delete', ['customer_id' => 1]);
+        $retryQueue->createDeferred('yespo.contact.delete', ['customer_id' => 2], 1800);
+        $retryQueue->postpone(7, 30);
+        $retryQueue->postpone(8, 3000);
+
+        $this->assertSame([5, 30, 5, 50], $capturedMinutes);
+        $this->assertSame([['retry_id = ?' => 7], ['retry_id = ?' => 8]], $updates);
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetDueRowsPutsDeletesAfterTheOtherTopics(): void
+    {
+        $orders = [];
+        $select = $this->createMock(Select::class);
+        $select->method('from')->willReturnSelf();
+        $select->method('where')->willReturnSelf();
+        $select->method('limit')->willReturnSelf();
+        $select->method('order')->willReturnCallback(
+            function ($spec) use (&$orders, $select): Select {
+                $orders[] = (string) $spec;
+                return $select;
+            }
+        );
+        $connection = $this->createMock(AdapterInterface::class);
+        $connection->method('select')->willReturn($select);
+        $connection->method('quoteInto')->willReturnCallback(
+            static fn (string $text, $value): string => str_replace('?', "'" . $value . "'", $text)
+        );
+        $connection->method('fetchAll')->willReturn([]);
+        $resource = $this->createMock(ResourceConnection::class);
+        $resource->method('getConnection')->willReturn($connection);
+        $resource->method('getTableName')->willReturnArgument(0);
+        $retryQueue = new RetryQueue($resource, $this->encryptor, $this->serializer, $this->dateTime, $this->config, $this->monitoringLogger, $this->logger);
+
+        $retryQueue->getDueRows(100);
+
+        $this->assertSame(["topic = 'yespo.contact.delete' ASC", 'retry_id ASC'], $orders);
     }
 }

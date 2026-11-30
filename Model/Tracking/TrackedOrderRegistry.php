@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -28,6 +29,7 @@ class TrackedOrderRegistry
      * @param int $orderId
      * @param string $trackedOrderId
      * @return bool
+     * @throws \Zend_Db_Statement_Exception
      */
     public function claim(int $orderId, string $trackedOrderId): bool
     {
@@ -48,6 +50,19 @@ class TrackedOrderRegistry
         $this->resourceConnection->getConnection()->delete(
             $this->resourceConnection->getTableName(self::TABLE),
             ['order_id = ?' => $orderId]
+        );
+    }
+
+    /**
+     * @param int $days
+     * @return int
+     */
+    public function deleteOlderThan(int $days): int
+    {
+        $connection = $this->resourceConnection->getConnection();
+        return $connection->delete(
+            $this->resourceConnection->getTableName(self::TABLE),
+            $connection->quoteInto('created_at < DATE_SUB(NOW(), INTERVAL ? DAY)', $days, 'INTEGER')
         );
     }
 }

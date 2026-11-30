@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -41,7 +42,8 @@ class ShopperPrice
      */
     public function cartIncludesTax(?int $storeId = null): bool
     {
-        return (bool) $this->taxConfig->displayCartPricesInclTax($storeId);
+        return $this->taxConfig->displayCartPricesInclTax($storeId)
+            || $this->taxConfig->displayCartPricesBoth($storeId);
     }
 
     /**
@@ -50,7 +52,8 @@ class ShopperPrice
      */
     public function ordersIncludeTax(?int $storeId = null): bool
     {
-        return (bool) $this->taxConfig->displaySalesPricesInclTax($storeId);
+        return $this->taxConfig->displaySalesPricesInclTax($storeId)
+            || $this->taxConfig->displaySalesPricesBoth($storeId);
     }
 
     /**

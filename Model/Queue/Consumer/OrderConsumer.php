@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -17,6 +18,7 @@ use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
 use Yespo\Cdp\Model\Order\FailedOrdersExtractor;
 use Yespo\Cdp\Model\Order\OrderMapper;
+use Yespo\Cdp\Model\Queue\InactiveMessageHolder;
 use Yespo\Cdp\Model\Queue\RetryQueue;
 use Magento\Framework\Serialize\SerializerInterface;
 use Magento\Sales\Model\OrderFactory;
@@ -41,6 +43,7 @@ class OrderConsumer
      * @param MonitoringLogger $monitoringLogger
      * @param DataSyncState $dataSyncState
      * @param FailedOrdersExtractor $failedOrdersExtractor
+     * @param InactiveMessageHolder $messageHolder
      */
     public function __construct(
         private readonly SerializerInterface $serializer,
@@ -53,7 +56,8 @@ class OrderConsumer
         private readonly Logger $logger,
         private readonly MonitoringLogger $monitoringLogger,
         private readonly DataSyncState $dataSyncState,
-        private readonly FailedOrdersExtractor $failedOrdersExtractor
+        private readonly FailedOrdersExtractor $failedOrdersExtractor,
+        private readonly InactiveMessageHolder $messageHolder
     ) {
     }
 
@@ -72,11 +76,11 @@ class OrderConsumer
             return;
         }
 
-        if (!$this->config->isEnabledRaw()) {
-            return;
-        }
-
-        if (!$this->config->isDataSyncEnabledRaw()) {
+        if (!$this->messageHolder->isActive()) {
+            $this->messageHolder->holdOrder($orderId);
+            if ($retryId !== null) {
+                $this->retryQueue->delete($retryId);
+            }
             return;
         }
 
@@ -84,6 +88,14 @@ class OrderConsumer
             $order = $this->orderFactory->create();
             $this->orderResource->load($order, $orderId);
             if (!$order->getId()) {
+                if ($retryId !== null) {
+                    $this->retryQueue->delete($retryId);
+                }
+                return;
+            }
+
+            if (!$this->orderMapper->isSyncable($order)) {
+                $this->orderMapper->logSkipped([$order]);
                 if ($retryId !== null) {
                     $this->retryQueue->delete($retryId);
                 }
@@ -135,6 +147,7 @@ class OrderConsumer
                 $this->retryQueue->delete($retryId);
             }
             $this->markInvalidKey($orderId);
+            $this->messageHolder->parkOrder($orderId);
             return;
         }
 
@@ -151,14 +164,17 @@ class OrderConsumer
         }
 
         if ($retryId !== null) {
-            $this->retryQueue->recordAttemptFailure(
+            $exhausted = $this->retryQueue->recordAttemptFailure(
                 $retryId,
                 EventCode::SEND_ORDER_FAILED,
-                ThrowableFormatter::describe($e),
+                ThrowableFormatter::describeForRemote($e),
                 ['orderId' => $orderId],
                 RetryQueue::PROFILE_REALTIME,
                 $e instanceof ApiException ? $e->getRetryAfter() : 0
             );
+            if ($exhausted) {
+                $this->messageHolder->parkOrder($orderId);
+            }
             return;
         }
 
@@ -177,17 +193,13 @@ class OrderConsumer
      */
     private function markInvalidKey(int $orderId): void
     {
-        if ($this->config->getOrdersErrorTypeRaw() === Config::CONTACTS_ERROR_TYPE_INVALID_KEY) {
+        if ($this->config->getContactsErrorTypeRaw() === Config::CONTACTS_ERROR_TYPE_INVALID_KEY
+            || $this->config->getOrdersErrorTypeRaw() === Config::CONTACTS_ERROR_TYPE_INVALID_KEY
+        ) {
             return;
         }
 
-        if (!$this->config->isContactsImportCompleteRaw() || !$this->config->isOrdersImportCompleteRaw()) {
-            $this->dataSyncState->save([
-                'orders_row_state'  => Config::DATA_SYNC_STATE_ERROR,
-                'data_sync_state'   => Config::DATA_SYNC_STATE_ERROR,
-                'orders_error_type' => Config::CONTACTS_ERROR_TYPE_INVALID_KEY,
-            ]);
-        }
+        $this->dataSyncState->markActiveRowInvalidKey();
         $this->monitoringLogger->logError(
             EventCode::SEND_ORDER_FAILED,
             'Invalid API key detected during ongoing order sync.',

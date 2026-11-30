@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -51,8 +52,8 @@ class ConnectionFailureNotification implements MessageInterface
     {
         $url = $this->url->getUrl('adminhtml/system_config/edit', ['section' => 'yespo_cdp']);
         return (string) __(
-            'Yespo CDP integration has been paused after repeated connection failures to the Yespo API. '
-            . '<a href="%1">Go to Yespo CDP Settings</a> to check connectivity and reconnect.',
+            'Yespo CDP data transfer is paused: the Yespo API cannot be reached. It will resume automatically '
+            . 'once the connection is restored. <a href="%1">Go to Yespo CDP Settings</a>.',
             $url
         );
     }

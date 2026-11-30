@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -26,9 +27,11 @@ class ScopedTopicRegistryTest extends TestCase
      */
     public function testEveryObserverPublishingAScopedTopicSetsTheScopeKeySomewhereInTheClass(): void
     {
-        $observerDir = dirname(__DIR__, 3) . '/Observer';
+        $moduleDir   = dirname(__DIR__, 3);
+        $observerDir = $moduleDir . '/Observer';
         $files       = glob($observerDir . '/*.php') ?: [];
         self::assertNotEmpty($files, "No Observer files found under $observerDir - check the path.");
+        $files[] = $moduleDir . '/Model/Queue/RealtimeSyncDispatcher.php';
 
         $matchedAnyFile = false;
 

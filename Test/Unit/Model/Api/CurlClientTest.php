@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -85,7 +86,7 @@ class CurlClientTest extends TestCase
         $this->assertSame(3, $sent['options'][RequestOptions::CONNECT_TIMEOUT]);
         $this->assertTrue($sent['options'][RequestOptions::VERIFY]);
         $this->assertFalse($sent['options'][RequestOptions::HTTP_ERRORS]);
-        $this->assertNotFalse($sent['options'][RequestOptions::ALLOW_REDIRECTS]);
+        $this->assertFalse($sent['options'][RequestOptions::ALLOW_REDIRECTS], 'a redirect would turn POST into a body-less GET');
     }
 
     /**

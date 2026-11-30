@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -33,6 +34,16 @@ class ApiClient implements ApiClientInterface
     public function getAccountInfo(): array
     {
         return (array) $this->httpClient->get('/api/v1/account/info');
+    }
+
+    /**
+     * @param string $apiKey
+     * @return array<string, mixed>
+     * @throws ApiException
+     */
+    public function validateApiKey(string $apiKey): array
+    {
+        return $this->httpClient->getWithApiKey('/api/v1/account/info', $apiKey);
     }
 
     /**
@@ -149,7 +160,7 @@ class ApiClient implements ApiClientInterface
      */
     public function getImportSessionStatus(string $sessionId): array
     {
-        return (array) $this->httpClient->get('/api/v1/importstatus/' . $sessionId);
+        return (array) $this->httpClient->get('/api/v1/importstatus/' . rawurlencode($sessionId));
     }
 
     /**

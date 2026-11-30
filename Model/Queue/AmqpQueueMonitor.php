@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -9,11 +10,10 @@ namespace Yespo\Cdp\Model\Queue;
 
 use Yespo\Cdp\Logger\Logger;
 use Yespo\Cdp\Model\Config;
+use Yespo\Cdp\Model\Config\StateWriter;
 use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
 use Magento\Framework\Amqp\Config as AmqpConfig;
-use Magento\Framework\App\Config\ScopeConfigInterface;
-use Magento\Framework\App\Config\Storage\WriterInterface;
 use Magento\Framework\MessageQueue\Publisher\ConfigInterface as PublisherConfigInterface;
 
 /**
@@ -31,7 +31,7 @@ class AmqpQueueMonitor
      * @param AmqpConfig $amqpConfig
      * @param PublisherConfigInterface $publisherConfig
      * @param Config $config
-     * @param WriterInterface $configWriter
+     * @param StateWriter $stateWriter
      * @param MonitoringLogger $monitoringLogger
      * @param Logger $logger
      */
@@ -39,7 +39,7 @@ class AmqpQueueMonitor
         private readonly AmqpConfig $amqpConfig,
         private readonly PublisherConfigInterface $publisherConfig,
         private readonly Config $config,
-        private readonly WriterInterface $configWriter,
+        private readonly StateWriter $stateWriter,
         private readonly MonitoringLogger $monitoringLogger,
         private readonly Logger $logger
     ) {
@@ -51,21 +51,36 @@ class AmqpQueueMonitor
     public function check(): void
     {
         $stats = $this->collectStats();
+        if ($stats === null) {
+            return;
+        }
         $this->checkNoConsumer($stats);
         $this->checkBacklog($stats);
     }
 
     /**
-     * @return array<string, array{messages: int, consumers: int}>
+     * @return array<string, array{messages: int, consumers: int}>|null
      */
-    private function collectStats(): array
+    private function collectStats(): ?array
     {
         $result = [];
         foreach (Topics::ALL as $queueName) {
             if (!$this->isAmqpConnection($queueName)) {
                 continue;
             }
-            $stat = $this->declarePassive($queueName);
+            try {
+                $stat = $this->declarePassive($queueName);
+            } catch (\Throwable $e) {
+                $this->logger->warning(sprintf(
+                    'Yespo CDP: could not inspect amqp queue "%s", the check is skipped until the next run: %s',
+                    $queueName,
+                    $e->getMessage()
+                ));
+                if (method_exists($this->amqpConfig, '_resetState')) {
+                    $this->amqpConfig->_resetState();
+                }
+                return null;
+            }
             if ($stat !== null) {
                 $result[$queueName] = $stat;
             }
@@ -89,27 +104,16 @@ class AmqpQueueMonitor
     /**
      * @param string $queueName
      * @return array{messages: int, consumers: int}|null
+     * @throws \Throwable
      */
     private function declarePassive(string $queueName): ?array
     {
-        try {
-            $result = $this->amqpConfig->getChannel()->queue_declare($queueName, true);
-            if ($result === null) {
-                return null;
-            }
-            [, $messages, $consumers] = $result;
-            return ['messages' => (int) $messages, 'consumers' => (int) $consumers];
-        } catch (\Throwable $e) {
-            $this->logger->warning(sprintf(
-                'Yespo CDP: could not inspect amqp queue "%s": %s',
-                $queueName,
-                $e->getMessage()
-            ));
-            if (method_exists($this->amqpConfig, '_resetState')) {
-                $this->amqpConfig->_resetState();
-            }
+        $result = $this->amqpConfig->getChannel()->queue_declare($queueName, true);
+        if ($result === null) {
             return null;
         }
+        [, $messages, $consumers] = $result;
+        return ['messages' => (int) $messages, 'consumers' => (int) $consumers];
     }
 
     /**
@@ -161,18 +165,8 @@ class AmqpQueueMonitor
      */
     private function saveNoConsumerCandidate(string $queueName, int $now): void
     {
-        $this->configWriter->save(
-            self::XML_PATH_AMQP_NO_CONSUMER_SINCE_QUEUE,
-            $queueName,
-            ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
-            0
-        );
-        $this->configWriter->save(
-            self::XML_PATH_AMQP_NO_CONSUMER_SINCE,
-            (string) $now,
-            ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
-            0
-        );
+        $this->stateWriter->save(self::XML_PATH_AMQP_NO_CONSUMER_SINCE_QUEUE, $queueName);
+        $this->stateWriter->save(self::XML_PATH_AMQP_NO_CONSUMER_SINCE, (string) $now);
     }
 
     /**
@@ -183,18 +177,8 @@ class AmqpQueueMonitor
         if ($this->config->getAmqpNoConsumerSinceQueueRaw() === '') {
             return;
         }
-        $this->configWriter->save(
-            self::XML_PATH_AMQP_NO_CONSUMER_SINCE_QUEUE,
-            '',
-            ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
-            0
-        );
-        $this->configWriter->save(
-            self::XML_PATH_AMQP_NO_CONSUMER_SINCE,
-            '0',
-            ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
-            0
-        );
+        $this->stateWriter->save(self::XML_PATH_AMQP_NO_CONSUMER_SINCE_QUEUE, '');
+        $this->stateWriter->save(self::XML_PATH_AMQP_NO_CONSUMER_SINCE, '0');
     }
 
     /**
@@ -204,12 +188,7 @@ class AmqpQueueMonitor
      */
     private function markNoConsumerDetected(string $queueName, int $idleSeconds): void
     {
-        $this->configWriter->save(
-            self::XML_PATH_AMQP_NO_CONSUMER_DETECTED_QUEUE,
-            $queueName,
-            ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
-            0
-        );
+        $this->stateWriter->save(self::XML_PATH_AMQP_NO_CONSUMER_DETECTED_QUEUE, $queueName);
 
         $message = sprintf(
             'Yespo CDP: amqp queue "%s" has had 0 consumers for %d minute(s) -- nobody is listening, '
@@ -234,12 +213,7 @@ class AmqpQueueMonitor
         if ($previous === '') {
             return;
         }
-        $this->configWriter->save(
-            self::XML_PATH_AMQP_NO_CONSUMER_DETECTED_QUEUE,
-            '',
-            ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
-            0
-        );
+        $this->stateWriter->save(self::XML_PATH_AMQP_NO_CONSUMER_DETECTED_QUEUE, '');
 
         $this->logger->info(sprintf('Yespo CDP: amqp queue "%s" has a consumer again.', $previous));
         $this->monitoringLogger->logInfo(
@@ -278,12 +252,7 @@ class AmqpQueueMonitor
             return;
         }
 
-        $this->configWriter->save(
-            self::XML_PATH_AMQP_BACKLOG_DETECTED_QUEUE,
-            $queueName,
-            ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
-            0
-        );
+        $this->stateWriter->save(self::XML_PATH_AMQP_BACKLOG_DETECTED_QUEUE, $queueName);
 
         $message = sprintf(
             'Yespo CDP: amqp queue "%s" has %d ready message(s) (threshold %d) -- consumer may be '
@@ -310,12 +279,7 @@ class AmqpQueueMonitor
             return;
         }
 
-        $this->configWriter->save(
-            self::XML_PATH_AMQP_BACKLOG_DETECTED_QUEUE,
-            '',
-            ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
-            0
-        );
+        $this->stateWriter->save(self::XML_PATH_AMQP_BACKLOG_DETECTED_QUEUE, '');
 
         $this->logger->info(sprintf('Yespo CDP: amqp queue backlog on "%s" cleared.', $previous));
         $this->monitoringLogger->logInfo(

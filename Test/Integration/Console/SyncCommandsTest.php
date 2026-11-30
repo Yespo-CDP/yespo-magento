@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -34,6 +35,7 @@ class SyncCommandsTest extends AbstractYespoIntegrationTestCase
         foreach ([
             'yespo_cdp/integration/enabled'                  => '1',
             'yespo_cdp/integration/connected_website_id'     => '1',
+            'yespo_cdp_contacts/sync/data_sync_enabled'      => '1',
             'yespo_cdp_contacts/sync/custom_field_ids'       => '',
             'yespo_cdp_contacts/sync/contact_fields_mapping' => '',
         ] as $path => $value) {
@@ -113,7 +115,7 @@ class SyncCommandsTest extends AbstractYespoIntegrationTestCase
         $tester = $this->runCommand(SyncCustomersCommand::class, ['--batch-size' => '2']);
 
         $this->assertSame(Cli::RETURN_SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
-        $this->assertStringContainsString('Sync started', $tester->getDisplay());
+        $this->assertStringContainsString('Sent ', $tester->getDisplay());
         $expected = array_map('strval', $this->connection()->fetchCol(
             $this->connection()->select()->from($this->table('customer_entity'), ['entity_id'])->where('website_id = ?', 1)
         ));
@@ -130,7 +132,7 @@ class SyncCommandsTest extends AbstractYespoIntegrationTestCase
         if (count($all) < 20) {
             $this->markTestSkipped('Needs the orders of the test DB');
         }
-        // the orders of a fresh install share one day: make the older half really older (rolled back with the test)
+
         $ids = $this->connection()->fetchCol(
             $this->connection()->select()->from($this->table('sales_order'), ['entity_id'])->order('entity_id ASC')
         );
@@ -193,5 +195,22 @@ class SyncCommandsTest extends AbstractYespoIntegrationTestCase
         $this->assertSame(Cli::RETURN_FAILURE, $tester->getStatusCode());
         $this->assertStringContainsString('Stopped at page 2', $tester->getDisplay());
         $this->assertCount(2, $this->curl->requestsTo('POST', '/api/v1/orders'), 'nothing after the failed page');
+    }
+
+    /**
+     * @return void
+     */
+    public function testCommandsRefuseToRunBeforeDataSyncIsEnabled(): void
+    {
+        $this->setStoredConfig('yespo_cdp_contacts/sync/data_sync_enabled', '0');
+
+        foreach ([SyncCustomersCommand::class, SyncOrdersCommand::class] as $command) {
+            $tester = $this->runCommand($command);
+
+            $this->assertSame(Cli::RETURN_FAILURE, $tester->getStatusCode());
+            $this->assertStringContainsString('Enable Data sync in the Yespo CDP settings first.', $tester->getDisplay());
+        }
+        $this->assertSame([], $this->curl->requestsTo('POST', '/api/v1/contacts'));
+        $this->assertSame([], $this->curl->requestsTo('POST', '/api/v1/orders'));
     }
 }

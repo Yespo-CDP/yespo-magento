@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -10,6 +11,7 @@ namespace Yespo\Cdp\Test\Unit\Model\Contact;
 use Yespo\Cdp\Exception\ApiException;
 use Yespo\Cdp\Api\ApiClientInterface;
 use Yespo\Cdp\Model\Config;
+use Yespo\Cdp\Model\Config\StateWriter;
 use Yespo\Cdp\Model\Contact\AddressBatchLoader;
 use Yespo\Cdp\Model\Contact\BulkSyncService;
 use Yespo\Cdp\Model\Contact\CustomerMapper;
@@ -19,7 +21,6 @@ use Yespo\Cdp\Model\Queue\Sleeper;
 use Magento\Customer\Model\Customer;
 use Magento\Customer\Model\ResourceModel\Customer\Collection as CustomerCollection;
 use Magento\Customer\Model\ResourceModel\Customer\CollectionFactory as CustomerCollectionFactory;
-use Magento\Framework\App\Config\Storage\WriterInterface;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
@@ -32,7 +33,7 @@ class BulkSyncServiceTest extends TestCase
     private CustomerMapper&MockObject $customerMapper;
     private CustomerCollectionFactory&MockObject $customerCollectionFactory;
     private AddressBatchLoader&MockObject $addressBatchLoader;
-    private WriterInterface&MockObject $configWriter;
+    private StateWriter&MockObject $stateWriter;
     private MonitoringLogger&MockObject $monitoringLogger;
     private Sleeper&MockObject $sleeper;
     private BulkSyncService $service;
@@ -48,13 +49,14 @@ class BulkSyncServiceTest extends TestCase
         $this->customerMapper->method('getContactFieldsToUpdate')->with(1)->willReturn(self::CONTACT_FIELDS);
         $this->customerCollectionFactory = $this->createMock(CustomerCollectionFactory::class);
         $this->addressBatchLoader        = $this->createMock(AddressBatchLoader::class);
-        $this->configWriter              = $this->createMock(WriterInterface::class);
+        $this->stateWriter              = $this->createMock(StateWriter::class);
         $this->monitoringLogger          = $this->createMock(MonitoringLogger::class);
         $this->sleeper                   = $this->createMock(Sleeper::class);
 
         $this->monitoringLogger->method('buildData')->willReturnCallback(
             static fn (array $context = []): string => (string) json_encode($context)
         );
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(true);
         $this->config->method('getCustomFieldIds')->willReturn([]);
         $this->config->method('getSubscriptionGroupNames')->willReturn([]);
         $this->config->method('getEventKeyForNewContacts')->willReturn('');
@@ -66,7 +68,7 @@ class BulkSyncServiceTest extends TestCase
             $this->customerMapper,
             $this->customerCollectionFactory,
             $this->addressBatchLoader,
-            $this->configWriter,
+            $this->stateWriter,
             $this->monitoringLogger,
             $this->sleeper,
             new FailedContactsExtractor()
@@ -108,6 +110,58 @@ class BulkSyncServiceTest extends TestCase
         $result = $this->service->run();
 
         $this->assertSame(['status' => 'not-connected', 'sessionId' => null, 'total' => 0, 'error' => null], $result);
+    }
+
+    /**
+     * @return void
+     */
+    public function testRunSendsNothingWhileTheAdminImportIsRunning(): void
+    {
+        $this->config->method('getConnectedWebsiteId')->willReturn(1);
+        $this->config->method('getDataSyncStateRaw')->willReturn(Config::DATA_SYNC_STATE_LOADING);
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(true);
+        $this->customerCollectionFactory->expects($this->never())->method('create');
+        $this->apiClient->expects($this->never())->method('contactsBulkUpdate');
+
+        $this->assertSame('import-running', $this->service->run()['status']);
+    }
+
+    /**
+     * @return void
+     */
+    public function testRunSendsNothingWhileTheIntegrationIsPaused(): void
+    {
+        $this->config->method('getConnectedWebsiteId')->willReturn(1);
+        $this->config->method('isPausedRaw')->willReturn(true);
+        $this->customerCollectionFactory->expects($this->never())->method('create');
+        $this->apiClient->expects($this->never())->method('contactsBulkUpdate');
+
+        $this->assertSame('paused', $this->service->run()['status']);
+    }
+
+    /**
+     * @return void
+     */
+    public function testRunSendsNothingBeforeDataSyncIsEnabled(): void
+    {
+        $config = $this->createMock(Config::class);
+        $config->method('getConnectedWebsiteId')->willReturn(1);
+        $config->method('isDataSyncEnabledRaw')->willReturn(false);
+        $service = new BulkSyncService(
+            $this->apiClient,
+            $config,
+            $this->customerMapper,
+            $this->customerCollectionFactory,
+            $this->addressBatchLoader,
+            $this->stateWriter,
+            $this->monitoringLogger,
+            $this->sleeper,
+            new FailedContactsExtractor()
+        );
+        $this->customerCollectionFactory->expects($this->never())->method('create');
+        $this->apiClient->expects($this->never())->method('contactsBulkUpdate');
+
+        $this->assertSame('sync-disabled', $service->run()['status']);
     }
 
     public function testRunReturnsEmptyWhenCollectionHasNoCustomers(): void
@@ -161,7 +215,7 @@ class BulkSyncServiceTest extends TestCase
             ->willReturn(['asyncSessionId' => 'sess-1']);
 
         $savedPaths = [];
-        $this->configWriter->expects($this->exactly(2))->method('save')->willReturnCallback(
+        $this->stateWriter->expects($this->exactly(2))->method('save')->willReturnCallback(
             function (string $path, string $value) use (&$savedPaths): void {
                 $savedPaths[$path] = $value;
             }
@@ -216,7 +270,7 @@ class BulkSyncServiceTest extends TestCase
 
         $this->monitoringLogger->expects($this->once())->method('logError')
             ->with('SEND_CONTACTS_BULK_FAILED', 'Unauthorized', $this->anything());
-        $this->configWriter->expects($this->never())->method('save');
+        $this->stateWriter->expects($this->never())->method('save');
 
         $result = $this->service->run();
 
@@ -271,6 +325,7 @@ class BulkSyncServiceTest extends TestCase
         $this->config = $this->createMock(Config::class);
         $this->config->method('getConnectedWebsiteId')->willReturn(1);
         $this->config->method('getContactsBulkBatchSize')->willReturn(2000);
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(true);
         $this->config->method('getCustomFieldIds')->willReturn([10, 11]);
         $this->config->method('getSubscriptionGroupNames')->willReturn(['VIP', 'Newsletter']);
         $this->config->method('getEventKeyForNewContacts')->willReturn('new_contact_event');
@@ -281,7 +336,7 @@ class BulkSyncServiceTest extends TestCase
             $this->customerMapper,
             $this->customerCollectionFactory,
             $this->addressBatchLoader,
-            $this->configWriter,
+            $this->stateWriter,
             $this->monitoringLogger,
             $this->sleeper,
             new FailedContactsExtractor()
@@ -491,7 +546,7 @@ class BulkSyncServiceTest extends TestCase
         $this->apiClient->method('contactsBulkUpdate')->willReturn([
             'failedContacts' => [['error' => 'Invalid email address'], ['error' => 'Invalid email address']],
         ]);
-        $this->configWriter->expects($this->never())->method('save');
+        $this->stateWriter->expects($this->never())->method('save');
 
         $result = $this->service->run();
 
@@ -534,7 +589,7 @@ class BulkSyncServiceTest extends TestCase
             }
         );
         $saved = [];
-        $this->configWriter->method('save')->willReturnCallback(
+        $this->stateWriter->method('save')->willReturnCallback(
             function (string $path, string $value) use (&$saved): void {
                 $saved[$path] = $value;
             }

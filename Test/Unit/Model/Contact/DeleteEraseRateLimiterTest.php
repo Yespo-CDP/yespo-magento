@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -11,6 +12,7 @@ use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Contact\DeleteEraseRateLimiter;
 use Magento\Framework\App\ResourceConnection;
 use Magento\Framework\DB\Adapter\AdapterInterface;
+use Magento\Framework\Lock\LockManagerInterface;
 use Magento\Framework\Stdlib\DateTime\DateTime;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
@@ -23,6 +25,7 @@ class DeleteEraseRateLimiterTest extends TestCase
     private Config&MockObject $config;
     private AdapterInterface&MockObject $connection;
     private DateTime&MockObject $dateTime;
+    private LockManagerInterface&MockObject $lockManager;
     private DeleteEraseRateLimiter $rateLimiter;
 
     /**
@@ -33,6 +36,8 @@ class DeleteEraseRateLimiterTest extends TestCase
         $this->config           = $this->createMock(Config::class);
         $this->connection       = $this->createMock(AdapterInterface::class);
         $this->dateTime         = $this->createMock(DateTime::class);
+        $this->lockManager      = $this->createMock(LockManagerInterface::class);
+        $this->lockManager->method('lock')->willReturn(true);
 
         $this->config->method('getContactDeleteEraseRateLimit')->willReturn(13);
 
@@ -43,7 +48,8 @@ class DeleteEraseRateLimiterTest extends TestCase
         $this->rateLimiter = new DeleteEraseRateLimiter(
             $this->config,
             $resource,
-            $this->dateTime
+            $this->dateTime,
+            $this->lockManager
         );
     }
 
@@ -167,12 +173,126 @@ class DeleteEraseRateLimiterTest extends TestCase
         $this->rateLimiter = new DeleteEraseRateLimiter(
             $this->config,
             $resource,
-            $this->dateTime
+            $this->dateTime,
+            $this->lockManager
         );
 
         $this->mockStoredWindow(1000, 2);
         $this->dateTime->method('gmtTimestamp')->willReturn(1200);
 
         $this->assertFalse($this->rateLimiter->tryReserveSlot());
+    }
+
+    /**
+     * @return void
+     */
+    public function testTryReserveSlotDefersWhenTheLockIsBusy(): void
+    {
+        $lockManager = $this->createMock(LockManagerInterface::class);
+        $lockManager->method('lock')->with('yespo_cdp_erase_slot', 5)->willReturn(false);
+        $lockManager->expects($this->never())->method('unlock');
+        $resource = $this->createMock(ResourceConnection::class);
+        $resource->method('getConnection')->willReturn($this->connection);
+        $limiter = new DeleteEraseRateLimiter($this->config, $resource, $this->dateTime, $lockManager);
+        $this->connection->expects($this->never())->method('insertOnDuplicate');
+
+        $this->assertFalse($limiter->tryReserveSlot());
+    }
+
+    /**
+     * @return void
+     */
+    public function testTryReserveSlotReleasesTheLock(): void
+    {
+        $this->mockStoredWindow(1000, 3);
+        $this->dateTime->method('gmtTimestamp')->willReturn(1200);
+        $this->lockManager->expects($this->once())->method('unlock')->with('yespo_cdp_erase_slot');
+
+        $this->assertTrue($this->rateLimiter->tryReserveSlot());
+    }
+
+    /**
+     * @return void
+     */
+    public function testReleaseSlotGivesTheSlotBackInTheSameWindow(): void
+    {
+        $this->mockStoredWindow(1000, 5);
+        $this->dateTime->method('gmtTimestamp')->willReturn(1200);
+
+        $saved = [];
+        $this->connection->expects($this->once())->method('insertOnDuplicate')->willReturnCallback(
+            function (string $table, array $rows) use (&$saved): int {
+                foreach ($rows as $row) {
+                    $saved[$row['path']] = $row['value'];
+                }
+                return 2;
+            }
+        );
+        $this->lockManager->expects($this->once())->method('unlock');
+
+        $this->rateLimiter->releaseSlot();
+
+        $this->assertSame('1000', $saved[self::XML_PATH_WINDOW_STARTED_AT]);
+        $this->assertSame('4', $saved[self::XML_PATH_WINDOW_COUNT]);
+    }
+
+    /**
+     * @return array<string, array{int, int}>
+     */
+    public static function nothingToReleaseProvider(): array
+    {
+        return [
+            'window expired' => [1000, 5000],
+            'counter empty'  => [1000, 1200],
+        ];
+    }
+
+    /**
+     * @dataProvider nothingToReleaseProvider
+     * @param int $windowStartedAt
+     * @param int $now
+     * @return void
+     */
+    #[\PHPUnit\Framework\Attributes\DataProvider('nothingToReleaseProvider')]
+    public function testReleaseSlotChangesNothingOutsideTheWindowOrAtZero(int $windowStartedAt, int $now): void
+    {
+        $this->mockStoredWindow($windowStartedAt, $now === 1200 ? 0 : 5);
+        $this->dateTime->method('gmtTimestamp')->willReturn($now);
+        $this->connection->expects($this->never())->method('insertOnDuplicate');
+
+        $this->rateLimiter->releaseSlot();
+    }
+
+    /**
+     * @return void
+     */
+    public function testSecondsUntilNextSlotIsTheRestOfAFullWindow(): void
+    {
+        $this->mockStoredWindow(1000, 13);
+        $this->dateTime->method('gmtTimestamp')->willReturn(1600);
+
+        $this->assertSame(3000, $this->rateLimiter->secondsUntilNextSlot());
+    }
+
+    /**
+     * @return void
+     */
+    public function testSecondsUntilNextSlotIsZeroWhileSlotsAreLeft(): void
+    {
+        $this->mockStoredWindow(1000, 12);
+        $this->dateTime->method('gmtTimestamp')->willReturn(1600);
+
+        $this->assertSame(0, $this->rateLimiter->secondsUntilNextSlot());
+    }
+
+    /**
+     * @return void
+     */
+    public function testSecondsUntilNextSlotIsZeroOnceTheWindowExpired(): void
+    {
+        $this->mockStoredWindow(1000, 13);
+        $this->dateTime->method('gmtTimestamp')->willReturn(4600);
+
+        $this->assertSame(0, $this->rateLimiter->secondsUntilNextSlot());
     }
 }

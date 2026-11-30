@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -9,10 +10,10 @@ namespace Yespo\Cdp\Controller\Adminhtml\Setup;
 
 use Yespo\Cdp\Logger\ThrowableFormatter;
 use Yespo\Cdp\Model\Config;
+use Yespo\Cdp\Model\Contact\DataSyncResumer;
 use Yespo\Cdp\Model\Contact\DataSyncState;
 use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
-use Yespo\Cdp\Model\Queue\Publisher;
 use Magento\Backend\App\Action;
 use Magento\Backend\App\Action\Context;
 use Magento\Framework\App\Action\HttpPostActionInterface;
@@ -27,17 +28,14 @@ class RetryDataSync extends Action implements HttpPostActionInterface
 {
     public const ADMIN_RESOURCE = 'Yespo_Cdp::config_general';
 
-    private const TOPIC_CONTACT_BULK_BATCH = 'yespo.contact.bulk_batch';
-    private const TOPIC_ORDER_BULK_BATCH   = 'yespo.order.bulk_batch';
-    private const LOCK_NAME                = 'yespo_cdp_data_sync';
-    private const LOCK_TIMEOUT             = 10;
+    private const LOCK_TIMEOUT = 10;
 
     /**
      * @param Context $context
      * @param JsonFactory $resultJsonFactory
      * @param Config $config
      * @param DataSyncState $dataSyncState
-     * @param Publisher $publisher
+     * @param DataSyncResumer $dataSyncResumer
      * @param LockManagerInterface $lockManager
      * @param MonitoringLogger $monitoringLogger
      */
@@ -46,7 +44,7 @@ class RetryDataSync extends Action implements HttpPostActionInterface
         private readonly JsonFactory $resultJsonFactory,
         private readonly Config $config,
         private readonly DataSyncState $dataSyncState,
-        private readonly Publisher $publisher,
+        private readonly DataSyncResumer $dataSyncResumer,
         private readonly LockManagerInterface $lockManager,
         private readonly MonitoringLogger $monitoringLogger
     ) {
@@ -74,11 +72,14 @@ class RetryDataSync extends Action implements HttpPostActionInterface
         ) {
             return $result->setData([
                 'success' => false,
-                'error'   => (string) __('Reconnect the integration with a valid API key first.'),
+                'error'   => (string) __(
+                    'Invalid API key. Disable integration and try again using a valid API key with Full access '
+                    . 'permissions. The configuration will restart, but any data already transferred will not be lost.'
+                ),
             ]);
         }
 
-        if (!$this->lockManager->lock(self::LOCK_NAME, self::LOCK_TIMEOUT)) {
+        if (!$this->lockManager->lock(DataSyncResumer::LOCK_NAME, self::LOCK_TIMEOUT)) {
             return $result->setData([
                 'success' => false,
                 'error'   => (string) __('Data sync is already being updated. Please refresh the page in a moment.'),
@@ -86,34 +87,19 @@ class RetryDataSync extends Action implements HttpPostActionInterface
         }
 
         $retriedRow = $this->config->getOrdersErrorTypeRaw() !== Config::CONTACTS_ERROR_TYPE_NONE ? 'orders' : 'contacts';
+
+        if ($retriedRow === 'contacts'
+            && $this->config->getContactsErrorTypeRaw() === Config::CONTACTS_ERROR_TYPE_NONE
+        ) {
+            $this->lockManager->unlock(DataSyncResumer::LOCK_NAME);
+            return $result->setData(array_merge(['success' => true], $this->dataSyncState->getSnapshot()));
+        }
         try {
-            if ($retriedRow === 'orders') {
-                $this->dataSyncState->save([
-                    'data_sync_state'   => Config::DATA_SYNC_STATE_LOADING,
-                    'orders_row_state'  => Config::DATA_SYNC_STATE_LOADING,
-                    'orders_error_type' => Config::CONTACTS_ERROR_TYPE_NONE,
-                ]);
-                $runId = $this->dataSyncState->startNewRun();
-                $this->publisher->publish(
-                    self::TOPIC_ORDER_BULK_BATCH,
-                    ['batch' => $this->config->getOrdersNextBatch(), 'run_id' => $runId]
-                );
-            } else {
-                $this->dataSyncState->save([
-                    'data_sync_state'     => Config::DATA_SYNC_STATE_LOADING,
-                    'contacts_row_state'  => Config::DATA_SYNC_STATE_LOADING,
-                    'contacts_error_type' => Config::CONTACTS_ERROR_TYPE_NONE,
-                ]);
-                $runId = $this->dataSyncState->startNewRun();
-                $this->publisher->publish(
-                    self::TOPIC_CONTACT_BULK_BATCH,
-                    ['batch' => $this->config->getContactsNextBatch(), 'run_id' => $runId]
-                );
-            }
+            $this->dataSyncResumer->resumeRow($retriedRow);
         } catch (\Throwable $e) {
             $this->monitoringLogger->logError(
                 EventCode::DATA_SYNC_FAILED,
-                ThrowableFormatter::describe($e),
+                ThrowableFormatter::describeForRemote($e),
                 $this->monitoringLogger->buildData(['retry' => $retriedRow])
             );
             $error = ['success' => false, 'error' => (string) __('Could not restart Data sync. Please try again.')];
@@ -124,7 +110,7 @@ class RetryDataSync extends Action implements HttpPostActionInterface
                 return $result->setData($error);
             }
         } finally {
-            $this->lockManager->unlock(self::LOCK_NAME);
+            $this->lockManager->unlock(DataSyncResumer::LOCK_NAME);
         }
 
         return $result->setData(array_merge(['success' => true], $this->dataSyncState->getSnapshot()));

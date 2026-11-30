@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -12,6 +13,7 @@ use Yespo\Cdp\Model\Contact\DataSyncState;
 use Magento\Framework\App\Config\ScopeConfigInterface;
 use Magento\Framework\App\ResourceConnection;
 use Magento\Framework\DB\Adapter\AdapterInterface;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 
@@ -230,5 +232,78 @@ class DataSyncStateTest extends TestCase
             'yespo_cdp_contacts/sync/data_sync_state'   => Config::DATA_SYNC_STATE_ERROR,
             'yespo_cdp_contacts/sync/orders_error_type' => Config::CONTACTS_ERROR_TYPE_BATCH,
         ], $this->byPath($captured));
+    }
+
+    /**
+     * @param bool $contactsComplete
+     * @param bool $ordersComplete
+     * @param string|null $row
+     * @return void
+     * @dataProvider invalidKeyRowProvider
+     */
+    #[DataProvider('invalidKeyRowProvider')]
+    public function testMarkActiveRowInvalidKeyMarksTheRowBeingImported(
+        bool $contactsComplete,
+        bool $ordersComplete,
+        ?string $row
+    ): void {
+        $this->config->method('isContactsImportCompleteRaw')->willReturn($contactsComplete);
+        $this->config->method('isOrdersImportCompleteRaw')->willReturn($ordersComplete);
+
+        $written = null;
+        $this->connection->method('insertOnDuplicate')->willReturnCallback(
+            function (string $table, array $rows) use (&$written): int {
+                $written = array_column($rows, 'value', 'path');
+                return count($rows);
+            }
+        );
+
+        $this->dataSyncState->markActiveRowInvalidKey();
+
+        if ($row === null) {
+            $this->assertNull($written);
+            return;
+        }
+        $this->assertSame([
+            'yespo_cdp_contacts/sync/' . $row . '_row_state'  => Config::DATA_SYNC_STATE_ERROR,
+            'yespo_cdp_contacts/sync/data_sync_state'         => Config::DATA_SYNC_STATE_ERROR,
+            'yespo_cdp_contacts/sync/' . $row . '_error_type' => Config::CONTACTS_ERROR_TYPE_INVALID_KEY,
+        ], $written);
+    }
+
+    /**
+     * @return array<string, array{0: bool, 1: bool, 2: string|null}>
+     */
+    public static function invalidKeyRowProvider(): array
+    {
+        return [
+            'contacts import running' => [false, false, 'contacts'],
+            'orders import running'   => [true, false, 'orders'],
+            'both imports complete'   => [true, true, null],
+        ];
+    }
+
+    public function testIncrementAddsToTheStoredCountersInOneStatement(): void
+    {
+        $this->connection->expects($this->once())->method('insertOnDuplicate')->with(
+            'core_config_data',
+            [
+                ['scope' => 'default', 'scope_id' => 0, 'path' => 'yespo_cdp_contacts/sync/contacts_success', 'value' => '90'],
+                ['scope' => 'default', 'scope_id' => 0, 'path' => 'yespo_cdp_contacts/sync/contacts_failed', 'value' => '10'],
+            ],
+            $this->callback(static function (array $fields): bool {
+                $expr = $fields['value'] ?? null;
+                return $expr instanceof \Zend_Db_Expr && str_contains((string) $expr, '+ VALUES(`value`)');
+            })
+        );
+
+        $this->dataSyncState->increment(['contacts_success' => 90, 'contacts_failed' => 10]);
+    }
+
+    public function testIncrementSkipsZeroDeltas(): void
+    {
+        $this->connection->expects($this->never())->method('insertOnDuplicate');
+
+        $this->dataSyncState->increment(['contacts_failed' => 0]);
     }
 }

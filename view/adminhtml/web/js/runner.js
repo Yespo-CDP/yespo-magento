@@ -1,5 +1,6 @@
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 define([], function () {
     'use strict';
@@ -10,13 +11,6 @@ define([], function () {
         var retryDelayMs = cfg.retryDelayMs;
         var setState     = cfg.setState;
         var wait         = cfg.wait;
-
-        /**
-         * @typedef {Object} Step
-         * @property {string} id
-         * @property {function(): Promise<{ok: boolean, message: (string|undefined)}>} attempt
-         * @property {(boolean|undefined)} optional
-         */
 
         /**
          * @param {Step} step

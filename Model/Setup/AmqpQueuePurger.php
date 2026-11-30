@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -8,24 +9,23 @@ declare(strict_types=1);
 namespace Yespo\Cdp\Model\Setup;
 
 use Yespo\Cdp\Logger\Logger;
+use Magento\Framework\Amqp\Config as AmqpConfig;
 use Magento\Framework\App\DeploymentConfig;
-use Magento\Framework\MessageQueue\QueueRepository;
 
 /**
  * Empties the plugin queues on RabbitMQ.
  */
 class AmqpQueuePurger
 {
-    private const CONNECTION   = 'amqp';
-    private const MAX_PER_QUEUE = 100000;
+    private const CONNECTION = 'amqp';
 
     /**
-     * @param QueueRepository $queueRepository
+     * @param AmqpConfig $amqpConfig
      * @param DeploymentConfig $deploymentConfig
      * @param Logger $logger
      */
     public function __construct(
-        private readonly QueueRepository $queueRepository,
+        private readonly AmqpConfig $amqpConfig,
         private readonly DeploymentConfig $deploymentConfig,
         private readonly Logger $logger
     ) {
@@ -34,6 +34,8 @@ class AmqpQueuePurger
     /**
      * @param string[] $queueNames
      * @return int
+     * @throws \Magento\Framework\Exception\FileSystemException
+     * @throws \Magento\Framework\Exception\RuntimeException
      */
     public function purge(array $queueNames): int
     {
@@ -44,13 +46,14 @@ class AmqpQueuePurger
         $removed = 0;
         foreach ($queueNames as $queueName) {
             try {
-                $queue = $this->queueRepository->get(self::CONNECTION, $queueName);
-                for ($i = 0; $i < self::MAX_PER_QUEUE && ($envelope = $queue->dequeue()) !== null; $i++) {
-                    $queue->acknowledge($envelope);
-                    $removed++;
-                }
+                $removed += (int) $this->amqpConfig->getChannel()->queue_purge($queueName);
             } catch (\Throwable $e) {
                 $this->logger->warning(sprintf('Yespo Cdp: could not empty the queue %s: %s', $queueName, $e->getMessage()));
+                // a failed call closes the channel, reopening needs 2.4.7+
+                if (!method_exists($this->amqpConfig, '_resetState')) {
+                    break;
+                }
+                $this->amqpConfig->_resetState();
             }
         }
         return $removed;

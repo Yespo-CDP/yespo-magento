@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -9,11 +10,11 @@ namespace Yespo\Cdp\Test\Unit\Model\Tracking;
 
 use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Contact\CustomerPhoneResolver;
+use Yespo\Cdp\Model\Contact\CustomerStoreResolver;
 use Yespo\Cdp\Model\PhoneNormalizer;
 use Yespo\Cdp\Model\Tracking\IdentityResolver;
 use Magento\Customer\Model\Address;
 use Magento\Customer\Model\Customer;
-use Magento\Framework\Stdlib\CookieManagerInterface;
 use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Yespo\Cdp\Test\Unit\Helper\MagicMethodsDouble;
@@ -21,7 +22,6 @@ use Yespo\Cdp\Test\Unit\Helper\MagicMethodsDouble;
 class IdentityResolverTest extends TestCase
 {
     private Config&MockObject $config;
-    private CookieManagerInterface&MockObject $cookieManager;
     private IdentityResolver $resolver;
 
     /**
@@ -29,14 +29,26 @@ class IdentityResolverTest extends TestCase
      */
     protected function setUp(): void
     {
-        $this->config        = $this->createMock(Config::class);
-        $this->cookieManager = $this->createMock(CookieManagerInterface::class);
-        $this->resolver      = new IdentityResolver(
+        $this->config   = $this->createMock(Config::class);
+        $this->resolver = new IdentityResolver(
             $this->config,
             new PhoneNormalizer(),
             new CustomerPhoneResolver($this->config),
-            $this->cookieManager
+            $this->storeResolver()
         );
+    }
+
+    /**
+     * @return CustomerStoreResolver&MockObject
+     */
+    private function storeResolver(): CustomerStoreResolver&MockObject
+    {
+        $resolver = $this->createMock(CustomerStoreResolver::class);
+        $resolver->method('resolve')->willReturnCallback(
+            static fn (Customer $customer): int => (int) $customer->getStoreId()
+        );
+
+        return $resolver;
     }
 
     /**
@@ -45,9 +57,8 @@ class IdentityResolverTest extends TestCase
     public function testResolveIncludesAllProvidedFields(): void
     {
         $this->config->method('isSyncPhoneEnabled')->willReturn(true);
-        $this->config->method('getDefaultCallingCode')->willReturn('380');
 
-        $identity = $this->resolver->resolve(5, 'john@example.com', 'John', 'Doe', '501234567', 1);
+        $identity = $this->resolver->resolve(5, 'john@example.com', 'John', 'Doe', '+380 50 123 45 67', 1);
 
         $this->assertSame([
             'externalCustomerId' => '5',
@@ -55,6 +66,16 @@ class IdentityResolverTest extends TestCase
             'user_name'          => 'John Doe',
             'user_phone'         => '+380501234567',
         ], $identity);
+    }
+
+    /**
+     * @return void
+     */
+    public function testResolveSendsTheEmailInLowerCaseWithoutSurroundingSpaces(): void
+    {
+        $identity = $this->resolver->resolve(null, '  John.DOE+Tag@Example.COM ');
+
+        $this->assertSame('john.doe+tag@example.com', $identity['user_email']);
     }
 
     /**
@@ -108,10 +129,9 @@ class IdentityResolverTest extends TestCase
     public function testResolveForCustomerPrefersPhoneAttributeOverDefaultAddress(): void
     {
         $this->config->method('isSyncPhoneEnabled')->willReturn(true);
-        $this->config->method('getDefaultCallingCode')->willReturn('380');
         $this->config->method('getPhoneAttributeCode')->willReturn('mobile');
 
-        $customer = $this->createCustomer(['mobile' => '501111111']);
+        $customer = $this->createCustomer(['mobile' => '+380501111111']);
         $customer->expects($this->never())->method('getDefaultBillingAddress');
 
         $this->assertSame(
@@ -131,11 +151,10 @@ class IdentityResolverTest extends TestCase
     public function testResolveForCustomerFallsBackToDefaultBillingAddressPhone(): void
     {
         $this->config->method('isSyncPhoneEnabled')->willReturn(true);
-        $this->config->method('getDefaultCallingCode')->willReturn('380');
         $this->config->method('getPhoneAttributeCode')->willReturn('');
 
         $address = $this->createMock(Address::class);
-        $address->method('getData')->with('telephone')->willReturn('502222222');
+        $address->method('getData')->with('telephone')->willReturn('+380 (50) 222-22-22');
         $customer = $this->createCustomer();
         $customer->method('getDefaultBillingAddress')->willReturn($address);
 
@@ -154,29 +173,6 @@ class IdentityResolverTest extends TestCase
         $customer->expects($this->never())->method('getDefaultBillingAddress');
 
         $this->assertArrayNotHasKey('user_phone', $this->resolver->resolveForCustomer($customer));
-    }
-
-    /**
-     * @return void
-     */
-    public function testResolveAddsWebPushContactIdFromCookie(): void
-    {
-        $this->cookieManager->method('getCookie')->with('yespo_es_contact_id', '')->willReturn('255830499');
-
-        $this->assertSame(
-            ['user_email' => 'guest@example.com', 'user_es_contact_id' => '255830499'],
-            $this->resolver->resolve(null, 'guest@example.com')
-        );
-    }
-
-    /**
-     * @return void
-     */
-    public function testResolveIgnoresNonNumericWebPushContactIdCookie(): void
-    {
-        $this->cookieManager->method('getCookie')->willReturn('<script>');
-
-        $this->assertArrayNotHasKey('user_es_contact_id', $this->resolver->resolve(null, 'guest@example.com'));
     }
 
     /**

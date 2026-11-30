@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -14,6 +15,7 @@ use Yespo\Cdp\Api\ApiClientInterface;
 use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
+use Yespo\Cdp\Model\ServiceWorker\ReachabilityChecker;
 use Yespo\Cdp\Model\ServiceWorker\Writer as ServiceWorkerWriter;
 use Yespo\Cdp\Model\WebsiteResolver;
 use Magento\Backend\App\Action;
@@ -40,6 +42,7 @@ class ConnectWebPush extends Action implements HttpPostActionInterface
      * @param WebsiteResolver $websiteResolver
      * @param ServiceWorkerWriter $serviceWorkerWriter
      * @param MonitoringLogger $monitoringLogger
+     * @param ReachabilityChecker $reachabilityChecker
      */
     public function __construct(
         Context $context,
@@ -49,7 +52,8 @@ class ConnectWebPush extends Action implements HttpPostActionInterface
         private readonly WriterInterface $configWriter,
         private readonly WebsiteResolver $websiteResolver,
         private readonly ServiceWorkerWriter $serviceWorkerWriter,
-        private readonly MonitoringLogger $monitoringLogger
+        private readonly MonitoringLogger $monitoringLogger,
+        private readonly ReachabilityChecker $reachabilityChecker
     ) {
         parent::__construct($context);
     }
@@ -72,16 +76,30 @@ class ConnectWebPush extends Action implements HttpPostActionInterface
                 'Resolved domain is empty.',
                 $this->monitoringLogger->buildData()
             );
-            return $result->setData(['success' => false, 'error' => (string) __('Could not resolve store domain.')]);
+            return $result->setData([
+                'success'   => false,
+                'error'     => (string) __('Could not resolve store domain.'),
+                'retryable' => false,
+            ]);
         }
 
-        $swFileName = $this->serviceWorkerWriter->fileName($websiteId);
+        if ($this->config->isDisconnectFailedRaw()) {
+            return $result->setData([
+                'success'   => false,
+                'error'     => (string) __('Disconnect did not fully complete. Check file/database permissions and try again.'),
+                'retryable' => false,
+            ]);
+        }
 
-        $failure = $this->registerPushDomain($domain, [
+        $swFileName   = $this->serviceWorkerWriter->fileName($websiteId);
+        $connectionId = $this->config->getConnectionIdRaw();
+        $basePath     = $this->websiteResolver->getBasePath($websiteId);
+
+        $failure = $this->registerPushDomain($websiteId, $connectionId, $domain, [
             'domain'             => $domain,
             'serviceWorkerName'  => $swFileName,
-            'serviceWorkerPath'  => '/',
-            'serviceWorkerScope' => '/',
+            'serviceWorkerPath'  => $basePath,
+            'serviceWorkerScope' => $basePath,
         ]);
         if ($failure !== null) {
             return $result->setData($failure);
@@ -104,25 +122,27 @@ class ConnectWebPush extends Action implements HttpPostActionInterface
             return $result->setData(['success' => false, 'error' => (string) __('Web Push domain registration failed.')]);
         }
 
-        $failure = $this->storeScript($websiteId, $domain, $swFileName, $swContent, $pageScript);
+        $failure = $this->storeScript($websiteId, $connectionId, $domain, $swFileName, $swContent, $pageScript);
         if ($failure !== null) {
             return $result->setData($failure);
         }
 
         $this->_session->start();
         $this->messageManager->addWarningMessage(
-            (string) __('Please flush the cache (System > Cache Management > Flush Magento Cache, or at least Full Page Cache) so previously cached storefront pages reflect this change.')
+            (string) __('Please flush the cache (System > Cache Management > Flush Magento Cache) so the storefront shows the Yespo script.')
         );
 
         return $result->setData(['success' => true]);
     }
 
     /**
+     * @param int $websiteId
+     * @param string $connectionId
      * @param string $domain
      * @param array<string, string> $requestBody
      * @return array<string, mixed>|null
      */
-    private function registerPushDomain(string $domain, array $requestBody): ?array
+    private function registerPushDomain(int $websiteId, string $connectionId, string $domain, array $requestBody): ?array
     {
         if ($this->config->isWebPushDomainCreatedRaw()) {
             return null;
@@ -132,7 +152,10 @@ class ConnectWebPush extends Action implements HttpPostActionInterface
             $response = $this->apiClient->enableWebPushDomain($requestBody);
             $errors = (array) ($response['errors'] ?? []);
             if ($errors !== []) {
-                throw new ApiException((string) ($errors[0]['message'] ?? 'Unknown'), false);
+                throw new ApiException($this->webPushErrorMessage($errors), false);
+            }
+            if (!$this->isSameConnection($websiteId, $connectionId)) {
+                return $this->disconnectedResponse();
             }
             $this->configWriter->save('yespo_cdp/integration/webpush_domain_created', '1', ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
                 $this->monitoringLogger->logInfo(
@@ -196,47 +219,174 @@ class ConnectWebPush extends Action implements HttpPostActionInterface
 
     /**
      * @param int $websiteId
+     * @param string $connectionId
      * @param string $domain
      * @param string $swFileName
      * @param string $swContent
      * @param string $pageScript
      * @return array<string, mixed>|null
      */
-    private function storeScript(int $websiteId, string $domain, string $swFileName, string $swContent, string $pageScript): ?array
-    {
+    private function storeScript(
+        int $websiteId,
+        string $connectionId,
+        string $domain,
+        string $swFileName,
+        string $swContent,
+        string $pageScript
+    ): ?array {
+        if (!$this->isSameConnection($websiteId, $connectionId)) {
+            return $this->disconnectedResponse();
+        }
+
         try {
-            $this->serviceWorkerWriter->write($websiteId, $swContent);
-            $this->monitoringLogger->logInfo(
-                EventCode::ADD_SERVICE_WORKER_SUCCESS,
-                $this->monitoringLogger->buildData(['domain' => $domain, 'path' => '/' . $swFileName])
-            );
+            $this->configWriter->save('yespo_cdp/integration/webpush_sw_content', $swContent, ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
         } catch (\Throwable $e) {
             $this->monitoringLogger->logError(
-                EventCode::ADD_SERVICE_WORKER_FAILED,
-                ThrowableFormatter::describe($e),
-                $this->monitoringLogger->buildData(['domain' => $domain, 'path' => '/' . $swFileName])
+                EventCode::INSERT_WEB_PUSH_SCRIPT_FAILED,
+                ThrowableFormatter::describeForRemote($e),
+                $this->monitoringLogger->buildData(['domain' => $domain])
             );
-            return ['success' => false, 'error' => (string) __('Failed to write service worker file.')];
+            return ['success' => false, 'error' => (string) __('Failed to save web push script.')];
+        }
+
+        $installed = $this->installServiceWorker($websiteId, $domain, $swFileName, $swContent);
+
+        if (!$this->isSameConnection($websiteId, $connectionId)) {
+            $this->undoStoredScript($websiteId);
+            return $this->disconnectedResponse();
+        }
+
+        if (!$installed) {
+            $this->configWriter->delete('yespo_cdp/integration/webpush_sw_content', ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
+            return ['success' => false, 'error' => (string) __('Failed to write service worker file.'), 'retryable' => false];
         }
 
         try {
             $this->configWriter->save('yespo_cdp/integration/webpush_page_script', $pageScript, ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
-            $this->configWriter->save('yespo_cdp/integration/webpush_sw_content', $swContent, ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
             $this->configWriter->save('yespo_cdp/integration/webpush_domain_registered', '1', ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
-                $this->monitoringLogger->logInfo(
+            $this->monitoringLogger->logInfo(
                 EventCode::INSERT_WEB_PUSH_SCRIPT_SUCCESS,
                 $this->monitoringLogger->buildData(['domain' => $domain])
             );
         } catch (\Throwable $e) {
             $this->monitoringLogger->logError(
                 EventCode::INSERT_WEB_PUSH_SCRIPT_FAILED,
-                ThrowableFormatter::describe($e),
+                ThrowableFormatter::describeForRemote($e),
                 $this->monitoringLogger->buildData(['domain' => $domain])
             );
             return ['success' => false, 'error' => (string) __('Failed to save web push script.')];
         }
 
         return null;
+    }
+
+    /**
+     * @param int $websiteId
+     * @param string $domain
+     * @param string $swFileName
+     * @param string $swContent
+     * @return bool
+     */
+    private function installServiceWorker(int $websiteId, string $domain, string $swFileName, string $swContent): bool
+    {
+        $path = $this->websiteResolver->getBasePath($websiteId) . $swFileName;
+
+        try {
+            $this->serviceWorkerWriter->write($websiteId, $swContent);
+            $this->monitoringLogger->logInfo(
+                EventCode::ADD_SERVICE_WORKER_SUCCESS,
+                $this->monitoringLogger->buildData(['domain' => $domain, 'path' => $path])
+            );
+            return true;
+        } catch (\Throwable $e) {
+            $writeError = ThrowableFormatter::describeForRemote($e);
+        }
+
+        $reason = $this->reachabilityChecker->check($websiteId, $swFileName, $swContent);
+        if ($reason === '') {
+            $this->monitoringLogger->logInfo(
+                EventCode::ADD_SERVICE_WORKER_SUCCESS,
+                $this->monitoringLogger->buildData(['domain' => $domain, 'path' => $path, 'servedBy' => 'router'])
+            );
+            return true;
+        }
+
+        $this->monitoringLogger->logError(
+            EventCode::ADD_SERVICE_WORKER_FAILED,
+            sprintf('The file could not be written (%s) and %s.', $writeError, $reason),
+            $this->monitoringLogger->buildData(['domain' => $domain, 'path' => $path])
+        );
+
+        return false;
+    }
+
+    /**
+     * @param int $websiteId
+     * @return void
+     */
+    private function undoStoredScript(int $websiteId): void
+    {
+        $connectedWebsiteId = $this->config->getConnectedWebsiteIdRaw();
+        try {
+            if ($connectedWebsiteId !== $websiteId || $this->config->isDisconnectFailedRaw()) {
+                $this->serviceWorkerWriter->delete($websiteId);
+            }
+            if ($connectedWebsiteId === null) {
+                $this->configWriter->delete('yespo_cdp/integration/webpush_page_script', ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
+                $this->configWriter->delete('yespo_cdp/integration/webpush_sw_content', ScopeConfigInterface::SCOPE_TYPE_DEFAULT, 0);
+            }
+        } catch (\Throwable $e) {
+            $this->monitoringLogger->logError(
+                EventCode::DELETE_SERVICE_WORKER_FAILED,
+                ThrowableFormatter::describeForRemote($e),
+                $this->monitoringLogger->buildData()
+            );
+        }
+    }
+
+    /**
+     * @param array<mixed> $errors
+     * @return string
+     */
+    private function webPushErrorMessage(array $errors): string
+    {
+        if (is_scalar($errors['message'] ?? null)) {
+            return (string) $errors['message'];
+        }
+
+        $first = reset($errors);
+        if (is_array($first) && is_scalar($first['message'] ?? null)) {
+            return (string) $first['message'];
+        }
+
+        return 'Unknown';
+    }
+
+    /**
+     * @phpstan-impure
+     * @param int $websiteId
+     * @param string $connectionId
+     * @return bool
+     */
+    private function isSameConnection(int $websiteId, string $connectionId): bool
+    {
+        return $this->config->getConnectedWebsiteIdRaw() === $websiteId
+            && $this->config->getConnectionIdRaw() === $connectionId
+            && !$this->config->isDisconnectFailedRaw();
+    }
+
+    /**
+     * @return array{success: bool, error: string, retryable: bool}
+     */
+    private function disconnectedResponse(): array
+    {
+        $this->monitoringLogger->logError(
+            EventCode::INSERT_WEB_PUSH_SCRIPT_FAILED,
+            'The integration was disconnected while Web Push was being installed; nothing was saved.',
+            $this->monitoringLogger->buildData()
+        );
+
+        return ['success' => false, 'error' => (string) __('Web Push domain registration failed.'), 'retryable' => false];
     }
 
     /**

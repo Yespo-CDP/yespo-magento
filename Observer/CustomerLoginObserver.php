@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -16,9 +17,12 @@ use Yespo\Cdp\Model\Tracking\IdentityResolver;
 use Yespo\Cdp\Model\Tracking\ScCookieReader;
 use Yespo\Cdp\Model\Tracking\StorefrontGuard;
 use Yespo\Cdp\Model\WebsiteScopeValidator;
+use Magento\Customer\Api\Data\CustomerInterface;
 use Magento\Customer\Model\Customer;
+use Magento\Customer\Model\CustomerRegistry;
 use Magento\Framework\Event\Observer;
 use Magento\Framework\Event\ObserverInterface;
+use Magento\Framework\Exception\NoSuchEntityException;
 
 /**
  * Sends CustomerData on customer login.
@@ -36,6 +40,7 @@ class CustomerLoginObserver implements ObserverInterface
      * @param Logger $logger
      * @param WebsiteScopeValidator $websiteScopeValidator
      * @param StorefrontGuard $storefrontGuard
+     * @param CustomerRegistry $customerRegistry
      */
     public function __construct(
         private readonly Config $config,
@@ -45,7 +50,8 @@ class CustomerLoginObserver implements ObserverInterface
         private readonly ScCookieReader $scCookieReader,
         private readonly Logger $logger,
         private readonly WebsiteScopeValidator $websiteScopeValidator,
-        private readonly StorefrontGuard $storefrontGuard
+        private readonly StorefrontGuard $storefrontGuard,
+        private readonly CustomerRegistry $customerRegistry
     ) {
     }
 
@@ -67,13 +73,14 @@ class CustomerLoginObserver implements ObserverInterface
                 return;
             }
 
-            $customer = $observer->getEvent()->getData('customer');
-            if (!$customer instanceof Customer) {
+            $customer = $this->loggedInCustomer($observer->getEvent()->getData('customer'));
+            if ($customer === null) {
                 return;
             }
 
             $storeId = (int) $customer->getStoreId();
-            if (!$this->websiteScopeValidator->isWebsiteAllowed((int) $customer->getWebsiteId())) {
+            // shared accounts: the login storefront, not the customer's website
+            if (!$this->websiteScopeValidator->isCurrentStoreAllowed()) {
                 return;
             }
 
@@ -90,5 +97,26 @@ class CustomerLoginObserver implements ObserverInterface
         } catch (\Throwable $e) {
             $this->logger->error('CustomerLoginObserver: ' . ThrowableFormatter::describe($e));
         }
+    }
+
+    /**
+     * @param mixed $customer
+     * @return Customer|null
+     * @throws NoSuchEntityException
+     */
+    private function loggedInCustomer(mixed $customer): ?Customer
+    {
+        if ($customer instanceof Customer) {
+            return $this->storefrontGuard->isStorefront() ? $customer : null;
+        }
+        if (!$customer instanceof CustomerInterface
+            || (int) $customer->getId() <= 0
+            || $this->storefrontGuard->isStorefront()
+            || !$this->storefrontGuard->isShopperChannel()
+        ) {
+            return null;
+        }
+
+        return $this->customerRegistry->retrieve((string) $customer->getId());
     }
 }

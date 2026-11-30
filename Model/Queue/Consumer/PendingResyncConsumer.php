@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -139,7 +140,12 @@ class PendingResyncConsumer
 
         try {
             if ($retryId !== null) {
-                $this->retryQueue->recordAttemptFailure($retryId, EventCode::DATA_SYNC_FAILED, $message);
+                $this->retryQueue->recordAttemptFailure(
+                    $retryId,
+                    EventCode::DATA_SYNC_FAILED,
+                    'Replaying changes recorded while Data sync was off failed: '
+                    . ThrowableFormatter::describeForRemote($e)
+                );
                 return;
             }
             $this->retryQueue->createFirstFailure(self::TOPIC, []);
@@ -164,7 +170,7 @@ class PendingResyncConsumer
             }
             $this->publisher->publish(self::TOPIC_CONTACT_SYNC, $message);
         }
-        $this->pendingResyncTracker->delete(array_keys($batch));
+        $this->pendingResyncTracker->deleteReplayed($batch);
 
         return count($batch);
     }

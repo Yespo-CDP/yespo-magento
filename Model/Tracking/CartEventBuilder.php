@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -72,16 +73,16 @@ class CartEventBuilder extends EventBuilderBase
                 continue;
             }
 
-            $qty = (float) $item->getData('qty');
-            $unitPrice    = (float) $item->getData('price');
-            $unitDiscount = $qty > 0 ? (float) $item->getData('discount_amount') / $qty : 0.0;
-            if ($withTax && $qty > 0) {
+            $qty          = (float) $item->getData('qty');
+            $unitPrice    = 0.0;
+            $unitDiscount = 0.0;
+            if ($qty > 0) {
                 $amounts      = LineAmounts::shown(
                     (float) $item->getData('row_total'),
                     (float) $item->getData('discount_amount'),
                     (float) $item->getData('tax_amount') + (float) $item->getData('discount_tax_compensation_amount'),
                     (float) $item->getData('row_total_incl_tax'),
-                    true
+                    $withTax
                 );
                 $unitPrice    = $amounts['gross'] / $qty;
                 $unitDiscount = ($amounts['gross'] - $amounts['net']) / $qty;

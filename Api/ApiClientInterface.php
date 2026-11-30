@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -10,7 +11,7 @@ namespace Yespo\Cdp\Api;
 use Yespo\Cdp\Exception\ApiException;
 
 /**
- * interface ApiClientInterface
+ * Yespo REST API client: one method per endpoint the module uses.
  */
 interface ApiClientInterface
 {
@@ -19,6 +20,13 @@ interface ApiClientInterface
      * @throws ApiException
      */
     public function getAccountInfo(): array;
+
+    /**
+     * @param string $apiKey
+     * @return array<string, mixed>
+     * @throws ApiException
+     */
+    public function validateApiKey(string $apiKey): array;
 
     /**
      * @param string $domain

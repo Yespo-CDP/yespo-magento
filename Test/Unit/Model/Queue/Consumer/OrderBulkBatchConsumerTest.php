@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -30,9 +31,11 @@ use PHPUnit\Framework\MockObject\MockObject;
 use PHPUnit\Framework\TestCase;
 use Yespo\Cdp\Model\Order\FailedOrdersExtractor;
 use Yespo\Cdp\Model\Order\OrderPagePreloader;
+use Yespo\Cdp\Model\Queue\BulkPageCursor;
 
 class OrderBulkBatchConsumerTest extends TestCase
 {
+    private BulkPageCursor&MockObject $pageCursor;
     private SerializerInterface&MockObject $serializer;
     private OrderCollectionFactory&MockObject $orderCollectionFactory;
     private StoreManagerInterface&MockObject $storeManager;
@@ -54,6 +57,7 @@ class OrderBulkBatchConsumerTest extends TestCase
      */
     protected function setUp(): void
     {
+        $this->pageCursor = $this->createMock(BulkPageCursor::class);
         $this->serializer             = $this->createMock(SerializerInterface::class);
         $this->orderCollectionFactory = $this->createMock(OrderCollectionFactory::class);
         $this->storeManager           = $this->createMock(StoreManagerInterface::class);
@@ -74,11 +78,13 @@ class OrderBulkBatchConsumerTest extends TestCase
         $this->config->method('isDataSyncEnabledRaw')->willReturn(true);
         $this->config->method('isContactsImportCompleteRaw')->willReturn(true);
         $this->config->method('getConnectedWebsiteIdRaw')->willReturn(1);
+        $this->config->method('isConnectedRaw')->willReturn(true);
         $this->config->method('getOrdersRunBatchSize')->willReturn(1000);
         $this->config->method('getOrdersSynchronized')->willReturn(0);
         $this->config->method('getOrdersSuccess')->willReturn(0);
         $this->config->method('getOrdersFailed')->willReturn(0);
         $this->config->method('getDataSyncRunId')->willReturn(7);
+        $this->orderMapper->method('isSyncable')->willReturn(true);
         $this->orderMapper->method('map')->willReturn(['externalOrderId' => '1']);
 
         $website = $this->getMockBuilder(Website::class)->disableOriginalConstructor()->getMock();
@@ -109,7 +115,8 @@ class OrderBulkBatchConsumerTest extends TestCase
             $this->monitoringLogger,
             $this->logger,
             new FailedOrdersExtractor(),
-            $this->orderPagePreloader
+            $this->orderPagePreloader,
+            $this->pageCursor
         );
     }
 
@@ -197,7 +204,7 @@ class OrderBulkBatchConsumerTest extends TestCase
         $this->consumer->processBatch('{"batch":1}');
     }
 
-    public function testProcessBatchFinishesImportWhenOffsetPastTotal(): void
+    public function testProcessBatchFinishesImportWhenNoOrderIsLeftAfterTheLastSent(): void
     {
         $this->serializer->method('unserialize')->willReturn(['batch' => 2]);
         $this->orderCollectionFactory->method('create')->willReturn($this->makeCollection([], 0));
@@ -231,6 +238,43 @@ class OrderBulkBatchConsumerTest extends TestCase
         $this->consumer->processBatch('{"batch":3,"_retry_id":4}');
     }
 
+    /**
+     * @return void
+     */
+    public function testProcessBatchPagesAfterTheLastSentOrderAndStoresTheNewPosition(): void
+    {
+        $this->serializer->method('unserialize')->willReturn(['batch' => 3]);
+        $this->pageCursor->expects($this->once())->method('ordersAfterId')
+            ->with(3, [1], $this->anything())->willReturn(900);
+        $order = $this->makeOrder();
+        $order->method('getId')->willReturn(955);
+
+        $collection = $this->makeCollection([$order]);
+        $filters    = [];
+        $collection->method('addFieldToFilter')->willReturnCallback(
+            function (string $field, mixed $condition) use (&$filters, $collection): OrderCollection {
+                $filters[$field] = $condition;
+                return $collection;
+            }
+        );
+        $collection->expects($this->never())->method('getSize');
+        $this->orderCollectionFactory->method('create')->willReturn($collection);
+        $this->apiClient->method('ordersBulkUpdate')->willReturn([]);
+
+        $progress = [];
+        $this->dataSyncState->method('saveProgress')->willReturnCallback(
+            function (array $values) use (&$progress): void {
+                $progress = $values;
+            }
+        );
+
+        $this->consumer->processBatch('{"batch":3}');
+
+        $this->assertSame(['gt' => 900], $filters['entity_id'] ?? null);
+        $this->assertSame('955', $progress['orders_last_id'] ?? null);
+        $this->assertSame('4', $progress['orders_next_batch'] ?? null);
+    }
+
     public function testProcessBatchDispatchesNextBatchImmediatelyAfterSuccessfulPost(): void
     {
         $this->serializer->method('unserialize')->willReturn(['batch' => 2]);
@@ -239,12 +283,10 @@ class OrderBulkBatchConsumerTest extends TestCase
 
         $this->apiClient->expects($this->once())->method('ordersBulkUpdate')->willReturn(['failedOrders' => []]);
 
-        $this->dataSyncState->expects($this->once())->method('saveProgress')->with([
-            'orders_next_batch'   => '3',
-            'orders_synchronized' => '2',
-            'orders_success'      => '2',
-            'orders_failed'       => '0',
-        ]);
+        $this->dataSyncState->expects($this->once())->method('saveProgress')
+            ->with(['orders_next_batch' => '3', 'orders_last_id' => '0']);
+        $this->dataSyncState->expects($this->once())->method('increment')
+            ->with(['orders_synchronized' => 2, 'orders_success' => 2, 'orders_failed' => 0]);
         $this->monitoringLogger->expects($this->once())->method('logInfo')
             ->with(EventCode::SEND_ORDERS_BULK_SUCCESS, $this->anything());
         $this->publisher->expects($this->once())->method('publish')
@@ -312,6 +354,7 @@ class OrderBulkBatchConsumerTest extends TestCase
         $this->config->method('isDataSyncEnabledRaw')->willReturn(true);
         $this->config->method('isContactsImportCompleteRaw')->willReturn(true);
         $this->config->method('getConnectedWebsiteIdRaw')->willReturn(1);
+        $this->config->method('isConnectedRaw')->willReturn(true);
         $this->config->method('getOrdersRunBatchSize')->willReturn(1000);
         $this->config->method('getOrdersSynchronized')->willReturn(0);
         $this->config->method('getOrdersSuccess')->willReturn(10);
@@ -324,12 +367,10 @@ class OrderBulkBatchConsumerTest extends TestCase
             ],
         ]);
 
-        $this->dataSyncState->expects($this->once())->method('saveProgress')->with([
-            'orders_next_batch'   => '2',
-            'orders_synchronized' => '2',
-            'orders_success'      => '11',
-            'orders_failed'       => '4',
-        ]);
+        $this->dataSyncState->expects($this->once())->method('saveProgress')
+            ->with(['orders_next_batch' => '2', 'orders_last_id' => '0']);
+        $this->dataSyncState->expects($this->once())->method('increment')
+            ->with(['orders_synchronized' => 2, 'orders_success' => 1, 'orders_failed' => 1]);
 
         $this->consumer->processBatch('{"batch":1}');
     }
@@ -344,12 +385,15 @@ class OrderBulkBatchConsumerTest extends TestCase
         $this->config->method('isDataSyncEnabledRaw')->willReturnOnConsecutiveCalls(true, false);
         $this->config->method('isContactsImportCompleteRaw')->willReturn(true);
         $this->config->method('getConnectedWebsiteIdRaw')->willReturn(1);
+        $this->config->method('isConnectedRaw')->willReturn(true);
         $this->config->method('getOrdersRunBatchSize')->willReturn(1000);
         $this->config->method('getOrdersSynchronized')->willReturn(0);
         $this->config->method('getOrdersSuccess')->willReturn(0);
         $this->config->method('getOrdersFailed')->willReturn(0);
         $this->consumer = $this->makeConsumer();
 
+        $this->dataSyncState->expects($this->once())->method('saveProgress')
+            ->with($this->arrayHasKey('orders_next_batch'));
         $this->publisher->expects($this->never())->method('publish');
 
         $this->consumer->processBatch('{"batch":1}');
@@ -399,8 +443,7 @@ class OrderBulkBatchConsumerTest extends TestCase
             'data_sync_state'   => Config::DATA_SYNC_STATE_ERROR,
             'orders_error_type' => Config::CONTACTS_ERROR_TYPE_BATCH,
         ]);
-        $this->monitoringLogger->expects($this->once())->method('logError')
-            ->with(EventCode::SEND_ORDERS_BULK_FAILED, 'Server error', $this->anything());
+        $this->monitoringLogger->expects($this->never())->method('logError');
         $this->publisher->expects($this->never())->method('publish');
 
         $this->consumer->processBatch('{"batch":1,"_retry_id":42}');
@@ -444,6 +487,22 @@ class OrderBulkBatchConsumerTest extends TestCase
         $this->consumer->processBatch('{"batch":1}');
     }
 
+    /**
+     * @return void
+     */
+    public function testARetriedBatchThatThrowsDropsItsRetryRow(): void
+    {
+        $this->serializer->method('unserialize')->willReturn(['batch' => 1, '_retry_id' => 77]);
+        $this->orderCollectionFactory->method('create')->willThrowException(new \RuntimeException('boom'));
+
+        $this->retryQueue->expects($this->once())->method('delete')->with(77);
+        $this->dataSyncState->expects($this->once())->method('save')
+            ->with($this->callback(static fn (array $values): bool =>
+                $values['orders_row_state'] === Config::DATA_SYNC_STATE_ERROR));
+
+        $this->consumer->processBatch('{"batch":1,"_retry_id":77}');
+    }
+
     public function testProcessBatchCatchesUnexpectedExceptionAndSavesErrorState(): void
     {
         $this->serializer->method('unserialize')->willReturn(['batch' => 1]);
@@ -472,5 +531,101 @@ class OrderBulkBatchConsumerTest extends TestCase
 
         $this->consumer->processBatch('not json');
         $this->addToAssertionCount(1);
+    }
+
+    /**
+     * @return void
+     */
+    public function testProcessBatchDropsTheRetryRowWhenDataSyncDisabled(): void
+    {
+        $this->config = $this->createMock(Config::class);
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(false);
+        $this->consumer = $this->makeConsumer();
+        $this->serializer->method('unserialize')->willReturn(['batch' => 3, 'run_id' => 1, '_retry_id' => 12]);
+
+        $this->retryQueue->expects($this->once())->method('delete')->with(12);
+        $this->orderCollectionFactory->expects($this->never())->method('create');
+
+        $this->consumer->processBatch('{}');
+    }
+
+    /**
+     * @return void
+     */
+    public function testProcessBatchIsDeferredWithoutSpendingAnAttemptWhilePausedByConnectionFailures(): void
+    {
+        $this->config->method('isPausedRaw')->willReturn(true);
+        $this->serializer->method('unserialize')->willReturn(['batch' => 3, 'run_id' => 7]);
+
+        $this->retryQueue->expects($this->once())->method('createDeferred')
+            ->with('yespo.order.bulk_batch', ['batch' => 3, 'run_id' => 7]);
+        $this->retryQueue->expects($this->never())->method('recordAttemptFailure');
+        $this->orderCollectionFactory->expects($this->never())->method('create');
+        $this->apiClient->expects($this->never())->method('ordersBulkUpdate');
+
+        $this->consumer->processBatch('{}');
+    }
+
+    /**
+     * @return void
+     */
+    public function testARedeliveredBatchKeepsItsLeasedRetryRowWhilePaused(): void
+    {
+        $this->config->method('isPausedRaw')->willReturn(true);
+        $this->serializer->method('unserialize')->willReturn(['batch' => 3, 'run_id' => 7, '_retry_id' => 12]);
+
+        $this->retryQueue->expects($this->never())->method('createDeferred');
+        $this->retryQueue->expects($this->never())->method('delete');
+        $this->retryQueue->expects($this->never())->method('recordAttemptFailure');
+        $this->apiClient->expects($this->never())->method('ordersBulkUpdate');
+
+        $this->consumer->processBatch('{}');
+    }
+
+    /**
+     * @return void
+     */
+    public function testProcessBatchDoesNotRecordProgressWhenDisconnectedWhileTheRequestWasInFlight(): void
+    {
+        $this->serializer->method('unserialize')->willReturn(['batch' => 2, 'run_id' => 7]);
+        $this->orderCollectionFactory->method('create')->willReturn($this->makeCollection([$this->makeOrder()]));
+
+        $this->config = $this->createMock(Config::class);
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(true);
+        $this->config->method('getConnectedWebsiteIdRaw')->willReturn(1);
+        $this->config->method('isConnectedRaw')->willReturn(false);
+        $this->config->method('getDataSyncRunId')->willReturnOnConsecutiveCalls(7, 0);
+        $this->config->method('isContactsImportCompleteRaw')->willReturn(true);
+        $this->config->method('getOrdersRunBatchSize')->willReturn(1000);
+        $this->consumer = $this->makeConsumer();
+
+        $this->apiClient->expects($this->once())->method('ordersBulkUpdate')->willReturn(['failedOrders' => []]);
+        $this->dataSyncState->expects($this->never())->method('saveProgress');
+        $this->publisher->expects($this->never())->method('publish');
+
+        $this->consumer->processBatch('{"batch":2,"run_id":7}');
+    }
+
+    /**
+     * @return void
+     */
+    public function testProcessBatchSkipsABatchThatWasAlreadyDispatched(): void
+    {
+        $this->serializer->method('unserialize')->willReturn(['batch' => 2, '_retry_id' => 31]);
+
+        $this->config = $this->createMock(Config::class);
+        $this->config->method('isDataSyncEnabledRaw')->willReturn(true);
+        $this->config->method('isConnectedRaw')->willReturn(true);
+        $this->config->method('getOrdersNextBatch')->willReturn(3);
+        $this->config->method('isContactsImportCompleteRaw')->willReturn(true);
+        $this->config->method('getOrdersRunBatchSize')->willReturn(1000);
+        $this->consumer = $this->makeConsumer();
+
+        $this->orderCollectionFactory->expects($this->never())->method('create');
+        $this->apiClient->expects($this->never())->method('ordersBulkUpdate');
+        $this->retryQueue->expects($this->once())->method('delete')->with(31);
+        $this->publisher->expects($this->never())->method('publish');
+
+        $this->consumer->processBatch('{"batch":2}');
     }
 }

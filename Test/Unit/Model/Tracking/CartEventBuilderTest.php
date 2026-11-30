@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -104,8 +105,8 @@ class CartEventBuilderTest extends TestCase
     {
         $item = $this->getMockBuilder(QuoteItem::class)->disableOriginalConstructor()->getMock();
         $item->method('getData')->willReturnMap([
-            ['price', null, $price],
             ['qty', null, $qty],
+            ['row_total', null, $price * $qty],
             ['discount_amount', null, $discountAmount],
         ]);
         $this->productKeyResolver->method('resolveFromQuoteItem')->with($item)->willReturn($productKey);
@@ -173,6 +174,28 @@ class CartEventBuilderTest extends TestCase
 
         $this->assertSame('247.50', $product['price']);
         $this->assertSame('24.75', $product['discount']);
+    }
+
+    /**
+     * @return void
+     */
+    public function testBuildTakesThePriceInTheCartCurrencyNotTheBaseItemPrice(): void
+    {
+        $this->config->method('getSiteId')->willReturn('4E75283');
+        $item = $this->getMockBuilder(QuoteItem::class)->disableOriginalConstructor()->getMock();
+        $item->method('getData')->willReturnMap([
+            ['price', null, 22.23],
+            ['qty', null, 2.0],
+            ['row_total', null, 2000.7],
+            ['discount_amount', null, 100.0],
+        ]);
+        $this->productKeyResolver->method('resolveFromQuoteItem')->with($item)->willReturn('506');
+
+        $product = $this->builder->build($this->makeQuote([$item], null, 'UAH'))['StatusCart']['Products'][0];
+
+        $this->assertSame('1000.35', $product['price']);
+        $this->assertSame('50.00', $product['discount']);
+        $this->assertSame('UAH', $product['price_currency_code']);
     }
 
     /**

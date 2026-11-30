@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -9,8 +10,9 @@ namespace Yespo\Cdp\Controller\Adminhtml\Setup;
 
 use Yespo\Cdp\Logger\ThrowableFormatter;
 use Yespo\Cdp\Model\Config;
+use Yespo\Cdp\Model\Config\StateWriter;
+use Yespo\Cdp\Model\Contact\BulkSessionTracker;
 use Yespo\Cdp\Model\Contact\DataSyncState;
-use Yespo\Cdp\Model\Contact\PendingDeleteTracker;
 use Yespo\Cdp\Model\Contact\PendingResyncTracker;
 use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
@@ -50,9 +52,10 @@ class EnableDataSync extends Action implements HttpPostActionInterface
      * @param Publisher $publisher
      * @param MonitoringLogger $monitoringLogger
      * @param PendingResyncTracker $pendingResyncTracker
-     * @param PendingDeleteTracker $pendingDeleteTracker
      * @param PendingOrderResyncTracker $pendingOrderResyncTracker
      * @param LockManagerInterface $lockManager
+     * @param StateWriter $stateWriter
+     * @param BulkSessionTracker $bulkSessionTracker
      */
     public function __construct(
         Context $context,
@@ -65,15 +68,17 @@ class EnableDataSync extends Action implements HttpPostActionInterface
         private readonly Publisher $publisher,
         private readonly MonitoringLogger $monitoringLogger,
         private readonly PendingResyncTracker $pendingResyncTracker,
-        private readonly PendingDeleteTracker $pendingDeleteTracker,
         private readonly PendingOrderResyncTracker $pendingOrderResyncTracker,
-        private readonly LockManagerInterface $lockManager
+        private readonly LockManagerInterface $lockManager,
+        private readonly StateWriter $stateWriter,
+        private readonly BulkSessionTracker $bulkSessionTracker
     ) {
         parent::__construct($context);
     }
 
     /**
      * @return Json
+     * @throws \Magento\Framework\Exception\SessionException
      */
     public function execute(): Json
     {
@@ -83,10 +88,7 @@ class EnableDataSync extends Action implements HttpPostActionInterface
 
         $websiteId = $this->connectedWebsiteId();
         if ($websiteId === null) {
-            return $result->setData([
-                'success' => false,
-                'error'   => (string) __('Connect the integration first.'),
-            ]);
+            return $result->setData(['success' => false, 'error' => $this->unavailableReason()]);
         }
 
         if ($this->config->isDataSyncEnabledRaw()) {
@@ -107,6 +109,10 @@ class EnableDataSync extends Action implements HttpPostActionInterface
                 return $result->setData(array_merge(['success' => true], $this->dataSyncState->getSnapshot()));
             }
 
+            if ($this->connectedWebsiteId() !== $websiteId) {
+                return $result->setData(['success' => false, 'error' => $this->unavailableReason()]);
+            }
+
             $start      = $this->saveStartState($websiteId);
             $startedRow = $start['contactsWereComplete'] ? 'orders' : 'contacts';
 
@@ -114,7 +120,7 @@ class EnableDataSync extends Action implements HttpPostActionInterface
         } catch (\Throwable $e) {
             $this->monitoringLogger->logError(
                 EventCode::DATA_SYNC_FAILED,
-                ThrowableFormatter::describe($e),
+                ThrowableFormatter::describeForRemote($e),
                 $this->monitoringLogger->buildData()
             );
             return $result->setData($this->failureData($startedRow));
@@ -122,10 +128,12 @@ class EnableDataSync extends Action implements HttpPostActionInterface
             $this->lockManager->unlock(self::LOCK_NAME);
         }
 
-        $this->_session->start();
-        $this->messageManager->addWarningMessage(
-            (string) __('Please flush the cache (System > Cache Management > Flush Magento Cache) so the storefront picks up the changed Data sync state.')
-        );
+        if (!$this->stateWriter->cleanConfigCache()) {
+            $this->_session->start();
+            $this->messageManager->addWarningMessage(
+                (string) __('Please flush the cache (System > Cache Management > Flush Magento Cache) so the storefront picks up the changed Data sync state.')
+            );
+        }
 
         return $result->setData(array_merge(['success' => true], $this->dataSyncState->getSnapshot()));
     }
@@ -143,17 +151,43 @@ class EnableDataSync extends Action implements HttpPostActionInterface
     }
 
     /**
+     * @return string
+     */
+    private function unavailableReason(): string
+    {
+        if (!$this->config->isConnectedRaw()) {
+            return (string) __('Connect the integration first.');
+        }
+
+        return match ($this->config->getDisabledReasonRaw()) {
+            Config::DISABLED_REASON_INVALID_KEY => (string) __(
+                'Invalid API key. Disable integration and try again using a valid API key with Full access '
+                . 'permissions. The configuration will restart, but any data already transferred will not be lost.'
+            ),
+            Config::DISABLED_REASON_CONNECTION_FAILURE => (string) __(
+                'Data transfer is paused: the Yespo API cannot be reached. It will resume automatically once the '
+                . 'connection is restored. Data already transferred will not be lost.'
+            ),
+            default => (string) __('Connect the integration first.'),
+        };
+    }
+
+    /**
      * @param int $websiteId
      * @return array{contactsWereComplete: bool, wasComplete: bool, contactsTotal: int, ordersTotal: int}
      */
     private function saveStartState(int $websiteId): array
     {
+        $isFirstStart         = !$this->config->wasDataSyncEverStartedRaw();
         $contactsWereComplete = $this->config->isContactsImportCompleteRaw();
         $ordersWereComplete   = $this->config->isOrdersImportCompleteRaw();
         $wasComplete          = $contactsWereComplete && $ordersWereComplete;
 
-        if ($wasComplete) {
+        if ($wasComplete || $isFirstStart) {
             $this->resetCompletedRuns();
+            if ($isFirstStart) {
+                $this->bulkSessionTracker->clear();
+            }
             $contactsWereComplete = false;
         }
 
@@ -196,9 +230,7 @@ class EnableDataSync extends Action implements HttpPostActionInterface
      */
     private function startRun(array $start): void
     {
-        if (!$start['wasComplete']) {
-            $this->publisher->publish(PendingResyncConsumer::TOPIC, []);
-        }
+        $this->publisher->publish(PendingResyncConsumer::TOPIC, []);
 
         $runId = $this->dataSyncState->startNewRun();
 
@@ -220,6 +252,7 @@ class EnableDataSync extends Action implements HttpPostActionInterface
             'contacts_success'                => 0,
             'contacts_failed'                 => 0,
             'contacts_next_batch'             => 1,
+            'contacts_last_id'                => '',
             'contacts_import_complete'        => false,
             'contacts_all_batches_dispatched' => false,
             'contacts_run_batch_size'         => '',
@@ -228,13 +261,15 @@ class EnableDataSync extends Action implements HttpPostActionInterface
             'orders_success'                  => 0,
             'orders_failed'                   => 0,
             'orders_next_batch'               => 1,
+            'orders_last_id'                  => '',
             'orders_import_complete'          => false,
             'orders_all_batches_dispatched'   => false,
             'orders_run_batch_size'           => '',
             'orders_row_state'                => Config::DATA_SYNC_STATE_DEFAULT,
+            'contacts_error_type'             => Config::CONTACTS_ERROR_TYPE_NONE,
+            'orders_error_type'               => Config::CONTACTS_ERROR_TYPE_NONE,
         ]);
         $this->pendingResyncTracker->clear();
-        $this->pendingDeleteTracker->clear();
         $this->pendingOrderResyncTracker->clear();
     }
 
@@ -294,7 +329,9 @@ class EnableDataSync extends Action implements HttpPostActionInterface
     private function countCustomers(int $websiteId): int
     {
         $collection = $this->customerCollectionFactory->create();
-        $collection->addFieldToFilter('website_id', $websiteId);
+        if (!$this->config->areCustomersSharedAcrossWebsites()) {
+            $collection->addFieldToFilter('website_id', $websiteId);
+        }
         return (int) $collection->getSize();
     }
 

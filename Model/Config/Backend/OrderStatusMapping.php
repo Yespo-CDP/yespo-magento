@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -61,11 +62,47 @@ class OrderStatusMapping extends ArraySerialized
      */
     public function beforeSave(): static
     {
-        if ($this->yespoConfig->isDataSyncEnabled() || $this->yespoConfig->wasDataSyncEverStarted()) {
-            $this->setValue($this->getOldValue());
+        /** @var mixed $submitted */
+        $submitted = $this->getValue();
+        $rows = [];
+        if (is_array($submitted)) {
+            foreach ($submitted as $row) {
+                if (!is_array($row)) {
+                    continue;
+                }
+                $magento = trim((string) ($row['magento_status'] ?? ''));
+                $yespo   = trim((string) ($row['yespo_status'] ?? ''));
+                if ($magento !== '' && ($rows[$magento] ?? '') === '') {
+                    $rows[$magento] = $yespo;
+                }
+            }
+        }
+
+        if ($this->yespoConfig->isDataSyncLockedRaw()) {
+            foreach ($this->yespoConfig->getOrderStatusMapping() as $magento => $yespo) {
+                $rows[(string) $magento] = $yespo;
+            }
+        }
+
+        $value = [];
+        foreach ($rows as $magento => $yespo) {
+            $value[(string) $magento] = ['magento_status' => (string) $magento, 'yespo_status' => $yespo];
+        }
+        $this->setData('value', $value);
+
+        return parent::beforeSave();
+    }
+
+    /**
+     * @return $this
+     * @throws \Exception
+     */
+    public function delete(): static
+    {
+        if ($this->yespoConfig->isDataSyncLockedRaw()) {
             return $this;
         }
 
-        return parent::beforeSave();
+        return parent::delete();
     }
 }

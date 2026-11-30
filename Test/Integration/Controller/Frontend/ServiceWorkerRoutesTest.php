@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -25,9 +26,10 @@ class ServiceWorkerRoutesTest extends AbstractYespoControllerTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        $this->setConfig('yespo_cdp/integration/enabled', '1');
-        $this->setConfig('yespo_cdp/integration/connected_website_id', '1');
-        $this->setConfig('yespo_cdp/integration/webpush_sw_content', "importScripts('https://push.test/sw.js');");
+
+        $this->setStoredConfig('yespo_cdp/integration/enabled', '1');
+        $this->setStoredConfig('yespo_cdp/integration/connected_website_id', '1');
+        $this->setStoredConfig('yespo_cdp/integration/webpush_sw_content', "importScripts('https://push.test/sw.js');");
     }
 
     /**
@@ -59,6 +61,19 @@ class ServiceWorkerRoutesTest extends AbstractYespoControllerTestCase
     public function testTheServiceWorkerOfAnotherWebsiteIsNotFound(): void
     {
         $this->dispatch('/push-yespo-sw-2.js');
+
+        $this->assertSame(404, $this->response()->getHttpResponseCode());
+        $this->assertSame('', $this->response()->getBody());
+    }
+
+    /**
+     * @return void
+     */
+    public function testNothingIsServedWithoutStoredContent(): void
+    {
+        $this->setStoredConfig('yespo_cdp/integration/webpush_sw_content', '');
+
+        $this->dispatch('/push-yespo-sw-1.js');
 
         $this->assertSame(404, $this->response()->getHttpResponseCode());
         $this->assertSame('', $this->response()->getBody());

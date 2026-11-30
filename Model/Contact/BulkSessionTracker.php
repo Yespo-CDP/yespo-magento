@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -105,6 +106,14 @@ class BulkSessionTracker
             $this->resourceConnection->getTableName(self::TABLE),
             ['session_row_id = ?' => $sessionRowId]
         );
+    }
+
+    /**
+     * @return void
+     */
+    public function clear(): void
+    {
+        $this->resourceConnection->getConnection()->delete($this->resourceConnection->getTableName(self::TABLE));
     }
 
     /**

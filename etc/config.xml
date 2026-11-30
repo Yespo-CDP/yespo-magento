@@ -1,4 +1,10 @@
 <?xml version="1.0"?>
+<!--
+/**
+ * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
+ */
+-->
 <config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
         xsi:noNamespaceSchemaLocation="urn:magento:module:Magento_Store:etc/config.xsd">
     <default>
@@ -18,8 +24,10 @@
             </integration>
             <advanced>
                 <debug_enabled>0</debug_enabled>
+                <auto_clean_config_cache>1</auto_clean_config_cache>
                 <http_timeout>5</http_timeout>
                 <http_timeout_web_push>60</http_timeout_web_push>
+                <http_timeout_bulk>60</http_timeout_bulk>
                 <http_connect_timeout>3</http_connect_timeout>
                 <rate_limit_default>200</rate_limit_default>
                 <rate_limit_event_v3>350</rate_limit_event_v3>
@@ -29,6 +37,7 @@
                 <stuck_message_threshold_minutes>15</stuck_message_threshold_minutes>
                 <amqp_no_consumer_threshold_minutes>5</amqp_no_consumer_threshold_minutes>
                 <pending_resync_batch_size>500</pending_resync_batch_size>
+                <tracked_order_retention_days>30</tracked_order_retention_days>
             </advanced>
             <contacts_advanced>
                 <options_cache_lifetime>3600</options_cache_lifetime>

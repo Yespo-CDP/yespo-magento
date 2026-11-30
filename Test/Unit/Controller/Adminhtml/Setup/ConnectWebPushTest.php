@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -13,6 +14,7 @@ use Yespo\Cdp\Api\ApiClientInterface;
 use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
+use Yespo\Cdp\Model\ServiceWorker\ReachabilityChecker;
 use Yespo\Cdp\Model\ServiceWorker\Writer as ServiceWorkerWriter;
 use Yespo\Cdp\Model\WebsiteResolver;
 use Magento\Backend\App\Action\Context;
@@ -36,6 +38,14 @@ class ConnectWebPushTest extends TestCase
     private MonitoringLogger&MockObject $monitoringLogger;
     private ManagerInterface&MockObject $messageManager;
     private Session&MockObject $session;
+    private ReachabilityChecker&MockObject $reachabilityChecker;
+
+    /**
+     * @var list<string>
+     */
+    private array $connectionIds = ['conn-1'];
+
+    private bool $disconnectFailed = false;
 
     /**
      * @var array<string, mixed>
@@ -69,6 +79,7 @@ class ConnectWebPushTest extends TestCase
         $this->monitoringLogger    = $this->createMock(MonitoringLogger::class);
         $this->messageManager      = $this->createMock(ManagerInterface::class);
         $this->session             = $this->createMock(Session::class);
+        $this->reachabilityChecker = $this->createMock(ReachabilityChecker::class);
 
         $this->serviceWorkerWriter->method('fileName')->willReturn('push-yespo-sw.js');
         $this->monitoringLogger->method('buildData')->willReturn('{}');
@@ -91,6 +102,10 @@ class ConnectWebPushTest extends TestCase
     {
         $this->config->method('getConnectedWebsiteIdRaw')->willReturn(1);
         $this->config->method('isWebPushDomainCreatedRaw')->willReturn($domainCreated);
+        $this->config->method('getConnectionIdRaw')->willReturnCallback(
+            fn (): string => count($this->connectionIds) > 1 ? array_shift($this->connectionIds) : $this->connectionIds[0]
+        );
+        $this->config->method('isDisconnectFailedRaw')->willReturnCallback(fn (): bool => $this->disconnectFailed);
         $this->websiteResolver->method('getDomain')->willReturn($domain);
 
         $context = $this->getMockBuilder(Context::class)->disableOriginalConstructor()->getMock();
@@ -113,7 +128,8 @@ class ConnectWebPushTest extends TestCase
             $this->configWriter,
             $this->websiteResolver,
             $this->serviceWorkerWriter,
-            $this->monitoringLogger
+            $this->monitoringLogger,
+            $this->reachabilityChecker
         );
     }
 
@@ -156,6 +172,23 @@ class ConnectWebPushTest extends TestCase
         $this->makeController()->execute();
 
         $this->assertSame('1', $this->saved['yespo_cdp/integration/webpush_domain_created'] ?? null);
+    }
+
+    /**
+     * @return void
+     */
+    public function testRegistersTheServiceWorkerUnderTheStorefrontPath(): void
+    {
+        $this->websiteResolver->method('getBasePath')->willReturn('/shop/');
+        $this->apiClient->expects($this->once())->method('enableWebPushDomain')->with([
+            'domain'             => 'shop.example.com',
+            'serviceWorkerName'  => 'push-yespo-sw.js',
+            'serviceWorkerPath'  => '/shop/',
+            'serviceWorkerScope' => '/shop/',
+        ])->willReturn(['errors' => []]);
+        $this->apiClient->method('getWebPushScript')->willThrowException(new ApiException('boom', true, 500));
+
+        $this->makeController()->execute();
     }
 
     /**
@@ -298,19 +331,160 @@ class ConnectWebPushTest extends TestCase
     /**
      * @return void
      */
-    public function testServiceWorkerWriteFailureDoesNotMarkWebPushRegistered(): void
+    public function testUnwritableFileAndUnreachableUrlFailWithoutInstallingThePageScript(): void
     {
         $this->apiClient->method('getWebPushScript')->willReturn(self::SCRIPT);
         $this->serviceWorkerWriter->method('write')->willThrowException(new \RuntimeException('pub/ is read-only'));
+        $this->reachabilityChecker->method('check')
+            ->with(1, 'push-yespo-sw.js', self::SCRIPT['serviceWorker'])
+            ->willReturn('https://shop.example.com/push-yespo-sw.js answered HTTP 404');
         $this->recordSaves();
+        $this->configWriter->expects($this->once())->method('delete')
+            ->with('yespo_cdp/integration/webpush_sw_content');
 
         $this->makeController(true)->execute();
 
         $this->assertFalse($this->response['success']);
-        $this->assertSame([], $this->saved);
+        $this->assertFalse($this->response['retryable']);
+        $this->assertArrayNotHasKey('yespo_cdp/integration/webpush_page_script', $this->saved);
+        $this->assertArrayNotHasKey('yespo_cdp/integration/webpush_domain_registered', $this->saved);
         $this->assertSame('error', $this->lastEvent()[0]);
         $this->assertSame(EventCode::ADD_SERVICE_WORKER_FAILED, $this->lastEvent()[1]);
         $this->assertStringContainsString('pub/ is read-only', $this->lastEvent()[2]);
+        $this->assertStringContainsString('HTTP 404', $this->lastEvent()[2]);
+    }
+
+    /**
+     * @return void
+     */
+    public function testUnwritableFileIsInstalledWhenTheRouterServesTheStoredContent(): void
+    {
+        $this->apiClient->method('getWebPushScript')->willReturn(self::SCRIPT);
+        $this->serviceWorkerWriter->method('write')->willThrowException(new \RuntimeException('pub/ is read-only'));
+        $this->reachabilityChecker->method('check')->willReturn('');
+        $this->recordSaves();
+
+        $this->makeController(true)->execute();
+
+        $this->assertTrue($this->response['success']);
+        $this->assertSame(self::SCRIPT['script'], $this->saved['yespo_cdp/integration/webpush_page_script'] ?? null);
+        $this->assertSame('1', $this->saved['yespo_cdp/integration/webpush_domain_registered'] ?? null);
+        $this->assertSame([
+            'info:' . EventCode::GET_WEB_PUSH_DOMAIN_SUCCESS,
+            'info:' . EventCode::ADD_SERVICE_WORKER_SUCCESS,
+            'info:' . EventCode::INSERT_WEB_PUSH_SCRIPT_SUCCESS,
+        ], $this->eventCodes());
+    }
+
+    /**
+     * @return void
+     */
+    public function testServiceWorkerContentIsStoredBeforeTheFileAndThePageScriptAfterIt(): void
+    {
+        $this->apiClient->method('getWebPushScript')->willReturn(self::SCRIPT);
+        $order = [];
+        $this->configWriter->method('save')->willReturnCallback(function (string $path) use (&$order): void {
+            $order[] = $path;
+        });
+        $this->serviceWorkerWriter->method('write')->willReturnCallback(function () use (&$order): void {
+            $order[] = 'file';
+        });
+
+        $this->makeController(true)->execute();
+
+        $this->assertSame([
+            'yespo_cdp/integration/webpush_sw_content',
+            'file',
+            'yespo_cdp/integration/webpush_page_script',
+            'yespo_cdp/integration/webpush_domain_registered',
+        ], $order);
+    }
+
+    /**
+     * @return void
+     */
+    public function testDisconnectDuringTheInstallRemovesTheFileAndSavesNothingMore(): void
+    {
+        $this->apiClient->method('getWebPushScript')->willReturn(self::SCRIPT);
+        $this->serviceWorkerWriter->method('write')->willReturnCallback(function (): void {
+            $this->disconnectFailed = true;
+        });
+        $this->recordSaves();
+        $this->serviceWorkerWriter->expects($this->once())->method('delete')->with(1);
+        $this->messageManager->expects($this->never())->method('addWarningMessage');
+
+        $this->makeController(true)->execute();
+
+        $this->assertFalse($this->response['success']);
+        $this->assertFalse($this->response['retryable']);
+        $this->assertArrayNotHasKey('yespo_cdp/integration/webpush_page_script', $this->saved);
+        $this->assertArrayNotHasKey('yespo_cdp/integration/webpush_domain_registered', $this->saved);
+        $this->assertSame(EventCode::INSERT_WEB_PUSH_SCRIPT_FAILED, $this->lastEvent()[1]);
+    }
+
+    /**
+     * @return void
+     */
+    public function testNewConnectOfTheSameWebsiteKeepsTheFileItNowOwns(): void
+    {
+        $this->connectionIds = ['conn-1', 'conn-1', 'conn-2'];
+        $this->apiClient->method('getWebPushScript')->willReturn(self::SCRIPT);
+        $this->recordSaves();
+        $this->serviceWorkerWriter->expects($this->never())->method('delete');
+
+        $this->makeController(true)->execute();
+
+        $this->assertFalse($this->response['success']);
+        $this->assertArrayNotHasKey('yespo_cdp/integration/webpush_page_script', $this->saved);
+    }
+
+    /**
+     * @return void
+     */
+    public function testDisconnectBeforeFlaggingTheDomainSavesNothing(): void
+    {
+        $this->connectionIds = ['conn-1', 'conn-2'];
+        $this->apiClient->method('enableWebPushDomain')->willReturn([]);
+        $this->apiClient->expects($this->never())->method('getWebPushScript');
+        $this->recordSaves();
+
+        $this->makeController()->execute();
+
+        $this->assertFalse($this->response['success']);
+        $this->assertSame([], $this->saved);
+    }
+
+    /**
+     * @return void
+     */
+    public function testAnUnfinishedDisconnectRefusesTheSetup(): void
+    {
+        $this->disconnectFailed = true;
+        $this->apiClient->expects($this->never())->method('enableWebPushDomain');
+        $this->apiClient->expects($this->never())->method('getWebPushScript');
+
+        $this->makeController()->execute();
+
+        $this->assertFalse($this->response['success']);
+        $this->assertFalse($this->response['retryable']);
+        $this->assertStringContainsString('Disconnect did not fully complete', $this->response['error']);
+    }
+
+    /**
+     * @return void
+     */
+    public function testRegistrationErrorsAsASingleObjectKeepTheirMessage(): void
+    {
+        $this->apiClient->method('enableWebPushDomain')->willReturn([
+            'errors' => ['domain' => 'shop.example.com', 'message' => 'Domain is already registered'],
+        ]);
+
+        $this->makeController()->execute();
+
+        $this->assertSame(
+            [['error', EventCode::ADD_WEB_PUSH_DOMAIN_FAILED, 'Domain is already registered']],
+            $this->events
+        );
     }
 
     /**

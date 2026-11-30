@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -8,82 +9,41 @@ declare(strict_types=1);
 namespace Yespo\Cdp\Test\Unit\Model;
 
 use Yespo\Cdp\Model\PhoneNormalizer;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
+/**
+ * The vectors are shared with Test/Js/phone.test.js: the PHP and the storefront normalizers must agree.
+ */
 class PhoneNormalizerTest extends TestCase
 {
-    private PhoneNormalizer $normalizer;
-
     /**
+     * @param string $raw
+     * @param string $expected
      * @return void
      */
-    protected function setUp(): void
+    #[DataProvider('vectorsProvider')]
+    public function testNormalizeMatchesTheSharedVectors(string $raw, string $expected): void
     {
-        $this->normalizer = new PhoneNormalizer();
+        $this->assertSame($expected, (new PhoneNormalizer())->normalize($raw));
     }
 
     /**
-     * @return void
+     * @return array<string, array{string, string}>
      */
-    public function testNormalizeKeepsAlreadyPrefixedPlusUnchanged(): void
+    public static function vectorsProvider(): array
     {
-        $this->assertSame('+380501234567', $this->normalizer->normalize('+380501234567', '380'));
-    }
+        $vectors = json_decode(
+            (string) file_get_contents(__DIR__ . '/../../_files/phone-normalizer-vectors.json'),
+            true,
+            512,
+            JSON_THROW_ON_ERROR
+        );
+        $cases = [];
+        foreach ($vectors as $vector) {
+            $cases[$vector['name']] = [$vector['raw'], $vector['expected']];
+        }
 
-    /**
-     * @return void
-     */
-    public function testNormalizeConvertsLeadingDoubleZeroToPlus(): void
-    {
-        $this->assertSame('+380501234567', $this->normalizer->normalize('00380501234567'));
-    }
-
-    /**
-     * @return void
-     */
-    public function testNormalizePrependsCallingCodeWhenNoPrefix(): void
-    {
-        $this->assertSame('+380501234567', $this->normalizer->normalize('0501234567', '380'));
-    }
-
-    /**
-     * @return void
-     */
-    public function testNormalizeStripsLeadingZeroFromLocalNumberBeforePrependingCallingCode(): void
-    {
-        $this->assertSame('+380501234567', $this->normalizer->normalize('0501234567', '380'));
-        $this->assertNotSame('+3800501234567', $this->normalizer->normalize('0501234567', '380'));
-    }
-
-    /**
-     * @return void
-     */
-    public function testNormalizeReturnsStrippedNumberUnchangedWhenNoCallingCodeConfigured(): void
-    {
-        $this->assertSame('501234567', $this->normalizer->normalize('501234567'));
-    }
-
-    /**
-     * @return void
-     */
-    public function testNormalizeReturnsEmptyStringForEmptyInput(): void
-    {
-        $this->assertSame('', $this->normalizer->normalize(''));
-    }
-
-    /**
-     * @return void
-     */
-    public function testNormalizeReturnsEmptyStringForWhitespaceOnlyInput(): void
-    {
-        $this->assertSame('', $this->normalizer->normalize('   '));
-    }
-
-    /**
-     * @return void
-     */
-    public function testNormalizeStripsSpacesDashesParensAndDots(): void
-    {
-        $this->assertSame('+380501234567', $this->normalizer->normalize('+38 (050) 123-45.67'));
+        return $cases;
     }
 }

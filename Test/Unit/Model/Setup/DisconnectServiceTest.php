@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -10,6 +11,7 @@ namespace Yespo\Cdp\Test\Unit\Model\Setup;
 use Yespo\Cdp\Api\ApiClientInterface;
 use Yespo\Cdp\Logger\Logger;
 use Yespo\Cdp\Model\Config;
+use Yespo\Cdp\Model\Config\StateWriter;
 use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
 use Yespo\Cdp\Model\ServiceWorker\Writer as ServiceWorkerWriter;
@@ -38,6 +40,7 @@ class DisconnectServiceTest extends TestCase
     private Logger&MockObject $logger;
     private MonitoringLogger&MockObject $monitoringLogger;
     private AmqpQueuePurger&MockObject $amqpQueuePurger;
+    private StateWriter&MockObject $stateWriter;
     private AdapterInterface&MockObject $connection;
     private WriteInterface&MockObject $logDir;
     private DisconnectService $service;
@@ -53,10 +56,11 @@ class DisconnectServiceTest extends TestCase
         $this->logger              = $this->createMock(Logger::class);
         $this->monitoringLogger    = $this->createMock(MonitoringLogger::class);
         $this->amqpQueuePurger     = $this->createMock(AmqpQueuePurger::class);
+        $this->stateWriter         = $this->createMock(StateWriter::class);
         $this->connection          = $this->createMock(AdapterInterface::class);
         $this->logDir              = $this->createMock(WriteInterface::class);
 
-        $this->config->method('getConnectedWebsiteId')->willReturn(5);
+        $this->config->method('getConnectedWebsiteIdRaw')->willReturn(5);
         $this->monitoringLogger->method('buildData')->willReturnCallback(
             static fn (array $context = []): string => (string) json_encode($context)
         );
@@ -82,7 +86,8 @@ class DisconnectServiceTest extends TestCase
             $this->poisonPillPut,
             $this->logger,
             $this->monitoringLogger,
-            $this->amqpQueuePurger
+            $this->amqpQueuePurger,
+            $this->stateWriter
         );
     }
 
@@ -509,7 +514,8 @@ class DisconnectServiceTest extends TestCase
             $this->poisonPillPut,
             $this->logger,
             $this->monitoringLogger,
-            $this->amqpQueuePurger
+            $this->amqpQueuePurger,
+            $this->stateWriter
         );
 
         $remaining = $service->reset();
@@ -518,13 +524,73 @@ class DisconnectServiceTest extends TestCase
         $this->assertStringContainsString('core_config_data', $remaining[0]);
     }
 
-    public function testResetReportsRemainingServiceWorkerFile(): void
+    public function testResetKeepsTheConnectionWhenTheServiceWorkerFileCannotBeDeleted(): void
+    {
+        $service = $this->serviceWithWriter($this->failingWriter());
+        $configDeletes = 0;
+        $this->connection->method('delete')->willReturnCallback(
+            function (string $table) use (&$configDeletes): int {
+                if ($table === 'core_config_data') {
+                    $configDeletes++;
+                }
+                return 0;
+            }
+        );
+        $this->logDir->expects($this->never())->method('delete');
+        $this->monitoringLogger->expects($this->once())->method('logError')
+            ->with(EventCode::DELETE_SERVICE_WORKER_FAILED, $this->anything(), $this->anything());
+
+        $this->assertSame(['service worker file pub/push-yespo-sw-5.js'], $service->reset());
+        $this->assertSame(0, $configDeletes);
+    }
+
+    public function testResetReportsAServiceWorkerFileStillPresentAfterTheDelete(): void
     {
         $writer = $this->createMock(ServiceWorkerWriter::class);
-        $writer->method('exists')->with(5)->willReturn(true);
         $writer->method('fileName')->with(5)->willReturn('push-yespo-sw-5.js');
+        $writer->method('exists')->with(5)->willReturn(true);
+        $this->monitoringLogger->expects($this->never())->method('logInfo')
+            ->with(EventCode::DELETE_SERVICE_WORKER_SUCCESS, $this->anything());
 
-        $service = new DisconnectService(
+        $this->assertSame(['service worker file pub/push-yespo-sw-5.js'], $this->serviceWithWriter($writer)->reset());
+    }
+
+    public function testResetForUninstallPurgesTheConnectionEvenWithALeftoverServiceWorkerFile(): void
+    {
+        $service = $this->serviceWithWriter($this->failingWriter());
+        $configDeletes = 0;
+        $this->connection->method('delete')->willReturnCallback(
+            function (string $table) use (&$configDeletes): int {
+                if ($table === 'core_config_data') {
+                    $configDeletes++;
+                }
+                return 0;
+            }
+        );
+
+        $this->assertSame([], $service->reset(false));
+        $this->assertSame(1, $configDeletes);
+    }
+
+    /**
+     * @return ServiceWorkerWriter&MockObject
+     */
+    private function failingWriter(): ServiceWorkerWriter&MockObject
+    {
+        $writer = $this->createMock(ServiceWorkerWriter::class);
+        $writer->method('fileName')->with(5)->willReturn('push-yespo-sw-5.js');
+        $writer->method('delete')->willThrowException(new FileSystemException(__('read-only')));
+
+        return $writer;
+    }
+
+    /**
+     * @param ServiceWorkerWriter $writer
+     * @return DisconnectService
+     */
+    private function serviceWithWriter(ServiceWorkerWriter $writer): DisconnectService
+    {
+        return new DisconnectService(
             $writer,
             $this->config,
             $this->cacheTypeList,
@@ -533,9 +599,108 @@ class DisconnectServiceTest extends TestCase
             $this->poisonPillPut,
             $this->logger,
             $this->monitoringLogger,
-            $this->amqpQueuePurger
+            $this->amqpQueuePurger,
+            $this->stateWriter
+        );
+    }
+
+    public function testResetStopsTheIntegrationFirstAndRemovesTheConnectionLast(): void
+    {
+        $steps = [];
+        $this->stateWriter->method('save')->willReturnCallback(
+            function (string $path, string $value) use (&$steps): void {
+                $steps[] = 'save ' . $path . '=' . $value;
+            }
+        );
+        $this->stateWriter->method('delete')->willReturnCallback(
+            function (string $path) use (&$steps): void {
+                $steps[] = 'delete ' . $path;
+            }
+        );
+        $this->connection->method('delete')->willReturnCallback(
+            function (string $table) use (&$steps): int {
+                $steps[] = 'table ' . $table;
+                return 0;
+            }
         );
 
-        $this->assertSame(['push-yespo-sw-5.js'], $service->reset());
+        $this->service->reset();
+
+        $this->assertSame('save yespo_cdp/integration/disconnect_failed=1', $steps[0]);
+        foreach ([
+            'save yespo_cdp/integration/enabled=0',
+            'delete yespo_cdp/integration/disabled_reason',
+            'save yespo_cdp_contacts/sync/data_sync_enabled=0',
+            'delete yespo_cdp/integration/site_script',
+            'delete yespo_cdp/integration/webpush_page_script',
+            'delete yespo_cdp/integration/webpush_sw_content',
+        ] as $step) {
+            $this->assertContains($step, $steps);
+        }
+        $this->assertSame('table core_config_data', $steps[array_key_last($steps)]);
+        $this->assertLessThan(
+            array_search('table core_config_data', $steps, true),
+            array_search('table cron_schedule', $steps, true)
+        );
+    }
+
+    public function testResetKeepsTheConnectionWhenACleanupStepFails(): void
+    {
+        $this->connection->method('isTableExists')->willReturn(true);
+        $configDeleted = false;
+        $this->connection->method('delete')->willReturnCallback(
+            function (string $table) use (&$configDeleted): int {
+                if ($table === 'core_config_data') {
+                    $configDeleted = true;
+                }
+                if ($table === 'yespo_cdp_contact_retry') {
+                    throw new \RuntimeException('access denied');
+                }
+                return 0;
+            }
+        );
+
+        try {
+            $this->service->reset();
+            $this->fail('The failure must reach the controller.');
+        } catch (\RuntimeException) {
+            $this->assertFalse($configDeleted);
+        }
+    }
+
+    public function testResetPurgesTheConfigAgainWhenAConsumerWroteStateBack(): void
+    {
+        $this->connection = $this->createMock(AdapterInterface::class);
+        $this->connection->method('quoteInto')->willReturnCallback(
+            static fn (string $text, $value): string => str_replace('?', "'" . $value . "'", $text)
+        );
+        $this->connection->method('isTableExists')->willReturn(false);
+        $this->connection->method('fetchOne')->willReturnOnConsecutiveCalls('2', '0');
+        $configPurges = 0;
+        $this->connection->method('delete')->willReturnCallback(
+            function (string $table) use (&$configPurges): int {
+                $configPurges += $table === 'core_config_data' ? 1 : 0;
+                return 0;
+            }
+        );
+        $this->resourceConnection = $this->createMock(ResourceConnection::class);
+        $this->resourceConnection->method('getConnection')->willReturn($this->connection);
+        $this->resourceConnection->method('getTableName')->willReturnArgument(0);
+
+        $service = new DisconnectService(
+            $this->serviceWorkerWriter,
+            $this->config,
+            $this->cacheTypeList,
+            $this->filesystem,
+            $this->resourceConnection,
+            $this->poisonPillPut,
+            $this->logger,
+            $this->monitoringLogger,
+            $this->amqpQueuePurger,
+            $this->stateWriter
+        );
+
+        $this->assertSame([], $service->reset());
+        $this->assertSame(2, $configPurges);
     }
 }

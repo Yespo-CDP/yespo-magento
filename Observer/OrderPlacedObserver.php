@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -24,10 +25,12 @@ use Magento\Framework\Event\ObserverInterface;
 use Magento\Sales\Model\Order;
 
 /**
- * Sends PurchasedItems when an order is placed.
+ * Sends PurchasedItems once a placed order is committed.
  */
 class OrderPlacedObserver implements ObserverInterface
 {
+    public const PLACED_FLAG = 'yespo_cdp_placed';
+
     private const TOPIC = 'yespo.event.publish';
 
     /**
@@ -80,15 +83,16 @@ class OrderPlacedObserver implements ObserverInterface
      */
     private function trackableOrder(Observer $observer): ?Order
     {
-        if (!$this->config->isEnabled()
-            || !$this->config->isWebTrackingEnabled()
-            || !$this->config->isPurchasedItemsTrackingEnabled()
-        ) {
+        $order = $observer->getEvent()->getData('order');
+        if (!$order instanceof Order || !$order->getData(self::PLACED_FLAG)) {
             return null;
         }
+        $order->unsetData(self::PLACED_FLAG);
 
-        $order = $observer->getEvent()->getData('order');
-        if (!$order instanceof Order
+        $storeId = (int) $order->getStoreId();
+        if (!$this->config->isEnabled($storeId)
+            || !$this->config->isWebTrackingEnabled()
+            || !$this->config->isPurchasedItemsTrackingEnabled()
             || !$this->websiteScopeValidator->isWebsiteAllowed((int) $order->getStore()->getWebsiteId())
         ) {
             return null;
@@ -150,7 +154,7 @@ class OrderPlacedObserver implements ObserverInterface
     {
         if ($this->isGuest($order)
             && isset($identity['user_email'])
-            && $this->config->isCustomerDataTrackingEnabled($storeId)
+            && $this->config->isCustomerDataTrackingEnabled()
         ) {
             $this->publisher->publish(self::TOPIC, [
                 'batch'   => [$this->customerDataBuilder->build($storeId, $identity, $scCookie), $payload],

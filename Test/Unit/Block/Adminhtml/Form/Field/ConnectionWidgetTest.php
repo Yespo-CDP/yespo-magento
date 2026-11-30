@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -12,6 +13,7 @@ use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Contact\DataSyncState;
 use Yespo\Cdp\Model\WebsiteResolver;
 use Magento\Backend\Block\Template\Context;
+use Magento\Framework\AuthorizationInterface;
 use Magento\Framework\App\ObjectManager;
 use Magento\Framework\ObjectManagerInterface;
 use Magento\Store\Api\Data\WebsiteInterface;
@@ -26,6 +28,7 @@ class ConnectionWidgetTest extends TestCase
     private WebsiteResolver&MockObject $websiteResolver;
     private StoreManagerInterface&MockObject $storeManager;
     private DataSyncState&MockObject $dataSyncState;
+    private AuthorizationInterface&MockObject $authorization;
     private ConnectionWidget $block;
 
     protected function setUp(): void
@@ -43,6 +46,8 @@ class ConnectionWidgetTest extends TestCase
         $urlBuilder->method('getUrl')->willReturnCallback(static fn (string $route): string => 'admin/' . $route);
         $context = $this->getMockBuilder(Context::class)->disableOriginalConstructor()->getMock();
         $context->method('getUrlBuilder')->willReturn($urlBuilder);
+        $this->authorization = $this->createMock(AuthorizationInterface::class);
+        $context->method('getAuthorization')->willReturn($this->authorization);
 
         $this->config          = $this->createMock(Config::class);
         $this->websiteResolver = $this->createMock(WebsiteResolver::class);
@@ -145,6 +150,8 @@ class ConnectionWidgetTest extends TestCase
             2 => $this->makeWebsite(2, 'Second'),
         ]);
 
+        $this->websiteResolver->method('getDomain')->willReturn('shop.test');
+
         $this->assertSame(
             [
                 ['value' => '1', 'label' => 'Main'],
@@ -152,6 +159,19 @@ class ConnectionWidgetTest extends TestCase
             ],
             $this->block->getWebsiteOptions()
         );
+    }
+
+    public function testGetWebsiteOptionsSkipsWebsiteWithoutStoreView(): void
+    {
+        $this->storeManager->method('getWebsites')->willReturn([
+            1 => $this->makeWebsite(1, 'Main'),
+            3 => $this->makeWebsite(3, 'Empty'),
+        ]);
+        $this->websiteResolver->method('getDomain')->willReturnCallback(
+            static fn (int $websiteId): string => $websiteId === 1 ? 'shop.test' : ''
+        );
+
+        $this->assertSame([['value' => '1', 'label' => 'Main']], $this->block->getWebsiteOptions());
     }
 
     public function testGetWebsiteOptionsEmptyOnStoreManagerFailure(): void
@@ -350,5 +370,18 @@ class ConnectionWidgetTest extends TestCase
         $this->assertSame('Acme Store', $this->block->getOrganisationName());
         $this->assertTrue($this->block->isIntegrationEnabled());
         $this->assertTrue($this->block->isDomainRegistered());
+    }
+
+    /**
+     * @return void
+     */
+    public function testCanDisconnectFollowsTheDisconnectAclResource(): void
+    {
+        $this->authorization->expects($this->exactly(2))->method('isAllowed')
+            ->with('Yespo_Cdp::config_disconnect')
+            ->willReturnOnConsecutiveCalls(true, false);
+
+        $this->assertTrue($this->block->canDisconnect());
+        $this->assertFalse($this->block->canDisconnect());
     }
 }

@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -41,20 +42,18 @@ class ServiceWorker implements HttpGetActionInterface
         $result->setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
 
         $requestedWebsiteId = (int) $this->request->getParam('website_id');
-        $connectedWebsiteId = $this->config->getConnectedWebsiteId();
+        $connectedWebsiteId = $this->config->getConnectedWebsiteIdRaw();
+        $content            = $connectedWebsiteId !== null && $requestedWebsiteId === $connectedWebsiteId
+            ? $this->config->getWebPushSwContentRaw()
+            : '';
 
-        if ($connectedWebsiteId === null || $requestedWebsiteId !== $connectedWebsiteId) {
+        if ($content === '') {
             $result->setHttpResponseCode(404);
             $result->setContents('');
             return $result;
         }
 
-        $content = $this->config->getWebPushSwContent();
-        $result->setContents(
-            $content !== ''
-                ? $content
-                : '/* Yespo Web Push service worker is not configured - complete the Web Push setup in the Yespo CDP admin */'
-        );
+        $result->setContents($content);
 
         return $result;
     }

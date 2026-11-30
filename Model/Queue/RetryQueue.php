@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -11,6 +12,7 @@ use Yespo\Cdp\Logger\Logger;
 use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
 use Magento\Framework\App\ResourceConnection;
+use Magento\Framework\DB\Sql\Expression;
 use Magento\Framework\Encryption\EncryptorInterface;
 use Magento\Framework\Serialize\SerializerInterface;
 use Magento\Framework\Stdlib\DateTime\DateTime;
@@ -28,6 +30,8 @@ class RetryQueue
     private const REDELIVERY_LEASE_MINUTES = 10;
 
     private const DEFERRED_RETRY_MINUTES = 5;
+
+    private const TOPIC_CONTACT_DELETE = 'yespo.contact.delete';
 
     /**
      * @param ResourceConnection $resourceConnection
@@ -68,11 +72,36 @@ class RetryQueue
     /**
      * @param string $topic
      * @param array<string, mixed> $payload
+     * @param int $minDelaySeconds
      * @return void
      */
-    public function createDeferred(string $topic, array $payload): void
+    public function createDeferred(string $topic, array $payload, int $minDelaySeconds = 0): void
     {
-        $this->insertRow($topic, $payload, 0, self::DEFERRED_RETRY_MINUTES);
+        $this->insertRow($topic, $payload, 0, $this->deferredDelayMinutes($minDelaySeconds));
+    }
+
+    /**
+     * @param int $retryId
+     * @param int $minDelaySeconds
+     * @return void
+     */
+    public function postpone(int $retryId, int $minDelaySeconds): void
+    {
+        $connection = $this->resourceConnection->getConnection();
+        $connection->update(
+            $this->resourceConnection->getTableName(self::TABLE),
+            ['next_attempt_at' => $this->nextAttemptAt($this->deferredDelayMinutes($minDelaySeconds))],
+            ['retry_id = ?' => $retryId]
+        );
+    }
+
+    /**
+     * @param int $minDelaySeconds
+     * @return int
+     */
+    private function deferredDelayMinutes(int $minDelaySeconds): int
+    {
+        return max(self::DEFERRED_RETRY_MINUTES, (int) ceil(max(0, $minDelaySeconds) / 60));
     }
 
     /**
@@ -160,6 +189,7 @@ class RetryQueue
         $select     = $connection->select()
             ->from($this->resourceConnection->getTableName(self::TABLE))
             ->where('next_attempt_at <= ?', $this->dateTime->gmtDate())
+            ->order(new Expression($connection->quoteInto('topic = ?', self::TOPIC_CONTACT_DELETE) . ' ASC'))
             ->order('retry_id ASC')
             ->limit($limit);
 

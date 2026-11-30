@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -12,15 +13,20 @@ use Yespo\Cdp\Model\Queue\Consumer\EventConsumer;
 use Yespo\Cdp\Test\Integration\AbstractYespoIntegrationTestCase;
 use Yespo\Cdp\Test\Integration\Fixture\OrderPlacer;
 use Magento\Checkout\Model\Cart;
+use Magento\Customer\Model\AccountManagement;
 use Magento\Customer\Api\CustomerRepositoryInterface;
 use Magento\Customer\Api\Data\CustomerInterface;
 use Magento\Customer\Api\Data\CustomerInterfaceFactory;
 use Magento\Customer\Model\Session as CustomerSession;
+use Magento\Framework\App\Area;
 use Magento\Framework\App\RequestInterface;
+use Magento\Framework\App\State;
 use Magento\Framework\Event\ManagerInterface;
+use Magento\Integration\Api\CustomerTokenServiceInterface;
 use Magento\LoginAsCustomerApi\Api\AuthenticateCustomerBySecretInterface;
 use Magento\LoginAsCustomerApi\Api\Data\AuthenticationDataInterface;
 use Magento\LoginAsCustomerApi\Api\SaveAuthenticationDataInterface;
+use Magento\Sales\Model\Order;
 
 /**
  * Storefront actions produce the server-side tracking events.
@@ -56,6 +62,7 @@ class TrackingEventsTest extends AbstractYespoIntegrationTestCase
         ] as $path => $value) {
             $this->setConfig($path, $value);
         }
+        $this->setRawConfig('yespo_cdp/integration/enabled', '1');
         $this->connection()->delete($this->table('queue_message'), ['topic_name = ?' => self::TOPIC]);
         $_COOKIE['sc'] = 'browser-sc';
     }
@@ -123,6 +130,18 @@ class TrackingEventsTest extends AbstractYespoIntegrationTestCase
     }
 
     /**
+     * @param Order $order
+     * @return Order
+     */
+    private function commitOrder(Order $order): Order
+    {
+        $this->objectManager->get(ManagerInterface::class)
+            ->dispatch('sales_order_save_commit_after', ['order' => $order, 'data_object' => $order]);
+
+        return $order;
+    }
+
+    /**
      * @return void
      */
     public function testACartChangeSendsStatusCartOncePerChange(): void
@@ -155,6 +174,23 @@ class TrackingEventsTest extends AbstractYespoIntegrationTestCase
     /**
      * @return void
      */
+    public function testQueuedEventsAreDiscardedOnceTheIntegrationIsDisabled(): void
+    {
+        $cart = $this->objectManager->get(Cart::class);
+        $cart->addProduct(239, ['qty' => 1]);
+        $cart->save();
+        $this->commitCart($cart);
+        $this->assertSame(['StatusCart'], $this->queuedEventNames());
+
+        $this->setRawConfig('yespo_cdp/integration/enabled', '0');
+        $this->setRawConfig('yespo_cdp/integration/disabled_reason', 'invalid_key');
+
+        $this->assertSame([], $this->sendQueuedEvents());
+    }
+
+    /**
+     * @return void
+     */
     public function testLoginSendsCustomerDataWithTheCustomersEmail(): void
     {
         $customer = $this->createCustomer();
@@ -170,12 +206,43 @@ class TrackingEventsTest extends AbstractYespoIntegrationTestCase
     }
 
     /**
+     * @magentoAppArea webapi_rest
+     * @return void
+     */
+    public function testTokenLoginByPasswordSendsCustomerData(): void
+    {
+        // method-level @magentoAppArea leaves State without a code
+        $state = $this->objectManager->get(State::class);
+        if ((string) $state->getAreaCode() === '') {
+            $state->setAreaCode(Area::AREA_WEBAPI_REST);
+        }
+        $password = 'Yespo-Token-2026';
+        /** @var CustomerInterface $customer */
+        $customer = $this->objectManager->get(CustomerInterfaceFactory::class)->create();
+        $customer->setWebsiteId(1)->setStoreId(1)->setGroupId(1)->setFirstname('Yespo')->setLastname('Token')
+            ->setEmail('yespo.token.' . uniqid() . '@example.com');
+        $customer = $this->objectManager->get(AccountManagement::class)->createAccount($customer, $password);
+        $this->sendQueuedEvents();
+
+        $this->objectManager->get(CustomerTokenServiceInterface::class)
+            ->createCustomerAccessToken((string) $customer->getEmail(), $password);
+
+        $sent = $this->sendQueuedEvents();
+        $this->assertCount(1, $sent);
+        $this->assertSame('CustomerData', $sent[0]['GeneralInfo']['eventName']);
+        $this->assertSame((string) $customer->getId(), (string) $sent[0]['GeneralInfo']['externalCustomerId']);
+        $this->assertSame($customer->getEmail(), $sent[0]['GeneralInfo']['user_email']);
+    }
+
+    /**
      * @return void
      */
     public function testAGuestOrderIntroducesTheGuestBeforeItsPurchase(): void
     {
         $email = 'yespo.guest.' . uniqid() . '@example.com';
-        $order = $this->objectManager->create(OrderPlacer::class)->asGuest($email)->add(239, ['qty' => 2])->place();
+        $order = $this->commitOrder(
+            $this->objectManager->create(OrderPlacer::class)->asGuest($email)->add(239, ['qty' => 2])->place()
+        );
 
         $sent = array_values(array_filter(
             $this->sendQueuedEvents(),
@@ -197,8 +264,35 @@ class TrackingEventsTest extends AbstractYespoIntegrationTestCase
     public function testACustomerOrderSendsOnlyThePurchase(): void
     {
         $customer = $this->createCustomer();
+        $this->commitOrder($this->objectManager->create(OrderPlacer::class)
+            ->asCustomer((int) $customer->getId(), (string) $customer->getEmail())->add(239)->place());
+
+        $names = array_values(array_filter($this->queuedEventNames(), static fn (string $name): bool => $name !== 'StatusCart'));
+        $this->assertSame(['PurchasedItems'], $names);
+    }
+
+    /**
+     * @return void
+     */
+    public function testAnUncommittedOrderSendsNoPurchase(): void
+    {
+        $customer = $this->createCustomer();
         $this->objectManager->create(OrderPlacer::class)
             ->asCustomer((int) $customer->getId(), (string) $customer->getEmail())->add(239)->place();
+
+        $names = array_values(array_filter($this->queuedEventNames(), static fn (string $name): bool => $name !== 'StatusCart'));
+        $this->assertSame([], $names);
+    }
+
+    /**
+     * @return void
+     */
+    public function testARepeatedCommitOfThePlacedOrderSendsThePurchaseOnce(): void
+    {
+        $customer = $this->createCustomer();
+        $order    = $this->commitOrder($this->objectManager->create(OrderPlacer::class)
+            ->asCustomer((int) $customer->getId(), (string) $customer->getEmail())->add(239)->place());
+        $this->commitOrder($order);
 
         $names = array_values(array_filter($this->queuedEventNames(), static fn (string $name): bool => $name !== 'StatusCart'));
         $this->assertSame(['PurchasedItems'], $names);
@@ -232,8 +326,8 @@ class TrackingEventsTest extends AbstractYespoIntegrationTestCase
         $this->assertSame([], $this->queuedEventNames(), 'no StatusCart');
         $this->assertSame([], $this->objectManager->get(TrackingIdentity::class)->getSectionData(), 'no identity for the storefront script');
 
-        $this->objectManager->create(OrderPlacer::class)
-            ->asCustomer((int) $customer->getId(), (string) $customer->getEmail())->add(239)->place();
+        $this->commitOrder($this->objectManager->create(OrderPlacer::class)
+            ->asCustomer((int) $customer->getId(), (string) $customer->getEmail())->add(239)->place());
         $sent = $this->sendQueuedEvents();
         $this->assertSame(['PurchasedItems'], array_map(static fn (array $event): string => $event['GeneralInfo']['eventName'], $sent));
         $this->assertArrayNotHasKey('cookies', $sent[0]['GeneralInfo'], 'the purchase is the customer\'s, the browser is not');

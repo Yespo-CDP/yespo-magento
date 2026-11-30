@@ -1,3 +1,7 @@
+/**
+ * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
+ */
 define(['jquery', 'mage/cookies'], function ($) {
     'use strict';
 
@@ -80,7 +84,7 @@ define(['jquery', 'mage/cookies'], function ($) {
         for (var placeholder of placeholders) {
             activate(placeholder);
         }
-        // eS() now exists -- lets Yespo_Cdp/js/tracking send the events it queued while it didn't
+        // eS() is ready: tracking.js sends its queued events
         $(document).trigger('yespo:vendor-script-activated');
     }
 

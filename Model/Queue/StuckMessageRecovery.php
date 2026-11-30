@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -146,7 +147,6 @@ class StuckMessageRecovery
         $codes = [];
         foreach ($this->consumerConfig->getConsumers() as $consumer) {
             if ($consumer->getQueue() === $queueName) {
-                // Must equal the lock code MessageController builds (md5); a lookup key, not security.
                 $codes[] = hash('md5', $consumer->getName() . '-' . $messageId);
             }
         }

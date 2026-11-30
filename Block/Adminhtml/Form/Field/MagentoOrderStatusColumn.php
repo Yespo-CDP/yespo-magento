@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -57,6 +58,16 @@ class MagentoOrderStatusColumn extends Select
                 $this->addOption($option['value'], $option['label']);
             }
         }
-        return parent::_toHtml();
+
+        $name = (string) $this->getData('name');
+        $id   = (string) $this->getData('id');
+
+        $this->setData('name', '');
+        $this->setData('id', $id . '_locked');
+        $this->setData('extra_params', 'disabled="disabled"');
+        $select = parent::_toHtml();
+
+        return $select . '<input type="hidden" id="' . $id . '" name="' . $name
+            . '" value="<%- magento_status %>"/>';
     }
 }

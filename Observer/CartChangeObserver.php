@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -72,7 +73,6 @@ class CartChangeObserver implements ObserverInterface
                 return;
             }
 
-            // A new quote has no is_active yet
             $active  = $quote->getIsActive();
             $empty   = $active !== null && !$active;
             $quoteId = (int) $quote->getId();
@@ -145,8 +145,7 @@ class CartChangeObserver implements ObserverInterface
      */
     private function isKnownShopper(array $identity): bool
     {
-        return isset($identity['externalCustomerId']) || isset($identity['user_email'])
-            || isset($identity['user_es_contact_id']);
+        return isset($identity['externalCustomerId']) || isset($identity['user_email']);
     }
 
     /**
@@ -178,8 +177,6 @@ class CartChangeObserver implements ObserverInterface
     }
 
     /**
-     * Hashes base amounts and the cart currency.
-     *
      * @param Quote $quote
      * @param bool $empty
      * @return string

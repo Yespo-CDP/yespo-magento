@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -65,6 +66,17 @@ class SyncCustomersCommand extends Command
             case 'not-connected':
                 $output->writeln('<error>Connect the integration first.</error>');
                 return Cli::RETURN_FAILURE;
+            case 'import-running':
+                $output->writeln(
+                    '<error>Data sync import is running in admin. Wait until it finishes, then run the command again.</error>'
+                );
+                return Cli::RETURN_FAILURE;
+            case 'paused':
+                $output->writeln('<error>Data transfer is paused. See the Yespo CDP settings page.</error>');
+                return Cli::RETURN_FAILURE;
+            case 'sync-disabled':
+                $output->writeln('<error>Enable Data sync in the Yespo CDP settings first.</error>');
+                return Cli::RETURN_FAILURE;
             case 'empty':
                 $output->writeln('<info>No customers to sync.</info>');
                 return Cli::RETURN_SUCCESS;
@@ -85,9 +97,9 @@ class SyncCustomersCommand extends Command
     private function reportStarted(OutputInterface $output, array $result): int
     {
         $output->writeln(sprintf(
-            '<info>Sync started (session %s, %d customers). Check the Contact Sync stats table in admin for progress.</info>',
-            (string) $result['sessionId'],
-            $result['total']
+            '<info>Sent %d customers to Yespo (last import session %s). Yespo processes them in the background.</info>',
+            $result['total'],
+            (string) $result['sessionId']
         ));
         $errorMessage = $result['error'] !== null ? $result['error']->getMessage() : '';
         if (($result['stoppedAtPage'] ?? null) !== null) {

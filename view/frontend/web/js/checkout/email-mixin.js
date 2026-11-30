@@ -1,13 +1,13 @@
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
-define(['Yespo_Cdp/js/checkout/customer-data'], function (customerData) {
+define(['require'], function (require) {
     'use strict';
 
+    var MODULE = 'Yespo_Cdp/js/checkout/customer-data';
+
     /**
-     * quote.guestEmail is a plain property, not an observable, so the checkout email field's own
-     * change handler is the only place to learn that a guest has entered a valid email.
-     *
      * @param {Function} Component
      * @return {Function}
      */
@@ -18,7 +18,9 @@ define(['Yespo_Cdp/js/checkout/customer-data'], function (customerData) {
              */
             emailHasChanged: function () {
                 this._super();
-                customerData.push();
+                if (require.defined(MODULE)) {
+                    require(MODULE).push();
+                }
             }
         });
     };

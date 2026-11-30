@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -10,7 +11,10 @@ namespace Yespo\Cdp\Test\Unit\Observer;
 use Yespo\Cdp\Logger\Logger;
 use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Contact\PendingDeleteTracker;
+use Yespo\Cdp\Model\Contact\PendingResyncTracker;
+use Yespo\Cdp\Model\Order\PendingOrderResyncTracker;
 use Yespo\Cdp\Model\Queue\Publisher;
+use Yespo\Cdp\Model\Queue\RealtimeSyncDispatcher;
 use Yespo\Cdp\Model\WebsiteScopeValidator;
 use Yespo\Cdp\Observer\CustomerDeleteObserver;
 use Magento\Customer\Model\Customer;
@@ -40,10 +44,15 @@ class CustomerDeleteObserverTest extends TestCase
 
         $this->observer = new CustomerDeleteObserver(
             $this->config,
-            $this->publisher,
+            new RealtimeSyncDispatcher(
+                $this->config,
+                $this->publisher,
+                $this->createMock(PendingResyncTracker::class),
+                $this->pendingDeleteTracker,
+                $this->createMock(PendingOrderResyncTracker::class)
+            ),
             $this->logger,
-            $this->websiteScopeValidator,
-            $this->pendingDeleteTracker
+            $this->websiteScopeValidator
         );
     }
 
@@ -82,11 +91,27 @@ class CustomerDeleteObserverTest extends TestCase
         $this->observer->execute($this->makeObserver($this->makeCustomer(5)));
     }
 
+    /**
+     * @return void
+     */
+    public function testExecuteRecordsPendingDeleteWhileIntegrationIsPaused(): void
+    {
+        $this->config->method('isEnabled')->willReturn(false);
+        $this->config->method('isPaused')->willReturn(true);
+        $this->config->method('isDataSyncEnabled')->willReturn(true);
+        $this->config->method('getContactDeleteMode')->willReturn(Config::CONTACT_DELETE_MODE_GDPR);
+        $this->websiteScopeValidator->method('isCustomerWebsiteAllowed')->willReturn(true);
+        $this->publisher->expects($this->never())->method('publish');
+        $this->pendingDeleteTracker->expects($this->once())->method('record')->with(21, true, 1);
+
+        $this->observer->execute($this->makeObserver($this->makeCustomer(21)));
+    }
+
     public function testExecuteDoesNotPublishWhenWebsiteNotAllowed(): void
     {
         $this->config->method('isEnabled')->willReturn(true);
         $this->config->method('getContactDeleteMode')->willReturn(Config::CONTACT_DELETE_MODE_MANUAL);
-        $this->websiteScopeValidator->method('isWebsiteAllowed')->willReturn(false);
+        $this->websiteScopeValidator->method('isCustomerWebsiteAllowed')->willReturn(false);
         $this->publisher->expects($this->never())->method('publish');
 
         $this->observer->execute($this->makeObserver($this->makeCustomer(5)));
@@ -106,7 +131,7 @@ class CustomerDeleteObserverTest extends TestCase
         $this->config->method('isEnabled')->willReturn(true);
         $this->config->method('isDataSyncEnabled')->willReturn(false);
         $this->config->method('getContactDeleteMode')->willReturn(Config::CONTACT_DELETE_MODE_MANUAL);
-        $this->websiteScopeValidator->method('isWebsiteAllowed')->willReturn(true);
+        $this->websiteScopeValidator->method('isCustomerWebsiteAllowed')->willReturn(true);
         $this->publisher->expects($this->never())->method('publish');
 
         $this->observer->execute($this->makeObserver($this->makeCustomer(5)));
@@ -120,7 +145,7 @@ class CustomerDeleteObserverTest extends TestCase
         $this->config->method('isEnabled')->willReturn(true);
         $this->config->method('isDataSyncEnabled')->willReturn(false);
         $this->config->method('getContactDeleteMode')->willReturn(Config::CONTACT_DELETE_MODE_GDPR);
-        $this->websiteScopeValidator->method('isWebsiteAllowed')->willReturn(true);
+        $this->websiteScopeValidator->method('isCustomerWebsiteAllowed')->willReturn(true);
         $this->publisher->expects($this->never())->method('publish');
         $this->pendingDeleteTracker->expects($this->once())->method('record')->with(11, true, 1);
 
@@ -135,7 +160,7 @@ class CustomerDeleteObserverTest extends TestCase
         $this->config->method('isEnabled')->willReturn(true);
         $this->config->method('isDataSyncEnabled')->willReturn(false);
         $this->config->method('getContactDeleteMode')->willReturn(Config::CONTACT_DELETE_MODE_MANUAL);
-        $this->websiteScopeValidator->method('isWebsiteAllowed')->willReturn(true);
+        $this->websiteScopeValidator->method('isCustomerWebsiteAllowed')->willReturn(true);
         $this->publisher->expects($this->never())->method('publish');
         $this->pendingDeleteTracker->expects($this->once())->method('record')->with(12, false, 1);
 
@@ -145,15 +170,18 @@ class CustomerDeleteObserverTest extends TestCase
     /**
      * @return void
      */
-    public function testExecuteDoesNotTrackPendingDeleteWhenDataSyncDisabledButImportAlreadyComplete(): void
+    /**
+     * @return void
+     */
+    public function testExecuteTracksPendingDeleteWhenDataSyncDisabledAfterImportComplete(): void
     {
         $this->config->method('isEnabled')->willReturn(true);
         $this->config->method('isDataSyncEnabled')->willReturn(false);
         $this->config->method('isOrdersImportComplete')->willReturn(true);
         $this->config->method('getContactDeleteMode')->willReturn(Config::CONTACT_DELETE_MODE_GDPR);
-        $this->websiteScopeValidator->method('isWebsiteAllowed')->willReturn(true);
+        $this->websiteScopeValidator->method('isCustomerWebsiteAllowed')->willReturn(true);
         $this->publisher->expects($this->never())->method('publish');
-        $this->pendingDeleteTracker->expects($this->never())->method('record');
+        $this->pendingDeleteTracker->expects($this->once())->method('record')->with(13, true, $this->anything());
 
         $this->observer->execute($this->makeObserver($this->makeCustomer(13)));
     }
@@ -163,7 +191,7 @@ class CustomerDeleteObserverTest extends TestCase
         $this->config->method('isEnabled')->willReturn(true);
         $this->config->method('isDataSyncEnabled')->willReturn(true);
         $this->config->method('getContactDeleteMode')->willReturn(Config::CONTACT_DELETE_MODE_MANUAL);
-        $this->websiteScopeValidator->method('isWebsiteAllowed')->with(1)->willReturn(true);
+        $this->websiteScopeValidator->method('isCustomerWebsiteAllowed')->with(1)->willReturn(true);
 
         $this->publisher->expects($this->once())->method('publish')
             ->with('yespo.contact.delete', ['customer_id' => 5, 'erase' => false, 'storeId' => 1]);
@@ -176,12 +204,29 @@ class CustomerDeleteObserverTest extends TestCase
         $this->config->method('isEnabled')->willReturn(true);
         $this->config->method('isDataSyncEnabled')->willReturn(true);
         $this->config->method('getContactDeleteMode')->willReturn(Config::CONTACT_DELETE_MODE_GDPR);
-        $this->websiteScopeValidator->method('isWebsiteAllowed')->with(1)->willReturn(true);
+        $this->websiteScopeValidator->method('isCustomerWebsiteAllowed')->with(1)->willReturn(true);
 
         $this->publisher->expects($this->once())->method('publish')
             ->with('yespo.contact.delete', ['customer_id' => 5, 'erase' => true, 'storeId' => 1]);
 
         $this->observer->execute($this->makeObserver($this->makeCustomer(5, 1)));
+    }
+
+    /**
+     * @return void
+     */
+    public function testExecuteReadsTheGlobalDeleteMode(): void
+    {
+        $this->config->method('isEnabled')->willReturn(true);
+        $this->config->method('isDataSyncEnabled')->willReturn(true);
+        $this->config->expects($this->once())->method('getContactDeleteMode')->with()
+            ->willReturn(Config::CONTACT_DELETE_MODE_GDPR);
+        $this->websiteScopeValidator->method('isCustomerWebsiteAllowed')->with(2)->willReturn(true);
+
+        $this->publisher->expects($this->once())->method('publish')
+            ->with('yespo.contact.delete', ['customer_id' => 5, 'erase' => true, 'storeId' => 4]);
+
+        $this->observer->execute($this->makeObserver($this->makeCustomer(5, 2, 4)));
     }
 
     public function testExecuteCatchesExceptionAndNeverRethrows(): void

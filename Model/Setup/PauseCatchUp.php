@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -8,8 +9,7 @@ declare(strict_types=1);
 namespace Yespo\Cdp\Model\Setup;
 
 use Yespo\Cdp\Model\Config;
-use Yespo\Cdp\Model\Queue\Consumer\PendingResyncConsumer;
-use Yespo\Cdp\Model\Queue\Publisher;
+use Yespo\Cdp\Model\Queue\PendingReplayTrigger;
 use Magento\Framework\App\ResourceConnection;
 
 /**
@@ -23,36 +23,56 @@ class PauseCatchUp
     /**
      * @param ResourceConnection $resourceConnection
      * @param Config $config
-     * @param Publisher $publisher
+     * @param PendingReplayTrigger $pendingReplayTrigger
      */
     public function __construct(
         private readonly ResourceConnection $resourceConnection,
         private readonly Config $config,
-        private readonly Publisher $publisher
+        private readonly PendingReplayTrigger $pendingReplayTrigger
     ) {
     }
 
     /**
      * @param string $since
      * @return array{customers: int, orders: int}
+     * @throws \Zend_Db_Statement_Exception
      */
     public function queue(string $since): array
     {
-        $websiteId = $this->config->getConnectedWebsiteId();
-        if ($websiteId === null || !$this->config->isDataSyncEnabled()) {
+        $websiteId = $this->config->getConnectedWebsiteIdRaw();
+        if ($websiteId === null || !$this->config->isDataSyncEnabledRaw()) {
             return ['customers' => 0, 'orders' => 0];
         }
 
         $from       = $this->windowStart($since);
         $connection = $this->resourceConnection->getConnection();
+        $pending    = $this->resourceConnection->getTableName('yespo_cdp_pending_resync');
+        $customer   = $this->resourceConnection->getTableName('customer_entity');
+
+        $shared    = $this->config->areCustomersSharedAcrossWebsites();
+        $byWebsite = $shared ? '' : 'website_id = ? AND ';
+        $bind      = $shared ? [$from] : [$websiteId, $from];
 
         $customers = $connection->query(
             sprintf(
-                'INSERT IGNORE INTO `%s` (customer_id) SELECT entity_id FROM `%s` WHERE website_id = ? AND updated_at >= ?',
-                $this->resourceConnection->getTableName('yespo_cdp_pending_resync'),
-                $this->resourceConnection->getTableName('customer_entity')
+                'INSERT IGNORE INTO `%s` (customer_id) SELECT entity_id FROM `%s` WHERE %supdated_at >= ?',
+                $pending,
+                $customer,
+                $byWebsite
             ),
-            [$websiteId, $from]
+            $bind
+        )->rowCount();
+
+        $customers += $connection->query(
+            sprintf(
+                'INSERT IGNORE INTO `%s` (customer_id) SELECT DISTINCT a.parent_id FROM `%s` a'
+                . ' JOIN `%s` c ON c.entity_id = a.parent_id WHERE %sa.updated_at >= ?',
+                $pending,
+                $this->resourceConnection->getTableName('customer_address_entity'),
+                $customer,
+                $shared ? '' : 'c.' . $byWebsite
+            ),
+            $bind
         )->rowCount();
 
         $orders = $connection->query(
@@ -66,9 +86,7 @@ class PauseCatchUp
             [$websiteId, $from]
         )->rowCount();
 
-        if ($customers + $orders > 0) {
-            $this->publisher->publish(PendingResyncConsumer::TOPIC, []);
-        }
+        $this->pendingReplayTrigger->trigger();
 
         return ['customers' => $customers, 'orders' => $orders];
     }

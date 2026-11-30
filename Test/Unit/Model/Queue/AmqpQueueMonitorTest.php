@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -9,12 +10,11 @@ namespace Yespo\Cdp\Test\Unit\Model\Queue;
 
 use Yespo\Cdp\Logger\Logger;
 use Yespo\Cdp\Model\Config;
+use Yespo\Cdp\Model\Config\StateWriter;
 use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
 use Yespo\Cdp\Model\Queue\AmqpQueueMonitor;
 use Magento\Framework\Amqp\Config as AmqpConfig;
-use Magento\Framework\App\Config\ScopeConfigInterface;
-use Magento\Framework\App\Config\Storage\WriterInterface;
 use Magento\Framework\MessageQueue\Publisher\Config\PublisherConfigItemInterface;
 use Magento\Framework\MessageQueue\Publisher\Config\PublisherConnectionInterface;
 use Magento\Framework\MessageQueue\Publisher\ConfigInterface as PublisherConfigInterface;
@@ -33,7 +33,7 @@ class AmqpQueueMonitorTest extends TestCase
     private AMQPChannel&MockObject $channel;
     private PublisherConfigInterface&MockObject $publisherConfig;
     private Config&MockObject $config;
-    private WriterInterface&MockObject $configWriter;
+    private StateWriter&MockObject $stateWriter;
     private MonitoringLogger&MockObject $monitoringLogger;
     private Logger&MockObject $logger;
     private AmqpQueueMonitor $monitor;
@@ -47,7 +47,7 @@ class AmqpQueueMonitorTest extends TestCase
         $this->channel         = $this->createMock(AMQPChannel::class);
         $this->publisherConfig = $this->createMock(PublisherConfigInterface::class);
         $this->config           = $this->createMock(Config::class);
-        $this->configWriter     = $this->createMock(WriterInterface::class);
+        $this->stateWriter     = $this->createMock(StateWriter::class);
         $this->monitoringLogger = $this->createMock(MonitoringLogger::class);
         $this->logger           = $this->createMock(Logger::class);
 
@@ -62,7 +62,7 @@ class AmqpQueueMonitorTest extends TestCase
             $this->amqpConfig,
             $this->publisherConfig,
             $this->config,
-            $this->configWriter,
+            $this->stateWriter,
             $this->monitoringLogger,
             $this->logger
         );
@@ -110,7 +110,7 @@ class AmqpQueueMonitorTest extends TestCase
         $this->config->method('getAmqpBacklogDetectedQueueRaw')->willReturn('');
         $this->config->method('getAmqpNoConsumerSinceQueueRaw')->willReturn('');
 
-        $this->configWriter->expects($this->never())->method('save');
+        $this->stateWriter->expects($this->never())->method('save');
 
         $this->monitor->check();
     }
@@ -140,7 +140,7 @@ class AmqpQueueMonitorTest extends TestCase
         $this->config->method('getAmqpBacklogDetectedQueueRaw')->willReturn('');
         $this->config->method('getAmqpNoConsumerSinceQueueRaw')->willReturn('');
 
-        $this->configWriter->expects($this->never())->method('save');
+        $this->stateWriter->expects($this->never())->method('save');
 
         $this->monitor->check();
     }
@@ -148,29 +148,28 @@ class AmqpQueueMonitorTest extends TestCase
     /**
      * @return void
      */
-    public function testCheckContinuesCheckingOtherQueuesAfterOneFailsToDeclare(): void
+    public function testCheckStopsAfterAChannelFailureAndKeepsTheDetectedProblems(): void
     {
         $this->mockConnections(['yespo.contact.sync', 'yespo.order.sync']);
+        $asked = [];
         $this->channel->method('queue_declare')->willReturnCallback(
-            function (string $name): array {
-                if ($name === 'yespo.contact.sync') {
-                    throw new \RuntimeException('not found');
-                }
-                return [$name, 600, 1];
+            function (string $name) use (&$asked): array {
+                $asked[] = $name;
+                throw new \RuntimeException('channel closed');
             }
         );
         $this->expectStateReset();
-        $this->config->method('getAmqpNoConsumerDetectedQueueRaw')->willReturn('');
+        $this->logger->expects($this->once())->method('warning');
+        $this->config->method('getAmqpNoConsumerDetectedQueueRaw')->willReturn('yespo.order.sync');
         $this->config->method('getAmqpNoConsumerSinceQueueRaw')->willReturn('');
-        $this->config->method('getAmqpBacklogDetectedQueueRaw')->willReturn('');
+        $this->config->method('getAmqpBacklogDetectedQueueRaw')->willReturn('yespo.order.sync');
 
-        $this->monitoringLogger->expects($this->once())->method('logError')->with(
-            EventCode::AMQP_BACKLOG_DETECTED,
-            $this->stringContains('yespo.order.sync'),
-            $this->anything()
-        );
+        $this->stateWriter->expects($this->never())->method('save');
+        $this->monitoringLogger->expects($this->never())->method('logInfo');
 
         $this->monitor->check();
+
+        $this->assertSame(['yespo.contact.sync'], $asked);
     }
 
     /**
@@ -185,7 +184,7 @@ class AmqpQueueMonitorTest extends TestCase
         $this->config->method('getAmqpBacklogDetectedQueueRaw')->willReturn('');
 
         $savedPaths = [];
-        $this->configWriter->method('save')->willReturnCallback(
+        $this->stateWriter->method('save')->willReturnCallback(
             function (string $path, string $value) use (&$savedPaths): void {
                 $savedPaths[$path] = $value;
             }
@@ -210,7 +209,7 @@ class AmqpQueueMonitorTest extends TestCase
         $this->config->method('getAmqpNoConsumerSinceQueueRaw')->willReturn('');
         $this->config->method('getAmqpBacklogDetectedQueueRaw')->willReturn('');
 
-        $this->configWriter->expects($this->never())->method('save');
+        $this->stateWriter->expects($this->never())->method('save');
         $this->monitoringLogger->expects($this->never())->method('logError');
 
         $this->monitor->check();
@@ -229,7 +228,7 @@ class AmqpQueueMonitorTest extends TestCase
         $this->config->method('getAmqpBacklogDetectedQueueRaw')->willReturn('');
 
         $savedPaths = [];
-        $this->configWriter->method('save')->willReturnCallback(
+        $this->stateWriter->method('save')->willReturnCallback(
             function (string $path, string $value) use (&$savedPaths): void {
                 $savedPaths[$path] = $value;
             }
@@ -253,7 +252,7 @@ class AmqpQueueMonitorTest extends TestCase
         $this->config->method('getAmqpNoConsumerSinceRaw')->willReturn(time() - 60);
         $this->config->method('getAmqpBacklogDetectedQueueRaw')->willReturn('');
 
-        $this->configWriter->expects($this->never())->method('save');
+        $this->stateWriter->expects($this->never())->method('save');
         $this->monitoringLogger->expects($this->never())->method('logError');
 
         $this->monitor->check();
@@ -272,7 +271,7 @@ class AmqpQueueMonitorTest extends TestCase
         $this->config->method('getAmqpBacklogDetectedQueueRaw')->willReturn('');
 
         $savedPaths = [];
-        $this->configWriter->method('save')->willReturnCallback(
+        $this->stateWriter->method('save')->willReturnCallback(
             function (string $path, string $value) use (&$savedPaths): void {
                 $savedPaths[$path] = $value;
             }
@@ -300,7 +299,7 @@ class AmqpQueueMonitorTest extends TestCase
         $this->config->method('getAmqpBacklogDetectedQueueRaw')->willReturn('');
         $this->config->method('getAmqpNoConsumerSinceQueueRaw')->willReturn('');
 
-        $this->configWriter->expects($this->never())->method('save');
+        $this->stateWriter->expects($this->never())->method('save');
         $this->monitoringLogger->expects($this->never())->method('logError');
 
         $this->monitor->check();
@@ -318,7 +317,7 @@ class AmqpQueueMonitorTest extends TestCase
         $this->config->method('getAmqpBacklogDetectedQueueRaw')->willReturn('');
 
         $savedPaths = [];
-        $this->configWriter->method('save')->willReturnCallback(
+        $this->stateWriter->method('save')->willReturnCallback(
             function (string $path, string $value) use (&$savedPaths): void {
                 $savedPaths[$path] = $value;
             }
@@ -344,11 +343,9 @@ class AmqpQueueMonitorTest extends TestCase
         $this->config->method('getAmqpNoConsumerSinceQueueRaw')->willReturn('');
         $this->config->method('getAmqpBacklogDetectedQueueRaw')->willReturn('');
 
-        $this->configWriter->expects($this->once())->method('save')->with(
+        $this->stateWriter->expects($this->once())->method('save')->with(
             self::XML_PATH_BACKLOG_DETECTED,
-            'yespo.order.sync',
-            ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
-            0
+            'yespo.order.sync'
         );
         $this->monitoringLogger->expects($this->once())->method('logError')->with(
             EventCode::AMQP_BACKLOG_DETECTED,
@@ -370,11 +367,9 @@ class AmqpQueueMonitorTest extends TestCase
         $this->config->method('getAmqpNoConsumerSinceQueueRaw')->willReturn('');
         $this->config->method('getAmqpBacklogDetectedQueueRaw')->willReturn('yespo.order.sync');
 
-        $this->configWriter->expects($this->once())->method('save')->with(
+        $this->stateWriter->expects($this->once())->method('save')->with(
             self::XML_PATH_BACKLOG_DETECTED,
-            '',
-            ScopeConfigInterface::SCOPE_TYPE_DEFAULT,
-            0
+            ''
         );
         $this->monitoringLogger->expects($this->once())->method('logInfo')->with(
             EventCode::AMQP_BACKLOG_RESOLVED,

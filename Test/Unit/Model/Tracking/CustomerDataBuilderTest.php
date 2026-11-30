@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -33,12 +34,13 @@ class CustomerDataBuilderTest extends TestCase
     {
         $this->config->method('getSiteId')->with(1)->willReturn('4E75283');
 
-        $payload = $this->builder->build(1, ['externalCustomerId' => '5', 'user_email' => 'a@b.com'], 'sc-cookie');
+        $data = ['externalCustomerId' => '5', 'user_email' => 'a@example.com'];
+        $payload = $this->builder->build(1, $data, 'sc-cookie');
 
         $this->assertSame('CustomerData', $payload['GeneralInfo']['eventName']);
         $this->assertSame('4E75283', $payload['GeneralInfo']['siteId']);
         $this->assertSame('5', $payload['GeneralInfo']['externalCustomerId']);
-        $this->assertSame('a@b.com', $payload['GeneralInfo']['user_email']);
+        $this->assertSame('a@example.com', $payload['GeneralInfo']['user_email']);
         $this->assertSame(['sc' => 'sc-cookie'], $payload['GeneralInfo']['cookies']);
     }
 

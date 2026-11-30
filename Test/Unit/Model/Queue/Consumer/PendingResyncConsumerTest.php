@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -99,7 +100,7 @@ class PendingResyncConsumerTest extends TestCase
         ]);
         $this->pendingOrderResyncTracker->method('getBatch')->with(500)->willReturn([88]);
 
-        $this->pendingResyncTracker->expects($this->once())->method('delete')->with([55, 56]);
+        $this->pendingResyncTracker->expects($this->once())->method('deleteReplayed')->with([55 => false, 56 => true]);
         $this->pendingDeleteTracker->expects($this->once())->method('delete')->with([77]);
         $this->pendingOrderResyncTracker->expects($this->once())->method('delete')->with([88]);
 
@@ -152,7 +153,7 @@ class PendingResyncConsumerTest extends TestCase
         $this->config->method('isDataSyncEnabledRaw')->willReturn(false);
 
         $this->pendingResyncTracker->expects($this->never())->method('getBatch');
-        $this->pendingResyncTracker->expects($this->never())->method('delete');
+        $this->pendingResyncTracker->expects($this->never())->method('deleteReplayed');
 
         $this->consumer->process('[]');
 
@@ -177,7 +178,7 @@ class PendingResyncConsumerTest extends TestCase
         $this->enable();
         $this->pendingResyncTracker->method('getBatch')->willReturn([55 => false]);
 
-        $this->pendingResyncTracker->expects($this->never())->method('delete');
+        $this->pendingResyncTracker->expects($this->never())->method('deleteReplayed');
         $this->logger->expects($this->once())->method('error')->with($this->stringContains('Broker unavailable'));
         $this->retryQueue->expects($this->once())->method('createFirstFailure')->with('yespo.pending.resync', []);
 

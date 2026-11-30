@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -15,8 +16,10 @@ use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Contact\CustomerMapper;
 use Yespo\Cdp\Model\Contact\DataSyncState;
 use Yespo\Cdp\Model\Contact\DeleteEraseRateLimiter;
+use Yespo\Cdp\Model\Contact\FailedContactsExtractor;
 use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
+use Yespo\Cdp\Model\Queue\InactiveMessageHolder;
 use Yespo\Cdp\Model\Queue\RetryQueue;
 use Magento\Customer\Model\CustomerFactory;
 use Magento\Customer\Model\ResourceModel\Customer as CustomerResource;
@@ -29,6 +32,7 @@ class ContactConsumer
 {
     private const TOPIC_DELETE = 'yespo.contact.delete';
     private const HTTP_DUPLICATED_REQUEST = 409;
+    private const DUPLICATED_REQUEST_RETRY_SECONDS = 60;
 
     /**
      * @param SerializerInterface $serializer
@@ -42,6 +46,8 @@ class ContactConsumer
      * @param DeleteEraseRateLimiter $deleteEraseRateLimiter
      * @param MonitoringLogger $monitoringLogger
      * @param DataSyncState $dataSyncState
+     * @param InactiveMessageHolder $messageHolder
+     * @param FailedContactsExtractor $failedContactsExtractor
      */
     public function __construct(
         private readonly SerializerInterface $serializer,
@@ -54,7 +60,9 @@ class ContactConsumer
         private readonly Logger $logger,
         private readonly DeleteEraseRateLimiter $deleteEraseRateLimiter,
         private readonly MonitoringLogger $monitoringLogger,
-        private readonly DataSyncState $dataSyncState
+        private readonly DataSyncState $dataSyncState,
+        private readonly InactiveMessageHolder $messageHolder,
+        private readonly FailedContactsExtractor $failedContactsExtractor
     ) {
     }
 
@@ -72,11 +80,9 @@ class ContactConsumer
             return;
         }
 
-        if (!$this->config->isEnabledRaw()) {
-            return;
-        }
-
-        if (!$this->config->isDataSyncEnabledRaw()) {
+        if (!$this->messageHolder->isActive()) {
+            $this->messageHolder->holdCustomer($customerId, !empty($payload['reset_absent']));
+            $this->dropRetry($retryId);
             return;
         }
 
@@ -102,13 +108,7 @@ class ContactConsumer
             $this->logger->info(sprintf('Yespo CDP: synced contact for customer #%d.', $customerId));
         } catch (\Throwable $e) {
             if ($e instanceof ApiException && $e->getCode() === self::HTTP_DUPLICATED_REQUEST) {
-                if ($retryId !== null) {
-                    $this->retryQueue->delete($retryId);
-                }
-                $this->logger->info(sprintf(
-                    'Yespo CDP: contact for customer #%d was already sent within the last minute (HTTP 409), nothing to do.',
-                    $customerId
-                ));
+                $this->retryDuplicatedRequest($payload, $retryId, $customerId);
                 return;
             }
             $this->handleFailure('yespo.contact.sync', $payload, $retryId, $e, EventCode::SEND_CONTACT_FAILED, $customerId);
@@ -134,14 +134,49 @@ class ContactConsumer
             $payload['customFieldsIDs'] = $customFieldIds;
         }
 
-        $response = $this->apiClient->contactsBulkUpdate($payload);
-        if (!empty($response['failedContacts'])) {
+        $response       = $this->apiClient->contactsBulkUpdate($payload);
+        $failedContacts = $this->failedContactsExtractor->extract($response);
+        if ($failedContacts !== []) {
             $this->logger->warning(sprintf(
                 'Yespo CDP: contact for customer #%d was rejected: %s',
                 $customerId,
-                substr((string) $this->serializer->serialize($response['failedContacts']), 0, 1000)
+                $this->config->isDebugEnabled()
+                    ? substr((string) $this->serializer->serialize($failedContacts), 0, 1000)
+                    : $this->failedContactsExtractor->describeErrors($failedContacts)
             ));
         }
+    }
+
+    /**
+     * A 409 may hide a newer change, so it is sent once more.
+     *
+     * @param array<string, mixed> $payload
+     * @param int|null $retryId
+     * @param int $customerId
+     * @return void
+     */
+    private function retryDuplicatedRequest(array $payload, ?int $retryId, int $customerId): void
+    {
+        if ($retryId !== null) {
+            $this->retryQueue->delete($retryId);
+            $this->logger->info(sprintf(
+                'Yespo CDP: contact for customer #%d was already sent within the last minute (HTTP 409), nothing to do.',
+                $customerId
+            ));
+            return;
+        }
+
+        unset($payload['_retry_id']);
+        $this->retryQueue->createFirstFailure(
+            'yespo.contact.sync',
+            $payload,
+            RetryQueue::PROFILE_REALTIME,
+            self::DUPLICATED_REQUEST_RETRY_SECONDS
+        );
+        $this->logger->info(sprintf(
+            'Yespo CDP: contact for customer #%d was sent within the last minute (HTTP 409), sending again in a minute.',
+            $customerId
+        ));
     }
 
     /**
@@ -159,11 +194,9 @@ class ContactConsumer
             return;
         }
 
-        if (!$this->config->isEnabledRaw()) {
-            return;
-        }
-
-        if (!$this->config->isDataSyncEnabledRaw()) {
+        if (!$this->messageHolder->isActive()) {
+            $this->messageHolder->holdDelete($customerId, $erase, (int) ($payload['storeId'] ?? 0));
+            $this->dropRetry($retryId);
             return;
         }
 
@@ -189,6 +222,9 @@ class ContactConsumer
                 ));
                 return;
             }
+            if ($erase && $e instanceof ApiException && ($e->getCode() === 0 || $e->getCode() >= 500)) {
+                $this->deleteEraseRateLimiter->releaseSlot();
+            }
             $this->handleFailure(self::TOPIC_DELETE, $payload, $retryId, $e, EventCode::DELETE_CONTACT_FAILED, $customerId);
         }
     }
@@ -199,7 +235,18 @@ class ContactConsumer
      */
     private function isContactNotFound(ApiException $e): bool
     {
-        return $e->getCode() === 400 && str_contains($e->getMessage(), 'was not found');
+        return $e->getCode() === 400 && str_contains($this->apiClient->getLastResponseBody(), 'was not found');
+    }
+
+    /**
+     * @param int|null $retryId
+     * @return void
+     */
+    private function dropRetry(?int $retryId): void
+    {
+        if ($retryId !== null) {
+            $this->retryQueue->delete($retryId);
+        }
     }
 
     /**
@@ -215,12 +262,14 @@ class ContactConsumer
             $customerId
         ));
 
+        $delaySeconds = $this->deleteEraseRateLimiter->secondsUntilNextSlot();
         if ($retryId !== null) {
+            $this->retryQueue->postpone($retryId, $delaySeconds);
             return;
         }
 
         unset($payload['_retry_id']);
-        $this->retryQueue->createDeferred(self::TOPIC_DELETE, $payload);
+        $this->retryQueue->createDeferred(self::TOPIC_DELETE, $payload, $delaySeconds);
     }
 
     /**
@@ -252,6 +301,7 @@ class ContactConsumer
                 $this->retryQueue->delete($retryId);
             }
             $this->markInvalidKey($eventCode, $customerId);
+            $this->park($topic, $payload, $customerId);
             return;
         }
 
@@ -268,14 +318,17 @@ class ContactConsumer
         }
 
         if ($retryId !== null) {
-            $this->retryQueue->recordAttemptFailure(
+            $exhausted = $this->retryQueue->recordAttemptFailure(
                 $retryId,
                 $eventCode,
-                ThrowableFormatter::describe($e),
+                ThrowableFormatter::describeForRemote($e),
                 ['customerId' => $customerId],
                 RetryQueue::PROFILE_REALTIME,
                 $e instanceof ApiException ? $e->getRetryAfter() : 0
             );
+            if ($exhausted) {
+                $this->park($topic, $payload, $customerId);
+            }
             return;
         }
 
@@ -289,23 +342,38 @@ class ContactConsumer
     }
 
     /**
+     * @param string $topic
+     * @param array<string, mixed> $payload
+     * @param int $customerId
+     * @return void
+     */
+    private function park(string $topic, array $payload, int $customerId): void
+    {
+        if ($topic === self::TOPIC_DELETE) {
+            $this->messageHolder->holdDelete(
+                $customerId,
+                (bool) ($payload['erase'] ?? true),
+                (int) ($payload['storeId'] ?? 0)
+            );
+            return;
+        }
+        $this->messageHolder->parkCustomer($customerId, !empty($payload['reset_absent']));
+    }
+
+    /**
      * @param string $eventCode
      * @param int $customerId
      * @return void
      */
     private function markInvalidKey(string $eventCode, int $customerId): void
     {
-        if ($this->config->getContactsErrorTypeRaw() === Config::CONTACTS_ERROR_TYPE_INVALID_KEY) {
+        if ($this->config->getContactsErrorTypeRaw() === Config::CONTACTS_ERROR_TYPE_INVALID_KEY
+            || $this->config->getOrdersErrorTypeRaw() === Config::CONTACTS_ERROR_TYPE_INVALID_KEY
+        ) {
             return;
         }
 
-        if (!$this->config->isContactsImportCompleteRaw() || !$this->config->isOrdersImportCompleteRaw()) {
-            $this->dataSyncState->save([
-                'contacts_row_state'  => Config::DATA_SYNC_STATE_ERROR,
-                'data_sync_state'     => Config::DATA_SYNC_STATE_ERROR,
-                'contacts_error_type' => Config::CONTACTS_ERROR_TYPE_INVALID_KEY,
-            ]);
-        }
+        $this->dataSyncState->markActiveRowInvalidKey();
         $this->monitoringLogger->logError(
             $eventCode,
             'Invalid API key detected during ongoing contact sync.',

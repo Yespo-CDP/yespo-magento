@@ -1,4 +1,10 @@
 <?xml version="1.0"?>
+<!--
+/**
+ * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
+ */
+-->
 <config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
         xsi:noNamespaceSchemaLocation="urn:magento:framework:ObjectManager/etc/config.xsd">
     <preference for="Yespo\Cdp\Api\ApiClientInterface"
@@ -48,6 +54,18 @@
         <arguments>
             <argument name="customerSession" xsi:type="object">Magento\Customer\Model\Session\Proxy</argument>
         </arguments>
+    </type>
+    <type name="Magento\Sales\Api\OrderAddressRepositoryInterface">
+        <plugin name="yespo_cdp_sync_edited_order_address" type="Yespo\Cdp\Plugin\Sales\SyncEditedOrderAddress"/>
+    </type>
+    <type name="Magento\CustomerImportExport\Model\Import\Customer">
+        <plugin name="yespo_cdp_sync_imported_customers" type="Yespo\Cdp\Plugin\ImportExport\SyncImportedCustomers"/>
+    </type>
+    <type name="Magento\CustomerImportExport\Model\Import\Address">
+        <plugin name="yespo_cdp_sync_imported_customers" type="Yespo\Cdp\Plugin\ImportExport\SyncImportedCustomers"/>
+    </type>
+    <type name="Magento\CustomerImportExport\Model\Import\CustomerComposite">
+        <plugin name="yespo_cdp_sync_imported_customers" type="Yespo\Cdp\Plugin\ImportExport\SyncImportedCustomers"/>
     </type>
     <type name="Magento\Wishlist\Model\Wishlist">
         <plugin name="yespo_cdp_wishlist_add_item" type="Yespo\Cdp\Plugin\Wishlist\TrackAddedItem"/>

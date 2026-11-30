@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -130,5 +131,36 @@ class PendingResyncTrackerTest extends TestCase
         $this->connection->expects($this->once())->method('delete')->with('yespo_cdp_pending_resync');
 
         $this->tracker->clear();
+    }
+
+    /**
+     * @return void
+     */
+    public function testDeleteReplayedKeepsARowThatGotResetAbsentAfterItWasRead(): void
+    {
+        $deletes = [];
+        $this->connection->method('delete')->willReturnCallback(
+            static function (string $table, array $where) use (&$deletes): int {
+                $deletes[] = [$table, $where];
+                return 1;
+            }
+        );
+
+        $this->tracker->deleteReplayed([55 => false, 56 => true, 57 => false]);
+
+        $this->assertSame([
+            ['yespo_cdp_pending_resync', ['customer_id IN (?)' => [56]]],
+            ['yespo_cdp_pending_resync', ['customer_id IN (?)' => [55, 57], 'reset_absent = ?' => 0]],
+        ], $deletes);
+    }
+
+    /**
+     * @return void
+     */
+    public function testDeleteReplayedDoesNothingForAnEmptyBatch(): void
+    {
+        $this->connection->expects($this->never())->method('delete');
+
+        $this->tracker->deleteReplayed([]);
     }
 }

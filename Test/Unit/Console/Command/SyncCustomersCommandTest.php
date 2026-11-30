@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -41,6 +42,42 @@ class SyncCustomersCommandTest extends TestCase
         $this->assertStringContainsString('Connect the integration first.', $this->tester->getDisplay());
     }
 
+    /**
+     * @return void
+     */
+    public function testExecuteRefusesWhileDataSyncIsDisabled(): void
+    {
+        $this->bulkSyncService->method('run')
+            ->willReturn(['status' => 'sync-disabled', 'sessionId' => null, 'total' => 0, 'error' => null]);
+
+        $this->assertSame(Cli::RETURN_FAILURE, $this->tester->execute([]));
+        $this->assertStringContainsString('Enable Data sync', $this->tester->getDisplay());
+    }
+
+    /**
+     * @return void
+     */
+    public function testExecuteRefusesWhileTheAdminImportIsRunning(): void
+    {
+        $this->bulkSyncService->method('run')
+            ->willReturn(['status' => 'import-running', 'sessionId' => null, 'total' => 0, 'error' => null]);
+
+        $this->assertSame(Cli::RETURN_FAILURE, $this->tester->execute([]));
+        $this->assertStringContainsString('Data sync import is running in admin', $this->tester->getDisplay());
+    }
+
+    /**
+     * @return void
+     */
+    public function testExecuteRefusesWhileTheIntegrationIsPaused(): void
+    {
+        $this->bulkSyncService->method('run')
+            ->willReturn(['status' => 'paused', 'sessionId' => null, 'total' => 0, 'error' => null]);
+
+        $this->assertSame(Cli::RETURN_FAILURE, $this->tester->execute([]));
+        $this->assertStringContainsString('Data transfer is paused', $this->tester->getDisplay());
+    }
+
     public function testExecuteReturnsSuccessWhenEmpty(): void
     {
         $this->bulkSyncService->method('run')
@@ -60,8 +97,8 @@ class SyncCustomersCommandTest extends TestCase
         $exitCode = $this->tester->execute([]);
 
         $this->assertSame(Cli::RETURN_SUCCESS, $exitCode);
-        $this->assertStringContainsString('sess-1', $this->tester->getDisplay());
-        $this->assertStringContainsString('42', $this->tester->getDisplay());
+        $this->assertStringContainsString('Sent 42 customers to Yespo (last import session sess-1)', $this->tester->getDisplay());
+        $this->assertStringNotContainsString('stats table', $this->tester->getDisplay());
     }
 
     public function testExecuteFailsAndNamesThePageWhenTheRunStoppedPartway(): void

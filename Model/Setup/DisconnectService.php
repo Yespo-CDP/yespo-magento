@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -8,7 +9,9 @@ declare(strict_types=1);
 namespace Yespo\Cdp\Model\Setup;
 
 use Yespo\Cdp\Logger\Logger;
+use Yespo\Cdp\Logger\ThrowableFormatter;
 use Yespo\Cdp\Model\Config;
+use Yespo\Cdp\Model\Config\StateWriter;
 use Yespo\Cdp\Model\Logging\EventCode;
 use Yespo\Cdp\Model\Logging\MonitoringLogger;
 use Yespo\Cdp\Model\Queue\Topics;
@@ -40,7 +43,7 @@ class DisconnectService
     /**
      * @var string[]
      */
-    private const DATA_TABLES = [
+    public const DATA_TABLES = [
         'yespo_cdp_contact_retry',
         'yespo_cdp_contact_bulk_session',
         'yespo_cdp_pending_resync',
@@ -60,6 +63,7 @@ class DisconnectService
      * @param Logger $logger
      * @param MonitoringLogger $monitoringLogger
      * @param AmqpQueuePurger $amqpQueuePurger
+     * @param StateWriter $stateWriter
      */
     public function __construct(
         private readonly ServiceWorkerWriter $serviceWorkerWriter,
@@ -70,29 +74,51 @@ class DisconnectService
         private readonly PoisonPillPutInterface $poisonPillPut,
         private readonly Logger $logger,
         private readonly MonitoringLogger $monitoringLogger,
-        private readonly AmqpQueuePurger $amqpQueuePurger
+        private readonly AmqpQueuePurger $amqpQueuePurger,
+        private readonly StateWriter $stateWriter
     ) {
     }
 
     /**
+     * @param bool $keepConnectionOnFailure
      * @return string[]
      */
-    public function reset(): array
+    public function reset(bool $keepConnectionOnFailure = true): array
     {
-        $websiteId = $this->config->getConnectedWebsiteId();
+        $websiteId = $this->config->getConnectedWebsiteIdRaw();
 
-        $this->purgeConfig();
+        $this->stopIntegration();
         $this->purgeCronSchedule();
         $this->purgeDataTables();
         $this->purgeQueueMessages();
         $this->amqpQueuePurger->purge(Topics::ALL);
-        $this->deleteServiceWorker($websiteId);
-        $this->deleteLog();
-        $this->cacheTypeList->cleanType('config');
+        $serviceWorkerLeft = $this->deleteServiceWorker($websiteId);
         $this->cacheTypeList->cleanType('full_page');
         $this->recycleConsumers();
+        if ($serviceWorkerLeft !== null && $keepConnectionOnFailure) {
+            $this->cacheTypeList->cleanType('config');
+            return [$serviceWorkerLeft];
+        }
+        $this->purgeConfig();
+        $this->deleteLog();
+        $this->cacheTypeList->cleanType('config');
 
-        return $this->verifyClean($websiteId);
+        return $this->verifyClean();
+    }
+
+    /**
+     * @return void
+     */
+    private function stopIntegration(): void
+    {
+        $this->stateWriter->save('yespo_cdp/integration/disconnect_failed', '1');
+        $this->stateWriter->save('yespo_cdp/integration/enabled', '0');
+        $this->stateWriter->delete('yespo_cdp/integration/disabled_reason');
+        $this->stateWriter->save('yespo_cdp_contacts/sync/data_sync_enabled', '0');
+        $this->stateWriter->delete('yespo_cdp/integration/site_script');
+        $this->stateWriter->delete('yespo_cdp/integration/webpush_page_script');
+        $this->stateWriter->delete('yespo_cdp/integration/webpush_sw_content');
+        $this->stateWriter->cleanConfigCache();
     }
 
     /**
@@ -108,33 +134,30 @@ class DisconnectService
     }
 
     /**
-     * @param int|null $websiteId
      * @return list<string>
      */
-    private function verifyClean(?int $websiteId): array
+    private function verifyClean(): array
     {
-        $remaining = [];
+        $configLeft = $this->countConfigRows();
+        if ($configLeft > 0) {
+            $this->purgeConfig();
+            $configLeft = $this->countConfigRows();
+        }
 
+        return $configLeft > 0 ? [sprintf('%d core_config_data row(s)', $configLeft)] : [];
+    }
+
+    /**
+     * @return int
+     */
+    private function countConfigRows(): int
+    {
         $connection = $this->resourceConnection->getConnection();
         $table      = $this->resourceConnection->getTableName('core_config_data');
-        $configLeft = (int) $connection->fetchOne(
+
+        return (int) $connection->fetchOne(
             sprintf('SELECT COUNT(*) FROM `%s` WHERE %s', $table, $this->configPathCondition())
         );
-        if ($configLeft > 0) {
-            $remaining[] = sprintf('%d core_config_data row(s)', $configLeft);
-        }
-
-        if ($websiteId !== null) {
-            try {
-                if ($this->serviceWorkerWriter->exists($websiteId)) {
-                    $remaining[] = $this->serviceWorkerWriter->fileName($websiteId);
-                }
-            } catch (FileSystemException $e) {
-                $remaining[] = $this->serviceWorkerWriter->fileName($websiteId) . ' (unverifiable: ' . $e->getMessage() . ')';
-            }
-        }
-
-        return $remaining;
     }
 
     /**
@@ -214,29 +237,34 @@ class DisconnectService
 
     /**
      * @param int|null $websiteId
-     * @return void
+     * @return string|null
      */
-    private function deleteServiceWorker(?int $websiteId): void
+    private function deleteServiceWorker(?int $websiteId): ?string
     {
         if ($websiteId === null) {
-            return;
+            return null;
         }
 
         $fileName = $this->serviceWorkerWriter->fileName($websiteId);
 
         try {
             $this->serviceWorkerWriter->delete($websiteId);
+            if ($this->serviceWorkerWriter->exists($websiteId)) {
+                throw new FileSystemException(__('The file is still present after the delete.'));
+            }
             $this->monitoringLogger->logInfo(
                 EventCode::DELETE_SERVICE_WORKER_SUCCESS,
                 $this->monitoringLogger->buildData()
             );
+            return null;
         } catch (FileSystemException $e) {
             $this->logger->error('Yespo Cdp: disconnect - failed to remove ' . $fileName . ': ' . $e->getMessage());
             $this->monitoringLogger->logError(
                 EventCode::DELETE_SERVICE_WORKER_FAILED,
-                $e->getMessage(),
+                ThrowableFormatter::describeForRemote($e),
                 $this->monitoringLogger->buildData()
             );
+            return 'service worker file pub/' . $fileName;
         }
     }
 

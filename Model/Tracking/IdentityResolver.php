@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -9,28 +10,26 @@ namespace Yespo\Cdp\Model\Tracking;
 
 use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Contact\CustomerPhoneResolver;
+use Yespo\Cdp\Model\Contact\CustomerStoreResolver;
 use Yespo\Cdp\Model\PhoneNormalizer;
 use Magento\Customer\Model\Customer;
-use Magento\Framework\Stdlib\CookieManagerInterface;
 
 /**
  * Builds the customer identity for the tracking events.
  */
 class IdentityResolver
 {
-    private const ES_CONTACT_ID_COOKIE = 'yespo_es_contact_id';
-
     /**
      * @param Config $config
      * @param PhoneNormalizer $phoneNormalizer
      * @param CustomerPhoneResolver $customerPhoneResolver
-     * @param CookieManagerInterface $cookieManager
+     * @param CustomerStoreResolver $customerStoreResolver
      */
     public function __construct(
         private readonly Config $config,
         private readonly PhoneNormalizer $phoneNormalizer,
         private readonly CustomerPhoneResolver $customerPhoneResolver,
-        private readonly CookieManagerInterface $cookieManager
+        private readonly CustomerStoreResolver $customerStoreResolver
     ) {
     }
 
@@ -40,7 +39,7 @@ class IdentityResolver
      */
     public function resolveForCustomer(Customer $customer): array
     {
-        $storeId    = (int) $customer->getStoreId();
+        $storeId    = $this->customerStoreResolver->resolve($customer);
         $customerId = (int) $customer->getId();
 
         return $this->resolve(
@@ -71,6 +70,7 @@ class IdentityResolver
         int $storeId = 0
     ): array {
         $identity = [];
+        $email    = mb_strtolower(trim($email));
 
         if ($customerId !== null) {
             $identity['externalCustomerId'] = (string) $customerId;
@@ -85,15 +85,10 @@ class IdentityResolver
         }
 
         if ($rawPhone !== '' && $this->config->isSyncPhoneEnabled($storeId)) {
-            $phone = $this->phoneNormalizer->normalize($rawPhone, $this->config->getDefaultCallingCode($storeId));
+            $phone = $this->phoneNormalizer->normalize($rawPhone);
             if ($phone !== '') {
                 $identity['user_phone'] = $phone;
             }
-        }
-
-        $esContactId = (string) $this->cookieManager->getCookie(self::ES_CONTACT_ID_COOKIE, '');
-        if ($esContactId !== '' && ctype_digit($esContactId)) {
-            $identity['user_es_contact_id'] = $esContactId;
         }
 
         return $identity;

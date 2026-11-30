@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -8,6 +9,7 @@ declare(strict_types=1);
 namespace Yespo\Cdp\Test\Unit\Block\Frontend;
 
 use PHPUnit\Framework\Attributes\DataProvider;
+use Yespo\Cdp\Logger\Logger;
 use Yespo\Cdp\Block\Frontend\Tracking;
 use Yespo\Cdp\Model\Config;
 use Yespo\Cdp\Model\Tracking\ProductPageDataBuilder;
@@ -37,6 +39,7 @@ class TrackingTest extends TestCase
     private LayerResolver&MockObject $layerResolver;
     private ProductPageDataBuilder&MockObject $productPageDataBuilder;
     private HttpContext&MockObject $httpContext;
+    private Logger&MockObject $yespoLogger;
     private Tracking $block;
 
     protected function setUp(): void
@@ -51,6 +54,7 @@ class TrackingTest extends TestCase
         $this->layerResolver      = $this->getMockBuilder(LayerResolver::class)->disableOriginalConstructor()->getMock();
         $this->productPageDataBuilder = $this->createMock(ProductPageDataBuilder::class);
         $this->httpContext = $this->createMock(HttpContext::class);
+        $this->yespoLogger = $this->createMock(Logger::class);
 
         $this->block = $this->makeBlock($context);
     }
@@ -116,6 +120,7 @@ class TrackingTest extends TestCase
                 $this->productPageDataBuilder,
                 new JsonHexTag(),
                 $this->createMock(HttpContext::class),
+                $this->createMock(Logger::class),
             ])
             ->onlyMethods(['fetchView', 'getTemplateFile', 'getTemplate'])
             ->getMock();
@@ -156,6 +161,43 @@ class TrackingTest extends TestCase
             '<script type="text/plain" data-yespo-vendor-script="1">console.log(1);</script>',
             $this->block->getSiteScript()
         );
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetSiteScriptKeepsTheAttributesOfAScriptTag(): void
+    {
+        $this->config->method('getSiteScript')
+            ->willReturn('<script async src="https://cdn.esputnik.com/x.js?a=1&amp;b=2" type="text/javascript" nonce="x"></script>');
+        $this->secureRenderer->expects($this->once())
+            ->method('renderTag')
+            ->with(
+                'script',
+                [
+                    'async'                    => '',
+                    'src'                      => 'https://cdn.esputnik.com/x.js?a=1&b=2',
+                    'type'                     => 'text/plain',
+                    'data-yespo-vendor-script' => '1',
+                ],
+                '',
+                false
+            )
+            ->willReturn('<script></script>');
+
+        $this->block->getSiteScript();
+    }
+
+    /**
+     * @return void
+     */
+    public function testGetSiteScriptLogsWhenTheStoredScriptHasNoScriptTag(): void
+    {
+        $this->config->method('getSiteScript')->willReturn('<div>not a script</div>');
+        $this->secureRenderer->expects($this->never())->method('renderTag');
+        $this->yespoLogger->expects($this->once())->method('warning');
+
+        $this->assertSame('', $this->block->getSiteScript());
     }
 
     public function testGetWebPushPageScriptRendersMultipleScriptTags(): void
@@ -211,6 +253,18 @@ class TrackingTest extends TestCase
         );
     }
 
+    public function testGetProductPageDataJsonLogsWhenTheBuilderFails(): void
+    {
+        $product = $this->createMock(Product::class);
+        $product->method('getId')->willReturn(279);
+        $this->productPageDataBuilder->method('build')
+            ->willThrowException(new \RuntimeException('Undefined rate from "UAH-EUR".'));
+        $this->yespoLogger->expects($this->once())->method('warning')
+            ->with($this->stringContains('Undefined rate'));
+
+        $this->assertSame('', $this->makeBlockWithProductView($product)->getProductPageDataJson());
+    }
+
     public function testGetProductPageDataJsonReturnsEmptyWithoutProductBlock(): void
     {
         $this->productPageDataBuilder->expects($this->never())->method('build');
@@ -264,7 +318,8 @@ class TrackingTest extends TestCase
             $this->layerResolver,
             $this->productPageDataBuilder,
             new JsonHexTag(),
-            $this->httpContext
+            $this->httpContext,
+            $this->yespoLogger
         );
     }
 
@@ -307,12 +362,11 @@ class TrackingTest extends TestCase
     /**
      * @return void
      */
-    public function testPhoneSettingsCarryPhoneSyncAndTheDefaultCallingCode(): void
+    public function testPhoneSettingsCarryThePhoneSyncFlag(): void
     {
         $this->config->method('isSyncPhoneEnabled')->willReturn(true);
-        $this->config->method('getDefaultCallingCode')->willReturn('380');
 
-        $this->assertSame(['syncPhone' => true, 'callingCode' => '380'], $this->block->getPhoneSettings());
+        $this->assertSame(['syncPhone' => true], $this->block->getPhoneSettings());
     }
 
     public function testGetTrackingInitJsonWrapsEventSiteIdAndData(): void
@@ -412,12 +466,11 @@ class TrackingTest extends TestCase
     {
         $this->config->method('getSiteId')->willReturn('4E75283');
         $this->config->method('isSyncPhoneEnabled')->willReturn(true);
-        $this->config->method('getDefaultCallingCode')->willReturn('380');
 
         $decoded = json_decode($this->block->getCustomerDataInitJson(), true, 512, JSON_THROW_ON_ERROR);
 
         $this->assertSame(
-            ['siteId' => '4E75283', 'syncPhone' => true, 'callingCode' => '380'],
+            ['siteId' => '4E75283', 'syncPhone' => true],
             $decoded['*']['Yespo_Cdp/js/checkout/customer-data']
         );
     }
@@ -426,12 +479,11 @@ class TrackingTest extends TestCase
     {
         $this->config->method('getSiteId')->willReturn('4E75283');
         $this->config->method('isSyncPhoneEnabled')->willReturn(false);
-        $this->config->method('getDefaultCallingCode')->willReturn('380');
 
         $decoded = json_decode($this->block->getAccountFormInitJson(), true, 512, JSON_THROW_ON_ERROR);
 
         $this->assertSame(
-            ['siteId' => '4E75283', 'syncPhone' => false, 'callingCode' => '380'],
+            ['siteId' => '4E75283', 'syncPhone' => false],
             $decoded['*']['Yespo_Cdp/js/account/customer-data']
         );
         $this->assertArrayNotHasKey('Yespo_Cdp/js/checkout/customer-data', $decoded['*']);

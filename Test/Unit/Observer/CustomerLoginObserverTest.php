@@ -1,6 +1,7 @@
 <?php
 /**
  * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
  */
 
 declare(strict_types=1);
@@ -16,7 +17,9 @@ use Yespo\Cdp\Model\Tracking\ScCookieReader;
 use Yespo\Cdp\Model\Tracking\StorefrontGuard;
 use Yespo\Cdp\Model\WebsiteScopeValidator;
 use Yespo\Cdp\Observer\CustomerLoginObserver;
+use Magento\Customer\Api\Data\CustomerInterface;
 use Magento\Customer\Model\Customer;
+use Magento\Customer\Model\CustomerRegistry;
 use Magento\Framework\Event;
 use Magento\Framework\Event\Observer;
 use Magento\Framework\Stdlib\CookieManagerInterface;
@@ -34,6 +37,7 @@ class CustomerLoginObserverTest extends TestCase
     private CookieManagerInterface&MockObject $cookieManager;
     private Logger&MockObject $logger;
     private WebsiteScopeValidator&MockObject $websiteScopeValidator;
+    private CustomerRegistry&MockObject $customerRegistry;
     private CustomerLoginObserver $observer;
 
     /**
@@ -49,6 +53,7 @@ class CustomerLoginObserverTest extends TestCase
         $this->cookieManager        = $this->createMock(CookieManagerInterface::class);
         $this->logger               = $this->createMock(Logger::class);
         $this->websiteScopeValidator = $this->createMock(WebsiteScopeValidator::class);
+        $this->customerRegistry     = $this->createMock(CustomerRegistry::class);
 
         $this->observer = new CustomerLoginObserver(
             $this->config,
@@ -58,15 +63,16 @@ class CustomerLoginObserverTest extends TestCase
             new ScCookieReader($this->cookieManager),
             $this->logger,
             $this->websiteScopeValidator,
-            $this->storefrontGuard
+            $this->storefrontGuard,
+            $this->customerRegistry
         );
     }
 
     /**
-     * @param (Customer&MockObject)|null $customer
+     * @param mixed $customer
      * @return Observer
      */
-    private function makeObserver(?Customer $customer): Observer
+    private function makeObserver(mixed $customer): Observer
     {
         $event = $this->getMockBuilder(Event::class)->disableOriginalConstructor()->getMock();
         $event->method('getData')->with('customer')->willReturn($customer);
@@ -123,7 +129,7 @@ class CustomerLoginObserverTest extends TestCase
         $this->config->method('isEnabled')->willReturn(true);
         $this->config->method('isWebTrackingEnabled')->willReturn(true);
         $this->config->method('isCustomerDataTrackingEnabled')->willReturn(true);
-        $this->websiteScopeValidator->method('isWebsiteAllowed')->willReturn(false);
+        $this->websiteScopeValidator->method('isCurrentStoreAllowed')->willReturn(false);
         $this->publisher->expects($this->never())->method('publish');
 
         $this->observer->execute($this->makeObserver($this->makeCustomer(5)));
@@ -134,10 +140,11 @@ class CustomerLoginObserverTest extends TestCase
      */
     public function testExecutePublishesToTrackingTopicOnHappyPath(): void
     {
+        $this->storefrontGuard->method('isStorefront')->willReturn(true);
         $this->config->method('isEnabled')->willReturn(true);
         $this->config->method('isWebTrackingEnabled')->willReturn(true);
         $this->config->method('isCustomerDataTrackingEnabled')->willReturn(true);
-        $this->websiteScopeValidator->method('isWebsiteAllowed')->willReturn(true);
+        $this->websiteScopeValidator->method('isCurrentStoreAllowed')->willReturn(true);
         $customer = $this->makeCustomer(5);
         $identity = ['externalCustomerId' => '5', 'user_email' => 'john@example.com'];
         $this->identityResolver->expects($this->once())->method('resolveForCustomer')
@@ -150,6 +157,76 @@ class CustomerLoginObserverTest extends TestCase
             ->with('yespo.event.publish', ['GeneralInfo' => ['eventName' => 'CustomerData']]);
 
         $this->observer->execute($this->makeObserver($customer));
+    }
+
+    /**
+     * @return void
+     */
+    private function enableTracking(): void
+    {
+        $this->config->method('isEnabled')->willReturn(true);
+        $this->config->method('isWebTrackingEnabled')->willReturn(true);
+        $this->config->method('isCustomerDataTrackingEnabled')->willReturn(true);
+        $this->websiteScopeValidator->method('isCurrentStoreAllowed')->willReturn(true);
+    }
+
+    /**
+     * @param int $id
+     * @return CustomerInterface&MockObject
+     */
+    private function makeCustomerData(int $id): CustomerInterface&MockObject
+    {
+        $data = $this->createMock(CustomerInterface::class);
+        $data->method('getId')->willReturn($id);
+        return $data;
+    }
+
+    /**
+     * @return void
+     */
+    public function testExecuteSendsCustomerDataForATokenLoginByPassword(): void
+    {
+        $this->enableTracking();
+        $this->storefrontGuard->method('isStorefront')->willReturn(false);
+        $this->storefrontGuard->method('isShopperChannel')->willReturn(true);
+        $customer = $this->makeCustomer(5);
+        $this->customerRegistry->expects($this->once())->method('retrieve')->with('5')->willReturn($customer);
+        $this->cookieManager->method('getCookie')->willReturn('SC-1');
+        $this->identityResolver->method('resolveForCustomer')->with($customer)
+            ->willReturn(['externalCustomerId' => '5']);
+        $this->customerDataBuilder->expects($this->once())->method('build')
+            ->with(1, ['externalCustomerId' => '5'], 'SC-1')
+            ->willReturn(['GeneralInfo' => ['eventName' => 'CustomerData']]);
+        $this->publisher->expects($this->once())->method('publish');
+
+        $this->observer->execute($this->makeObserver($this->makeCustomerData(5)));
+    }
+
+    /**
+     * @return void
+     */
+    public function testExecuteIgnoresATokenIssuedOnAnAdminOrIntegrationRequest(): void
+    {
+        $this->enableTracking();
+        $this->storefrontGuard->method('isStorefront')->willReturn(false);
+        $this->storefrontGuard->method('isShopperChannel')->willReturn(false);
+        $this->customerRegistry->expects($this->never())->method('retrieve');
+        $this->publisher->expects($this->never())->method('publish');
+
+        $this->observer->execute($this->makeObserver($this->makeCustomerData(5)));
+    }
+
+    /**
+     * @return void
+     */
+    public function testExecuteIgnoresASessionLoginOutsideTheStorefront(): void
+    {
+        $this->enableTracking();
+        $this->storefrontGuard->method('isStorefront')->willReturn(false);
+        $this->storefrontGuard->method('isShopperChannel')->willReturn(true);
+        $this->publisher->expects($this->never())->method('publish');
+
+        $this->observer->execute($this->makeObserver($this->makeCustomer(5)));
     }
 
     /**
