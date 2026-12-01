@@ -1,5 +1,11 @@
 # Yespo CDP for Magento 2
 
+[![Magento 2.4.4 - 2.4.9](https://img.shields.io/badge/Magento-2.4.4%20--%202.4.9-orange)](https://business.adobe.com/products/magento/open-source.html)
+[![PHP](https://img.shields.io/packagist/dependency-v/yespo/module-cdp/php)](https://packagist.org/packages/yespo/module-cdp)
+[![Latest Stable Version](https://poser.pugx.org/yespo/module-cdp/v/stable)](https://packagist.org/packages/yespo/module-cdp)
+[![Total Downloads](https://poser.pugx.org/yespo/module-cdp/downloads)](https://packagist.org/packages/yespo/module-cdp)
+[![License](https://poser.pugx.org/yespo/module-cdp/license)](COPYING.txt)
+
 Magento 2 module that connects a store to [Yespo CDP](https://yespo.io): it registers the
 store domain, installs the tracking scripts, keeps contacts and orders in sync, and sends storefront behaviour events.
 
