@@ -785,7 +785,48 @@ It **never touches Yespo's side**: no API call deletes anything remotely (deleti
 side would also drop its subscribers, which deactivating a plugin must not do). Data already sent to Yespo stays
 there.
 
-To remove the module: `bin/magento module:uninstall Yespo_Cdp -r`, then `composer remove yespo/module-cdp`.
+To remove a module installed with Composer: `bin/magento module:uninstall Yespo_Cdp -r`. The command also removes the
+Composer package.
+
+If the command stops at `Removing code from Magento codebase:` and does not finish, Composer is waiting for an answer
+that Magento does not show. The usual cause is that Magento runs Composer with its own home directory
+(`var/composer_home`) and cannot find your `repo.magento.com` keys, which are often only in `~/.composer/auth.json`
+(a [known Magento issue](https://github.com/magento/magento2/issues/41712)). The module data is already removed at this
+point. Stop the command with `Ctrl+C` and finish by hand:
+
+```bash
+composer remove yespo/module-cdp
+bin/magento setup:upgrade
+bin/magento cache:flush
+bin/magento maintenance:disable
+```
+
+To avoid the hang next time, copy your Composer keys to where Magento looks for them (run from the Magento root):
+
+```bash
+mkdir -p var/composer_home
+cp "$(composer config --global home)/auth.json" var/composer_home/auth.json
+chmod 600 var/composer_home/auth.json
+```
+
+The file holds secrets: never commit it. To see the error instead of a hang, run the command as
+`COMPOSER_NO_INTERACTION=1 bin/magento module:uninstall Yespo_Cdp -r`.
+
+To remove a module installed manually in `app/code` (`module:uninstall` refuses it):
+
+1. Click **Disable integration** if the store is connected.
+2. Disable the module and drop its tables, while the code is still in place:
+
+   ```bash
+   bin/magento module:disable Yespo_Cdp
+   bin/magento setup:upgrade
+   ```
+
+3. Delete `app/code/Yespo/Cdp`. Do not delete it before step 2: without its `db_schema_whitelist.json` Magento keeps
+   the tables.
+4. Run `bin/magento setup:upgrade` again, then `bin/magento cache:flush`. In production mode also run
+   `bin/magento setup:di:compile` and `bin/magento setup:static-content:deploy`.
+5. Remove any `yespo.*` consumers from your systemd units or the `cron_consumers_runner` list in `app/etc/env.php`.
 
 ## Development and testing
 
