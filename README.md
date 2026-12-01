@@ -1,7 +1,7 @@
 # Yespo CDP for Magento 2
 
 Magento 2 module that connects a store to [Yespo CDP](https://yespo.io): it registers the
-store domain and the tracking scripts, keeps contacts and orders in sync, and sends storefront behaviour events.
+store domain, installs the tracking scripts, keeps contacts and orders in sync, and sends storefront behaviour events.
 
 * Package: `yespo/module-cdp` - module `Yespo_Cdp`
 * Magento Open Source 2.4.4 - 2.4.9, PHP 8.1 - 8.5
@@ -131,7 +131,7 @@ The module adds seven tables (`yespo_cdp_contact_retry`, `yespo_cdp_contact_bulk
 3. Pick a **Website** (shown only when the installation has more than one), paste the key and click **Connect**.
 4. Wait for the onboarding steps to turn green: account check, domain registration, site script, Web Push.
 5. Make sure queue consumers run ([Queue consumers](#queue-consumers---setup)).
-6. Open **Contact Sync** or the **Data sync** block of the connection page and switch **Enable** on to start the
+6. Open **Contacts sync** or the **Data sync** block of the connection page and switch **Enable** on to start the
    historical import of contacts and then orders.
 
 Each step shows its own status. On an ordinary failure a step retries itself 5 times, 3 seconds apart, and then shows
@@ -189,10 +189,10 @@ browser. A `401` response disables the integration instead of being retried, see
    The module injects it into the storefront in a way that is compatible with Magento's Content Security Policy
    and with Full Page Cache.
 
-The Yespo hosts the script needs are added to the CSP allowlist by `etc/csp_whitelist.xml`.
+The Yespo hosts that the script needs are added to the CSP allowlist by `etc/csp_whitelist.xml`.
 
-**One domain per connection.** Yespo registers only one site domain per organization, and a Web Push domain can belong
-to one organization only. The module registers the host of the connected website's default store view. The site
+**One domain per connection.** Yespo registers only one site domain per organisation, and a Web Push domain can belong
+to one organisation only. The module registers the host of the connected website's default store view. The site
 script runs on every store view of that website, but Web Push works only on that one domain. Store views on other
 domains need their own (child) Yespo account.
 
@@ -249,7 +249,7 @@ order anyway.
 The same applies while the integration is paused (invalid key or connection failures): changes and deletions are
 recorded, also when a queued message reaches a consumer during the pause, and replayed once it is re-enabled.
 
-**Contact delete modes** (**Contact Sync** tab):
+**Contact delete modes** (**Contacts sync** tab):
 
 | Mode | Behaviour | Yespo call |
 |---|---|---|
@@ -317,7 +317,7 @@ request; the status of the import is read the same way as for contacts.
 | `url`, `imageUrl` | Product page and image; a configurable or grouped line uses its parent's URL |
 | `description` | Chosen options and bundle selections, the available downloadable links, otherwise the short description. Custom option text and uploaded files are never sent |
 
-**Order status mapping** (**Stores > Configuration > Yespo CDP > Order Sync**), built-in defaults:
+**Order status mapping** (**Stores > Configuration > Yespo CDP > Orders sync**), built-in defaults:
 
 | Magento status | Yespo status |
 |---|---|
@@ -328,15 +328,15 @@ request; the status of the import is read the same way as for contacts.
 | any other, unmapped status | not sent: the whole order is skipped |
 
 A skipped order is not counted as a failure and is not queued for retry; saving a mapping later does not resend it.
-**Save** stores the mapping without enabling Data sync. Until the first **Enable** every row is editable. After it
+**Save** stores the mapping without enabling Data sync. Until the first **Enable** every row is editable. After it,
 saved mappings are read-only, even after **Disable**; unmapped rows stay editable and become read-only once saved.
 To change a saved mapping, disconnect and reconnect the integration.
 
 ### Web Tracking
 
 **Purpose:** feed Yespo with the behaviour data it needs for segmentation, recommendations and abandoned-cart
-scenarios. It works as soon as the site script is installed, independently of Data Sync. The master switch and each
-event are under **Stores > Configuration > Yespo CDP > Web Tracking**.
+scenarios. It works as soon as the site script is installed, independently of Data sync. The master switch and each
+event are under **Stores > Configuration > Yespo CDP > Web tracking**.
 
 **Frontend events** are sent from the browser by the site script
 ([eS.JS events](https://docs.yespo.io/docs/how-set-web-tracking-sending-events-java-scipt-request)):
@@ -527,7 +527,7 @@ the default scope.
 | Contacts sync | Phone attribute, contact delete mode |
 | Orders sync | Magento status to Yespo status mapping |
 | Web tracking | Master switch and a toggle per event (customer data, cart status, purchased items, category page, search request, add to wishlist) |
-| System settings | Debug logging, bulk batch sizes, **Reset System Settings**, see [System-Options.md](System-Options.md) for every field |
+| System settings | Debug logging, bulk batch sizes, **Reset System Settings**, see [System options](#system-options) for every field |
 
 ### System options
 
@@ -535,8 +535,8 @@ the default scope.
 |---|---|---|
 | Enable Debug Logging | Off | Adds the request and response lines (method, URL, status, duration, never the body) and the success events of Yespo Monitoring to `yespo_cdp.log`, and widens API error logging to include Yespo's full response body. Errors and warnings are written either way. Turn on only while diagnosing: the log has no admin-role restriction. |
 | Clean Config Cache Automatically | On | Cleans the `config` cache type when the integration is paused or resumed and when Data sync is enabled or disabled. See [Automatic config cache cleaning](#automatic-config-cache-cleaning). |
-| Bulk Sync Batch Size (Contact Sync) | 2000 (hard maximum) | Customers per historical-import request. An import that is already running keeps the size it started with. |
-| Bulk Sync Batch Size (Order Sync) | 1000 (hard maximum) | Orders per historical-import request. An import that is already running keeps the size it started with. |
+| Bulk Sync Batch Size (Contacts sync) | 2000 (hard maximum) | Customers per historical-import request. An import that is already running keeps the size it started with. |
+| Bulk Sync Batch Size (Orders sync) | 1000 (hard maximum) | Orders per historical-import request. An import that is already running keeps the size it started with. |
 
 **Reset System Settings** removes every saved value of the section, including the config-only ones below.
 
@@ -798,7 +798,7 @@ vendor/bin/phpcs --standard=Magento2 --severity=10 --extensions=php,phtml app/co
 vendor/bin/phpstan analyse --level=8 app/code/Yespo/Cdp
 ```
 
-* The unit and integration suites run on PHPUnit 9.5, 10.5 and 12.5, which covers Magento 2.4.4 to 2.4.9.
+* The unit and integration suites run on PHPUnit 9.5, 10.5 and 12.5, which cover Magento 2.4.4 to 2.4.9.
 * Integration tests run in a transaction that is rolled back. Some of them need customers and orders of website 1 in the test database and are skipped when it has none.
 * Architecture rules: no `ObjectManager`, no direct `HttpClient` use outside `Model/Api`, no API calls in observers
   (queue only), every observer catches `\Throwable`.
