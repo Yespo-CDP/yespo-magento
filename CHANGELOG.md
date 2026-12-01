@@ -2,6 +2,13 @@
 
 Notable additions to `Yespo_Cdp`, by version.
 
+## 1.3.2 - 2026-12-01
+
+Uninstall fix.
+
+* `etc/module.xml` declares `setup_version`, so `bin/magento module:uninstall Yespo_Cdp -r` registers the module in `setup_module` and runs `Setup/Uninstall.php` (the module tables, settings, queue messages and files were left behind before).
+* README: uninstall steps for Composer and `app/code` installs, and what to do when `module:uninstall` stops at "Removing code from Magento codebase".
+
 ## 1.3.1 - 2026-11-30
 
 Refactoring, licensing, documentation and preparation for the public release.
