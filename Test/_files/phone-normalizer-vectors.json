@@ -1,0 +1,142 @@
+[
+  {
+    "name": "UA plus",
+    "raw": "+380501234567",
+    "expected": "+380501234567"
+  },
+  {
+    "name": "UA without plus",
+    "raw": "380501234567",
+    "expected": "380501234567"
+  },
+  {
+    "name": "UA national",
+    "raw": "0501234567",
+    "expected": "0501234567"
+  },
+  {
+    "name": "UA spaces",
+    "raw": "050 123 45 67",
+    "expected": "0501234567"
+  },
+  {
+    "name": "UA formatted with plus",
+    "raw": "+380 (50) 123-45-67",
+    "expected": "+380501234567"
+  },
+  {
+    "name": "US formatted",
+    "raw": "+1 (555) 123-4567",
+    "expected": "+15551234567"
+  },
+  {
+    "name": "double zero is kept",
+    "raw": "00380501234567",
+    "expected": "00380501234567"
+  },
+  {
+    "name": "dots and slashes",
+    "raw": "050.123/45-67",
+    "expected": "0501234567"
+  },
+  {
+    "name": "text around the number",
+    "raw": "tel: +380501234567 (mobile)",
+    "expected": "+380501234567"
+  },
+  {
+    "name": "extension digits are kept",
+    "raw": "0501234567 ext 5",
+    "expected": "05012345675"
+  },
+  {
+    "name": "empty",
+    "raw": "",
+    "expected": ""
+  },
+  {
+    "name": "spaces only",
+    "raw": "   ",
+    "expected": ""
+  },
+  {
+    "name": "letters only",
+    "raw": "abc",
+    "expected": ""
+  },
+  {
+    "name": "plus only",
+    "raw": "+",
+    "expected": ""
+  },
+  {
+    "name": "double plus",
+    "raw": "++380501234567",
+    "expected": "+380501234567"
+  },
+  {
+    "name": "plus inside is dropped",
+    "raw": "380+501234567",
+    "expected": "380501234567"
+  },
+  {
+    "name": "short number is not checked",
+    "raw": "12",
+    "expected": "12"
+  },
+  {
+    "name": "country is not checked",
+    "raw": "+0123456789",
+    "expected": "+0123456789"
+  },
+  {
+    "name": "long number is not checked",
+    "raw": "+1234567890123456",
+    "expected": "+1234567890123456"
+  },
+  {
+    "name": "leading NBSP",
+    "raw": " +380501234567",
+    "expected": "+380501234567"
+  },
+  {
+    "name": "leading space",
+    "raw": "  +380501234567",
+    "expected": "+380501234567"
+  },
+  {
+    "name": "NBSP after plus",
+    "raw": "+ 380501234567",
+    "expected": "+380501234567"
+  },
+  {
+    "name": "leading ideographic space",
+    "raw": "　+380501234567",
+    "expected": "+380501234567"
+  },
+  {
+    "name": "leading BOM",
+    "raw": "﻿+380501234567",
+    "expected": "+380501234567"
+  },
+  {
+    "name": "Arabic-Indic digits only",
+    "raw": "٠٥٠١٢٣٤٥٦٧",
+    "expected": ""
+  },
+  {
+    "name": "Arabic-Indic digit ignored",
+    "raw": "0501234567 ٣",
+    "expected": "0501234567"
+  },
+  {
+    "name": "Arabic-Indic digits inside plus number",
+    "raw": "+٣٨٠501234567",
+    "expected": "+501234567"
+  },
+  {
+    "name": "IT landline keeps its zero",
+    "raw": "+39 06 1234 5678",
+    "expected": "+390612345678"
+  }
+]

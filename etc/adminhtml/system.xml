@@ -1,0 +1,208 @@
+<?xml version="1.0"?>
+<!--
+/**
+ * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
+ */
+-->
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:module:Magento_Config:etc/system_file.xsd">
+    <system>
+        <tab id="yespo_cdp" translate="label" sortOrder="200">
+            <label>Yespo CDP</label>
+        </tab>
+
+        <section id="yespo_cdp" translate="label" sortOrder="100"
+                 showInDefault="1" showInWebsite="0" showInStore="0">
+            <label>Data synchronization</label>
+            <tab>yespo_cdp</tab>
+            <resource>Yespo_Cdp::config_general</resource>
+
+            <group id="integration" translate="label" sortOrder="10"
+                   showInDefault="1" showInWebsite="0" showInStore="0">
+                <label>Yespo Customer Data Platform</label>
+
+                <field id="api_key" translate="label" type="obscure" sortOrder="20"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>API Key</label>
+                    <frontend_model>Yespo\Cdp\Block\Adminhtml\Form\Field\ConnectionWidget</frontend_model>
+                    <backend_model>Yespo\Cdp\Model\Config\Backend\ApiKeyReadOnly</backend_model>
+                </field>
+            </group>
+        </section>
+        <section id="yespo_cdp_contacts" translate="label" sortOrder="150"
+                 showInDefault="1" showInWebsite="0" showInStore="0">
+            <label>Contacts sync</label>
+            <tab>yespo_cdp</tab>
+            <resource>Yespo_Cdp::yespo_cdp_contacts</resource>
+            <group id="sync" translate="label comment" sortOrder="10"
+                   showInDefault="1" showInWebsite="0" showInStore="0">
+                <label>Sync settings</label>
+                <comment>Controls real-time customer sync when customers are created or updated, as well as historical bulk imports started from Data Sync on the Connection tab.</comment>
+
+                <field id="phone_attribute_code" translate="label comment" type="select" sortOrder="30"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Phone Attribute</label>
+                    <comment><![CDATA[Customer attribute used as the phone number. Only the selected attribute is sent to Yespo. If it has no value, the customer is synced without a phone number.<br/>Choose Use Default Address Phone Number to use the phone number from the Default Billing Address or, if unavailable, the Default Shipping Address.<br/>This setting is locked after the historical import starts. To change it, reconnect the integration.]]></comment>
+                    <source_model>Yespo\Cdp\Model\Config\Source\CustomerPhoneAttributes</source_model>
+                    <frontend_model>Yespo\Cdp\Block\Adminhtml\Form\Field\DataSyncLockedField</frontend_model>
+                    <backend_model>Yespo\Cdp\Model\Config\Backend\DataSyncLocked</backend_model>
+                </field>
+
+                <field id="contact_delete_mode" translate="label comment" type="select" sortOrder="70"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Contact Deletion Mode</label>
+                    <comment><![CDATA[Manual Delete marks the contact as deleted in Yespo. The contact can be restored and remains linked to orders.<br/>GDPR Erase permanently removes the contact’s personal data from Yespo. Order anonymization happens only in Yespo and does not modify Magento orders.<br/>GDPR Erase is limited to 13 permanent deletions per hour. Additional deletions are queued for the next window. Manual Delete is not subject to this limit.]]></comment>
+                    <source_model>Yespo\Cdp\Model\Config\Source\ContactDeleteMode</source_model>
+                </field>
+            </group>
+        </section>
+
+        <section id="yespo_cdp_orders" translate="label" sortOrder="170"
+                 showInDefault="1" showInWebsite="0" showInStore="0">
+            <label>Orders sync</label>
+            <tab>yespo_cdp</tab>
+            <resource>Yespo_Cdp::yespo_cdp_orders</resource>
+            <group id="sync" translate="label" sortOrder="10"
+                   showInDefault="1" showInWebsite="0" showInStore="0">
+                <label>Order statuses mapping</label>
+
+                <field id="order_status_mapping" translate="label" sortOrder="10"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Order statuses mapping</label>
+                    <frontend_model>Yespo\Cdp\Block\Adminhtml\Form\Field\OrderStatusMapping</frontend_model>
+                    <backend_model>Yespo\Cdp\Model\Config\Backend\OrderStatusMapping</backend_model>
+                </field>
+            </group>
+        </section>
+
+        <section id="yespo_cdp_web" translate="label" sortOrder="400"
+                 showInDefault="1" showInWebsite="0" showInStore="0">
+            <label>Web tracking</label>
+            <tab>yespo_cdp</tab>
+            <resource>Yespo_Cdp::yespo_cdp_web</resource>
+
+            <group id="events" translate="label" sortOrder="10"
+                   showInDefault="1" showInWebsite="0" showInStore="0">
+                <label>Events</label>
+
+                <field id="enabled" translate="label comment" type="select" sortOrder="10"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Enable Web Tracking</label>
+                    <comment>Sends storefront activity (page views, cart changes, purchases, customer
+                        data) to Yespo after the site script has been installed. Independent of Data
+                        Sync above - enabling or disabling contact/order synchronization does not
+                        enable or disable web tracking, and vice versa.</comment>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                </field>
+
+                <field id="customer_data_enabled" translate="label" type="select" sortOrder="30"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Enable CustomerData Event</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <depends>
+                        <field id="enabled">1</field>
+                    </depends>
+                </field>
+
+                <field id="status_cart_enabled" translate="label" type="select" sortOrder="40"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Enable StatusCart Event</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <depends>
+                        <field id="enabled">1</field>
+                    </depends>
+                </field>
+
+                <field id="purchased_items_enabled" translate="label" type="select" sortOrder="50"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Enable PurchasedItems Event</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <depends>
+                        <field id="enabled">1</field>
+                    </depends>
+                </field>
+
+                <field id="category_page_enabled" translate="label" type="select" sortOrder="60"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Enable CategoryPage Event</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <depends>
+                        <field id="enabled">1</field>
+                    </depends>
+                </field>
+
+                <field id="search_request_enabled" translate="label" type="select" sortOrder="70"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Enable SearchRequest Event</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <depends>
+                        <field id="enabled">1</field>
+                    </depends>
+                </field>
+
+                <field id="add_to_wishlist_enabled" translate="label" type="select" sortOrder="80"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Enable AddToWishlist Event</label>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                    <depends>
+                        <field id="enabled">1</field>
+                    </depends>
+                </field>
+            </group>
+        </section>
+
+        <section id="yespo_cdp_options" translate="label" sortOrder="450"
+                 showInDefault="1" showInWebsite="0" showInStore="0">
+            <label>System settings</label>
+            <tab>yespo_cdp</tab>
+            <resource>Yespo_Cdp::yespo_cdp_options</resource>
+            <group id="advanced" translate="label" sortOrder="50"
+                   showInDefault="1" showInWebsite="0" showInStore="0">
+                <label>System settings</label>
+
+                <field id="reset_to_defaults" translate="label comment" type="button" sortOrder="1"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Reset System Settings</label>
+                    <comment><![CDATA[Resets all saved values in this section, including limits, thresholds, retry settings, and cron settings, to the module defaults.<br/>Changes take effect immediately; you do not need to click Save Config. The API key and Data Sync status are not affected.]]></comment>
+                    <frontend_model>Yespo\Cdp\Block\Adminhtml\Form\Field\ResetSystemOptionsButton</frontend_model>
+                </field>
+
+                <field id="debug_enabled" translate="label comment" type="select" sortOrder="5"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Enable Debug Logging</label>
+                    <comment><![CDATA[Logs the method and URL of each outgoing API request to var/log/yespo_cdp.log. Request bodies are never logged.<br/>Disabled by default. Enable debug logging temporarily when troubleshooting connection issues.<br/>When enabled, API error logs may include the full Yespo response body and values returned in validation errors, such as an email address. Because the log file is not restricted by Magento admin roles, disable debug logging after troubleshooting.]]></comment>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                </field>
+
+                <field id="auto_clean_config_cache" translate="label comment" type="select" sortOrder="6"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Clean Config Cache Automatically</label>
+                    <comment><![CDATA[Cleans the Magento configuration cache when the integration is paused or resumed and when Data sync is enabled or disabled, so the storefront picks up the new state at once.<br/>Enabled by default. If disabled, flush the cache (System > Cache Management) after each such change. Until then the storefront keeps acting on the old state, and customer changes can be recorded or sent later than expected.]]></comment>
+                    <source_model>Magento\Config\Model\Config\Source\Yesno</source_model>
+                </field>
+            </group>
+            <group id="contacts_advanced" translate="label" sortOrder="55"
+                   showInDefault="1" showInWebsite="0" showInStore="0">
+                <label>Advanced: Contacts sync</label>
+
+                <field id="bulk_batch_size" translate="label comment" type="text" sortOrder="30"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Bulk Sync Batch Size</label>
+                    <comment><![CDATA[Number of customers sent in each Yespo API request during a bulk or historical sync.<br/>Default and maximum: 2,000. Higher values are capped at 2,000 because the Yespo bulk contacts endpoint does not accept larger batches.]]></comment>
+                </field>
+            </group>
+
+            <group id="orders_advanced" translate="label" sortOrder="57"
+                   showInDefault="1" showInWebsite="0" showInStore="0">
+                <label>Advanced: Orders sync</label>
+
+                <field id="bulk_batch_size" translate="label comment" type="text" sortOrder="30"
+                       showInDefault="1" showInWebsite="0" showInStore="0">
+                    <label>Bulk Sync Batch Size</label>
+                    <comment><![CDATA[Number of orders sent in each Yespo API request during a bulk or historical sync.<br/>Default and maximum: 1,000. Higher values are capped at 1,000 because the Yespo orders endpoint does not accept larger batches.]]></comment>
+                </field>
+            </group>
+        </section>
+    </system>
+</config>

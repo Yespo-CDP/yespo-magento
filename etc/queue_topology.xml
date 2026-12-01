@@ -1,0 +1,70 @@
+<?xml version="1.0"?>
+<!--
+/**
+ * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
+ */
+-->
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:framework-message-queue:etc/topology.xsd">
+    <exchange name="magento-db" type="topic" connection="db">
+        <binding id="yespoCdpContactSyncDbBinding"
+                 topic="yespo.contact.sync"
+                 destination="yespo.contact.sync"
+                 destinationType="queue"/>
+        <binding id="yespoCdpContactDeleteDbBinding"
+                 topic="yespo.contact.delete"
+                 destination="yespo.contact.delete"
+                 destinationType="queue"/>
+        <binding id="yespoCdpContactBulkBatchDbBinding"
+                 topic="yespo.contact.bulk_batch"
+                 destination="yespo.contact.bulk_batch"
+                 destinationType="queue"/>
+        <binding id="yespoCdpOrderSyncDbBinding"
+                 topic="yespo.order.sync"
+                 destination="yespo.order.sync"
+                 destinationType="queue"/>
+        <binding id="yespoCdpOrderBulkBatchDbBinding"
+                 topic="yespo.order.bulk_batch"
+                 destination="yespo.order.bulk_batch"
+                 destinationType="queue"/>
+        <binding id="yespoCdpEventPublishDbBinding"
+                 topic="yespo.event.publish"
+                 destination="yespo.event.publish"
+                 destinationType="queue"/>
+        <binding id="yespoCdpPendingResyncDbBinding"
+                 topic="yespo.pending.resync"
+                 destination="yespo.pending.resync"
+                 destinationType="queue"/>
+    </exchange>
+    <exchange name="magento" type="topic" connection="amqp">
+        <binding id="yespoCdpContactSyncBinding"
+                 topic="yespo.contact.sync"
+                 destination="yespo.contact.sync"
+                 destinationType="queue"/>
+        <binding id="yespoCdpContactDeleteBinding"
+                 topic="yespo.contact.delete"
+                 destination="yespo.contact.delete"
+                 destinationType="queue"/>
+        <binding id="yespoCdpContactBulkBatchBinding"
+                 topic="yespo.contact.bulk_batch"
+                 destination="yespo.contact.bulk_batch"
+                 destinationType="queue"/>
+        <binding id="yespoCdpOrderSyncBinding"
+                 topic="yespo.order.sync"
+                 destination="yespo.order.sync"
+                 destinationType="queue"/>
+        <binding id="yespoCdpOrderBulkBatchBinding"
+                 topic="yespo.order.bulk_batch"
+                 destination="yespo.order.bulk_batch"
+                 destinationType="queue"/>
+        <binding id="yespoCdpEventPublishBinding"
+                 topic="yespo.event.publish"
+                 destination="yespo.event.publish"
+                 destinationType="queue"/>
+        <binding id="yespoCdpPendingResyncBinding"
+                 topic="yespo.pending.resync"
+                 destination="yespo.pending.resync"
+                 destinationType="queue"/>
+    </exchange>
+</config>

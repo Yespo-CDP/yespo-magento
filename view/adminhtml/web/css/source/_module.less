@@ -1,0 +1,352 @@
+/**
+ * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
+ */
+
+.yespo-hidden {
+    display: none;
+}
+
+.yespo-row.yespo-hidden {
+    display: none;
+}
+
+.yespo-rows {
+    margin: 0 0 16px;
+    font-weight: 400;
+}
+
+.yespo-row {
+    display: flex;
+    align-items: flex-start;
+    flex-wrap: wrap;
+    gap: 12px;
+    padding: 14px 0;
+
+    &:last-child {
+        border-bottom: none;
+    }
+
+    &__icon {
+        flex: 0 0 auto;
+        width: 22px;
+        height: 22px;
+        box-sizing: border-box;
+        border-radius: 50%;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        font-size: 13px;
+        font-weight: 700;
+        line-height: 1;
+        margin-top: 1px;
+
+        &--success {
+            border: 2px solid #3ABC51;
+            color: #3ABC51;
+        }
+
+        &--error {
+            border: 2px solid #EC514D;
+            color: #EC514D;
+        }
+
+        &--neutral {
+            border: 2px solid #ccc;
+            color: #999;
+        }
+
+        &--loading {
+            border: 2px solid #ccc;
+            border-top-color: #999;
+            animation: yespo-spin 0.8s linear infinite;
+        }
+    }
+
+    &__body {
+        flex: 1 1 240px;
+        min-width: 0;
+    }
+
+    &__title {
+        font-weight: 400;
+        color: #000000;
+    }
+
+    &__subtitle {
+        margin-top: 2px;
+        color: #5F5F5F;
+
+        &.step-error {
+            color: #EC514D;
+            font-weight: 600;
+        }
+    }
+
+    &__hint {
+        margin-top: 2px;
+        color: #5F5F5F;
+        font-size: 0.92em;
+    }
+
+    &__actions {
+        flex: 0 0 auto;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin-left: auto;
+    }
+}
+
+.yespo-account-name {
+    font-weight: 700;
+}
+
+.step-contact-support {
+    text-decoration: none;
+
+    &.yespo-hidden {
+        display: none;
+    }
+}
+
+.yespo-flag {
+    display: inline-block;
+    padding: 1px 8px;
+    border-radius: 10px;
+    font-size: 0.78em;
+    font-weight: 600;
+    vertical-align: middle;
+    margin-left: 4px;
+
+    &--enabled {
+        background: #e3f7e9;
+        color: #1e7a34;
+    }
+
+    &--disabled {
+        background: #fdeceb;
+        color: #b3261e;
+    }
+}
+
+@keyframes yespo-spin {
+    to {
+        transform: rotate(360deg);
+    }
+}
+
+.yespo-refresh-options {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+
+    &__status {
+        color: #5F5F5F;
+        font-size: 0.92em;
+
+        &--error {
+            color: #EC514D;
+        }
+    }
+}
+
+.esputnik-setup-form {
+    &__row {
+        display: flex;
+        align-items: center;
+        flex-wrap: wrap;
+        gap: 10px;
+    }
+
+    &__help {
+        margin: 8px 0 0;
+        color: #5F5F5F;
+        font-size: 0.92em;
+    }
+
+    &__error {
+        margin: 8px 0 0;
+        color: #EC514D;
+        font-size: 0.92em;
+
+        &.is-busy {
+            color: #5F5F5F;
+        }
+    }
+
+    #esputnik-website-id {
+        flex: 1 1 200px;
+    }
+
+    #esputnik-api-key {
+        flex: 2 1 240px;
+    }
+
+    #esputnik-connect-btn {
+        flex: 0 0 auto;
+        white-space: nowrap;
+    }
+}
+
+#yespo_cdp_integration.config {
+    .label {
+        width: 4%;
+        white-space: nowrap;
+    }
+
+    .value {
+        width: 90%;
+    }
+}
+
+.yespo-data-sync {
+    margin-top: 8px;
+    padding-top: 16px;
+    border-top: 1px solid #e3e3e3;
+    box-shadow: 0 -4px 6px -6px rgba(0, 0, 0, 0.15);
+    max-width: 70%;
+
+    &__stats {
+        border-collapse: collapse;
+        margin-top: 8px;
+        margin-left: 33px;
+        max-width: 97%;
+    }
+
+    #data-sync-stats {
+        th,
+        td {
+            text-align: left;
+            padding: 10px 16px 10px 0;
+        }
+
+        th {
+            font-weight: 400;
+            color: #9B9B9B;
+        }
+
+        td {
+            border-top: 1px solid #e3e3e3;
+        }
+    }
+
+    &__stats-name {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        font-weight: 400;
+        color: #5F5F5F;
+    }
+}
+
+tr:has(.esputnik-setup[data-connected="1"]) > td.label > label {
+    visibility: hidden;
+}
+
+body:has(#yespo-hidden-tabs) {
+    .admin__page-nav-item:has(> a[href*="/section/yespo_cdp_contacts/"]),
+    .admin__page-nav-item:has(> a[href*="/section/yespo_cdp_orders/"]),
+    .admin__page-nav-item:has(> a[href*="/section/yespo_cdp_web/"]),
+    .admin__page-nav-item:has(> a[href*="/section/yespo_cdp_options/"]) {
+        display: none;
+    }
+}
+
+.yespo-status-mapping {
+    tfoot,
+    .col-actions,
+    .action-delete {
+        display: none;
+    }
+
+    td {
+        vertical-align: middle;
+    }
+
+    .admin__control-table {
+        width: 100%;
+        table-layout: fixed;
+    }
+
+    .admin__control-table td select {
+        box-sizing: border-box;
+        width: 100%;
+    }
+}
+
+.yespo-status-mapping-message {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 15px;
+
+    p {
+        margin: 5px 0 10px;
+    }
+
+    &__close {
+        border: 0;
+        background: transparent;
+        box-shadow: none;
+        padding: 0 5px;
+        font-size: 2rem;
+        line-height: 1;
+    }
+}
+
+.yespo-status-mapping__description {
+    margin-bottom: 8px;
+}
+
+.yespo-status-cell {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+
+    select {
+        flex: 1 1 auto;
+        min-width: 0;
+    }
+}
+
+.yespo-status-arrow {
+    flex: 0 0 20px;
+    color: #157F5A;
+    font-size: 3.6rem;
+    line-height: 1;
+    text-align: center;
+    margin-left: -17px;
+    margin-top: -11px;
+
+    &--hidden {
+        visibility: hidden;
+    }
+}
+
+#yespo_cdp_orders_sync {
+    padding-left: 30px;
+
+    .value {
+        width: 97%;
+    }
+}
+
+#row_yespo_cdp_orders_sync_order_status_mapping {
+    .label {
+        display: none;
+    }
+
+    .note {
+        font-size: 14px;
+        color: #757575;
+    }
+}
+
+#yespo_cdp_orders_sync_order_status_mapping {
+    th,
+    td {
+        border-bottom: 1px solid #9B9B9B;
+        background-color: transparent;
+    }
+}

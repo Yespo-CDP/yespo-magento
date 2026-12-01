@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<!--
+/**
+ * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
+ */
+-->
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:framework-message-queue:etc/publisher.xsd">
+    <publisher topic="yespo.contact.sync"/>
+    <publisher topic="yespo.contact.delete"/>
+    <publisher topic="yespo.contact.bulk_batch"/>
+    <publisher topic="yespo.order.sync"/>
+    <publisher topic="yespo.order.bulk_batch"/>
+    <publisher topic="yespo.event.publish"/>
+    <publisher topic="yespo.pending.resync"/>
+</config>

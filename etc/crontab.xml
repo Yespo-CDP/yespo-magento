@@ -1,0 +1,66 @@
+<?xml version="1.0"?>
+<!--
+/**
+ * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
+ */
+-->
+<config xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+        xsi:noNamespaceSchemaLocation="urn:magento:module:Magento_Cron:etc/crontab.xsd">
+    <group id="yespo_cdp">
+        <job name="yespo_cdp_sync_domain_status"
+             instance="Yespo\Cdp\Cron\SyncDomainStatus"
+             method="execute">
+            <schedule>*/30 * * * *</schedule>
+            <config_path>yespo_cdp_options/cron/sync_domain_status_schedule</config_path>
+        </job>
+        <job name="yespo_cdp_recover_connection"
+             instance="Yespo\Cdp\Cron\RecoverConnection"
+             method="execute">
+            <schedule>*/5 * * * *</schedule>
+            <config_path>yespo_cdp_options/cron/recover_connection_schedule</config_path>
+        </job>
+        <job name="yespo_cdp_retry_contact_sync"
+             instance="Yespo\Cdp\Cron\RetryContactSync"
+             method="execute">
+            <schedule>* * * * *</schedule>
+            <config_path>yespo_cdp_options/contacts_cron/retry_contact_sync_schedule</config_path>
+        </job>
+        <job name="yespo_cdp_check_contact_bulk_sessions"
+             instance="Yespo\Cdp\Cron\CheckContactBulkSessions"
+             method="execute">
+            <schedule>* * * * *</schedule>
+            <config_path>yespo_cdp_options/contacts_cron/check_bulk_sessions_schedule</config_path>
+        </job>
+        <job name="yespo_cdp_replay_pending_changes"
+             instance="Yespo\Cdp\Cron\ReplayPendingChanges"
+             method="execute">
+            <schedule>*/5 * * * *</schedule>
+            <config_path>yespo_cdp_options/contacts_cron/replay_pending_schedule</config_path>
+        </job>
+        <job name="yespo_cdp_check_queue_backlog"
+             instance="Yespo\Cdp\Cron\CheckQueueBacklog"
+             method="execute">
+            <schedule>*/5 * * * *</schedule>
+            <config_path>yespo_cdp_options/queue_cron/check_queue_backlog_schedule</config_path>
+        </job>
+        <job name="yespo_cdp_check_stuck_messages"
+             instance="Yespo\Cdp\Cron\CheckStuckMessages"
+             method="execute">
+            <schedule>*/5 * * * *</schedule>
+            <config_path>yespo_cdp_options/queue_cron/check_stuck_messages_schedule</config_path>
+        </job>
+        <job name="yespo_cdp_clean_tracked_orders"
+             instance="Yespo\Cdp\Cron\CleanTrackedOrders"
+             method="execute">
+            <schedule>30 3 * * *</schedule>
+            <config_path>yespo_cdp_options/cron/clean_tracked_orders_schedule</config_path>
+        </job>
+        <job name="yespo_cdp_check_amqp_queues"
+             instance="Yespo\Cdp\Cron\CheckAmqpQueues"
+             method="execute">
+            <schedule>*/5 * * * *</schedule>
+            <config_path>yespo_cdp_options/queue_cron/check_amqp_queues_schedule</config_path>
+        </job>
+    </group>
+</config>

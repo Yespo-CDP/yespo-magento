@@ -1,0 +1,17 @@
+<?php
+/**
+ * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
+ * @var \Yespo\Cdp\Block\Frontend\Tracking $block
+ */
+if (!$block->isWebTrackingEnabled()) {
+    return;
+}
+$productPageInit = $block->getProductPageInitJson();
+if ($productPageInit === '') {
+    return;
+}
+?>
+<script type="text/x-magento-init">
+<?= /* @noEscape */ $productPageInit ?>
+</script>

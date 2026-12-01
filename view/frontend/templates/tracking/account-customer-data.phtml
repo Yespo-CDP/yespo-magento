@@ -1,0 +1,15 @@
+<?php
+/**
+ * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
+ * @var \Yespo\Cdp\Block\Frontend\Tracking $block
+ *
+ * CustomerData for a visitor who types their details into the create-account or login form
+ */
+if (!$block->isWebTrackingEnabled() || !$block->isCustomerDataTrackingEnabled()) {
+    return;
+}
+?>
+<script type="text/x-magento-init">
+<?= /* @noEscape */ $block->getAccountFormInitJson() ?>
+</script>

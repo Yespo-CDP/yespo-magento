@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<!--
+/**
+ * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
+ */
+-->
+<page xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+      xsi:noNamespaceSchemaLocation="urn:magento:framework:View/Layout/etc/page_configuration.xsd">
+    <body>
+        <referenceContainer name="before.body.end">
+            <block class="Yespo\Cdp\Block\Frontend\Tracking"
+                   name="yespo.tracking.cart"
+                   template="Yespo_Cdp::tracking/cart.phtml"/>
+            <block class="Yespo\Cdp\Block\Frontend\Tracking"
+                   name="yespo.tracking.checkout.customer_data"
+                   template="Yespo_Cdp::tracking/checkout-customer-data.phtml"/>
+        </referenceContainer>
+    </body>
+</page>

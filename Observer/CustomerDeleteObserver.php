@@ -1,0 +1,70 @@
+<?php
+/**
+ * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
+ */
+
+declare(strict_types=1);
+
+namespace Yespo\Cdp\Observer;
+
+use Yespo\Cdp\Logger\Logger;
+use Yespo\Cdp\Logger\ThrowableFormatter;
+use Yespo\Cdp\Model\Config;
+use Yespo\Cdp\Model\Queue\RealtimeSyncDispatcher;
+use Yespo\Cdp\Model\WebsiteScopeValidator;
+use Magento\Customer\Model\Customer;
+use Magento\Framework\Event\Observer;
+use Magento\Framework\Event\ObserverInterface;
+
+/**
+ * Queues the removal of the Yespo contact when a customer is deleted.
+ */
+class CustomerDeleteObserver implements ObserverInterface
+{
+    /**
+     * @param Config $config
+     * @param RealtimeSyncDispatcher $syncDispatcher
+     * @param Logger $logger
+     * @param WebsiteScopeValidator $websiteScopeValidator
+     */
+    public function __construct(
+        private readonly Config $config,
+        private readonly RealtimeSyncDispatcher $syncDispatcher,
+        private readonly Logger $logger,
+        private readonly WebsiteScopeValidator $websiteScopeValidator
+    ) {
+    }
+
+    /**
+     * @param Observer $observer
+     * @return void
+     */
+    public function execute(Observer $observer): void
+    {
+        try {
+            if (!$this->syncDispatcher->isTracking()) {
+                return;
+            }
+
+            $customerData = $observer->getData('customer');
+            $customerId   = $customerData instanceof Customer ? (int) $customerData->getId() : 0;
+            if ($customerId <= 0) {
+                return;
+            }
+
+            $websiteId = $customerData instanceof Customer ? (int) $customerData->getWebsiteId() : 0;
+            if (!$this->websiteScopeValidator->isCustomerWebsiteAllowed($websiteId)) {
+                return;
+            }
+
+            $erase = $this->config->getContactDeleteMode() === Config::CONTACT_DELETE_MODE_GDPR;
+
+            $storeId = $customerData instanceof Customer ? (int) $customerData->getStoreId() : 0;
+
+            $this->syncDispatcher->customerDelete($customerId, $erase, $storeId);
+        } catch (\Throwable $e) {
+            $this->logger->error('CustomerDeleteObserver: ' . ThrowableFormatter::describe($e));
+        }
+    }
+}

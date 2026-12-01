@@ -1,0 +1,17 @@
+<?php
+/**
+ * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
+ * @var \Yespo\Cdp\Block\Frontend\Tracking $block
+ */
+if (!$block->isWebTrackingEnabled() || !$block->isCategoryPageTrackingEnabled()) {
+    return;
+}
+$categoryName = $block->getCategoryName();
+if ($categoryName === '') {
+    return;
+}
+?>
+<script type="text/x-magento-init">
+<?= /* @noEscape */ $block->getTrackingInitJson('CategoryPage', ['categoryKey' => $categoryName]) ?>
+</script>

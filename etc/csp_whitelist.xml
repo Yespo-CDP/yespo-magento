@@ -1,0 +1,44 @@
+<?xml version="1.0"?>
+<!--
+/**
+ * Copyright © Yespo CDP. All rights reserved.
+ * See LICENSE.txt for license details.
+ */
+-->
+<csp_whitelist xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+               xsi:noNamespaceSchemaLocation="urn:magento:module:Magento_Csp:etc/csp_whitelist.xsd">
+    <policies>
+        <policy id="script-src">
+            <values>
+                <value id="esputnik-api" type="host">esputnik.com</value>
+                <value id="esputnik-cdn" type="host">cdn.esputnik.com</value>
+                <value id="esputnik-statics" type="host">statics.esputnik.com</value>
+                <value id="esputnik-tracker" type="host">tracker.esputnik.com</value>
+                <value id="yespo-tracker" type="host">tracker.yespo.io</value>
+            </values>
+        </policy>
+        <policy id="connect-src">
+            <values>
+                <value id="esputnik-tracker-connect" type="host">tracker.esputnik.com</value>
+                <value id="yespo-tracker-connect" type="host">tracker.yespo.io</value>
+                <value id="esputnik-api" type="host">esputnik.com</value>
+                <value id="esputnik-site-script" type="host">site-script.esputnik.com</value>
+                <value id="yespo-api" type="host">yespo.io</value>
+                <value id="yespo-events" type="host">events.yespo.io</value>
+                <value id="esputnik-push-connect" type="host">push.esputnik.com</value>
+            </values>
+        </policy>
+        <policy id="img-src">
+            <values>
+                <value id="esputnik-img" type="host">cdn.esputnik.com</value>
+                <value id="esputnik-push-img" type="host">push.esputnik.com</value>
+                <value id="esputnik-statics-img" type="host">statics.esputnik.com</value>
+            </values>
+        </policy>
+        <policy id="style-src">
+            <values>
+                <value id="esputnik-push-style" type="host">push.esputnik.com</value>
+            </values>
+        </policy>
+    </policies>
+</csp_whitelist>

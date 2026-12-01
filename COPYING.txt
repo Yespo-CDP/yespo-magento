@@ -1,0 +1,6 @@
+Copyright © Yespo CDP. All rights reserved.
+
+Licensed under the Open Software License version 3.0 (OSL-3.0)
+or the Academic Free License version 3.0 (AFL-3.0), at your option.
+
+Full texts: LICENSE.txt (OSL-3.0), LICENSE_AFL.txt (AFL-3.0).
