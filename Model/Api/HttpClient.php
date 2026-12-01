@@ -19,7 +19,7 @@ use Yespo\Cdp\Model\Contact\DataSyncState;
  */
 class HttpClient
 {
-    private const MODULE_UA = 'Yespo-Cdp/1.3.1 (Magento2)';
+    private const MODULE_UA = 'Yespo-Cdp/1.3.2 (Magento2)';
 
     /**
      * @var array<int, string>
