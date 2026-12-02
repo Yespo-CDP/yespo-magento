@@ -529,7 +529,7 @@ the default scope.
 
 | Tab | What it holds |
 |---|---|
-| Data synchronization | Website, API key, Connect / Disconnect, the status of each onboarding step, the Data sync block |
+| Data sync | Website, API key, Connect / Disconnect, the status of each onboarding step, the Data sync block |
 | Contacts sync | Phone attribute, contact delete mode |
 | Orders sync | Magento status to Yespo status mapping |
 | Web tracking | Master switch and a toggle per event (customer data, cart status, purchased items, category page, search request, add to wishlist) |

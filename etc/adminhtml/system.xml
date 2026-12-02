@@ -14,7 +14,7 @@
 
         <section id="yespo_cdp" translate="label" sortOrder="100"
                  showInDefault="1" showInWebsite="0" showInStore="0">
-            <label>Data synchronization</label>
+            <label>Data sync</label>
             <tab>yespo_cdp</tab>
             <resource>Yespo_Cdp::config_general</resource>
 
