@@ -2,6 +2,10 @@
 
 Notable additions to `Yespo_Cdp`, by version.
 
+## 1.3.3 - 2026-12-02
+### Changed
+- Removed hardcoded `version` from `composer.json`; version is now taken from git tags.
+
 ## 1.3.2 - 2026-12-01
 
 Uninstall fix.
